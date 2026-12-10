@@ -1,10 +1,9 @@
-// Parts knocked off a vehicle. Each piece is an entity driven by the engine's debris shard controller
-// (ballistic flight, floor bounce, tumble, settling). Around it this file adds what that controller does
-// not know about: the terrain under the piece, the walls around the crash, lying flat once it has come
-// to rest, and a budget - a fixed number of pieces, each removed after a while, the oldest reused first.
-import { DebrisShardScript, MeshRenderer } from '@holtjs/stage/entity';
+// Parts knocked off a vehicle. Each piece is an entity driven by the engine's debris shard controller:
+// ballistic flight over the terrain, the bounce off walls, the tumble as a box, falling flat when it has
+// stopped. This file adds a budget - a fixed number of pieces, each removed after a while, the oldest
+// reused first - and the walls the controller has no shape for (round ones and boxes at an angle).
+import { DebrisShardScript, MeshRenderer, evaluateBoxRestHeight3D, layBoxFlat3D } from '@holtjs/stage/entity';
 import { pushOut } from './logic/collision.js';
-import { boxHalfHeight, layFlat } from './logic/tumble.js';
 
 export const DEBRIS = {
   /** Pieces that can exist at once. */
@@ -20,8 +19,18 @@ export const DEBRIS = {
   wallBounce: 0.35,
 };
 
-/** The controller's floor test keeps the centre `radius * FLOOR_FACTOR` above the floor. */
-const FLOOR_FACTOR = 0.48;
+/**
+ * A town collider as a box the controller bounces pieces off, or null when it is not one: the controller
+ * knows boxes along the world axes only.
+ */
+export function wallBox(c) {
+  if (c.kind !== 'box') return null;
+  const sin = Math.abs(Math.sin(c.yaw || 0));
+  if (sin > 1e-6 && sin < 1 - 1e-6) return null;
+  const hx = sin < 0.5 ? c.hx : c.hz; // a quarter turn swaps the sides
+  const hz = sin < 0.5 ? c.hz : c.hx;
+  return { min: [c.x - hx, -Infinity, c.z - hz], max: [c.x + hx, c.top ?? Infinity, c.z + hz] };
+}
 
 /**
  *   groundAt(x, z)  height of the ground
@@ -33,15 +42,38 @@ export function createDebris(scene, { groundAt, collision }) {
     const entity = scene.createRootEntity(`Debris:${i}`);
     const renderer = entity.addComponent(MeshRenderer);
     const shard = entity.addComponent(DebrisShardScript);
-    // Stepped from `update` below, not by the engine: the floor has to be set for each piece first.
+    // Stepped from `update` below, not by the engine: the pool decides what moves, with the game's time.
     shard.enabled = false;
+    shard.groundSampler = groundAt;
+    shard.toppleRate = DEBRIS.toppleRate;
+    shard.obstacleRestitution = DEBRIS.wallBounce;
     entity.isActive = false;
-    pieces.push({ entity, renderer, shard, half: [0.1, 0.1, 0.1], reach: 0.1, age: 0, live: false, flat: false, serial: 0 });
+    const piece = { entity, renderer, shard, half: [0.1, 0.1, 0.1], age: 0, live: false, flat: false, serial: 0 };
+    shard.halfExtents = piece.half;
+    shard.onSettle = () => rest(piece);
+    pieces.push(piece);
   }
-  let walls = [];
+  /** Walls as the controller's boxes (one array, read by every piece), and the ones it has no shape for. */
+  const boxes = [];
+  const others = [];
   let serial = 0;
   let live = 0;
   const quat = [0, 0, 0, 1];
+
+  /**
+   * The piece has stopped. On the ground the controller has laid it flat. On top of a wall it stops as
+   * the ball it met the wall as, `radius` up and at the tilt it had: lay it down on what it stands on.
+   */
+  function rest(piece) {
+    piece.flat = true;
+    const t = piece.entity.transform;
+    const p = t.position;
+    if (p[1] <= groundAt(p[0], p[2]) + piece.shard.restHeight + 1e-3) return;
+    const top = p[1] - piece.shard.radius;
+    layBoxFlat3D(t.rotationQuaternion, piece.half, 1, quat);
+    t.setRotationQuaternion(quat[0], quat[1], quat[2], quat[3]);
+    t.setPosition(p[0], top + evaluateBoxRestHeight3D(quat, piece.half), p[2]);
+  }
 
   function retire(piece) {
     if (!piece.live) return;
@@ -53,10 +85,17 @@ export function createDebris(scene, { groundAt, collision }) {
   /** Remember the town colliders around (x, z): pieces bounce off these. */
   function buildWalls(x, z) {
     if (!collision) return;
-    walls = collision.query(x, z, DEBRIS.wallReach);
+    const walls = collision.query(x, z, DEBRIS.wallReach);
     if (walls.length > DEBRIS.maxWalls) {
       walls.sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z));
       walls.length = DEBRIS.maxWalls;
+    }
+    boxes.length = 0;
+    others.length = 0;
+    for (const w of walls) {
+      const box = wallBox(w);
+      if (box) boxes.push(box);
+      else others.push(w);
     }
   }
 
@@ -99,7 +138,8 @@ export function createDebris(scene, { groundAt, collision }) {
     piece.half[0] = half[0];
     piece.half[1] = half[1];
     piece.half[2] = half[2];
-    piece.reach = Math.min(0.5, Math.max(half[0], half[1], half[2]));
+    s.radius = Math.min(0.5, Math.max(half[0], half[1], half[2])); // its reach against walls
+    s.obstacles = boxes;
     piece.age = 0;
     piece.flat = false;
     piece.live = true;
@@ -125,42 +165,31 @@ export function createDebris(scene, { groundAt, collision }) {
       }
       if (piece.flat) continue; // lying still: nothing to do until it is taken away
       const s = piece.shard;
-      const p = t.position;
-      const floor = groundAt(p[0], p[2]);
-      if (!s.settled) {
-        // The floor is the terrain under the piece, and the piece is as tall as it stands right now.
-        s.floorY = floor;
-        s.radius = boxHalfHeight(t.rotationQuaternion, piece.half) / FLOOR_FACTOR;
-        s.stepShard(dt);
-        const now = t.position;
-        let x = now[0];
-        let z = now[2];
-        for (let i = 0; i < walls.length; i++) {
-          const w = walls[i];
-          if (w.top != null && now[1] - floor > w.top) continue;
-          const out = pushOut(x, z, piece.reach, w);
-          if (!out[2]) continue;
-          const nx = out[0] - x;
-          const nz = out[1] - z;
-          const d = Math.hypot(nx, nz);
-          x = out[0];
-          z = out[1];
-          if (d > 1e-6) {
-            const vn = (s.linearVelocity[0] * nx + s.linearVelocity[2] * nz) / d;
-            if (vn < 0) {
-              s.linearVelocity[0] -= ((1 + DEBRIS.wallBounce) * vn * nx) / d;
-              s.linearVelocity[2] -= ((1 + DEBRIS.wallBounce) * vn * nz) / d;
-            }
+      s.stepShard(dt);
+      if (piece.flat) continue;
+      // Round walls and boxes at an angle: pushed out of them and turned back here.
+      const now = t.position;
+      let x = now[0];
+      let z = now[2];
+      for (let i = 0; i < others.length; i++) {
+        const w = others[i];
+        if (w.top != null && now[1] > w.top) continue;
+        const out = pushOut(x, z, s.radius, w);
+        if (!out[2]) continue;
+        const nx = out[0] - x;
+        const nz = out[1] - z;
+        const d = Math.hypot(nx, nz);
+        x = out[0];
+        z = out[1];
+        if (d > 1e-6) {
+          const vn = (s.linearVelocity[0] * nx + s.linearVelocity[2] * nz) / d;
+          if (vn < 0) {
+            s.linearVelocity[0] -= ((1 + DEBRIS.wallBounce) * vn * nx) / d;
+            s.linearVelocity[2] -= ((1 + DEBRIS.wallBounce) * vn * nz) / d;
           }
         }
-        if (x !== now[0] || z !== now[2]) t.setPosition(x, now[1], z);
-      } else {
-        // Stopped bouncing: topple onto the flat side and sit on the ground.
-        const leftAngle = layFlat(t.rotationQuaternion, piece.half, Math.min(1, DEBRIS.toppleRate * dt), quat);
-        t.setRotationQuaternion(quat[0], quat[1], quat[2], quat[3]);
-        t.setPosition(p[0], floor + boxHalfHeight(quat, piece.half), p[2]);
-        if (leftAngle < 0.01) piece.flat = true;
       }
+      if (x !== now[0] || z !== now[2]) t.setPosition(x, now[1], z);
     }
   }
 

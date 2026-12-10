@@ -203,7 +203,7 @@ src/photo-mode.js     filter presets
 src/input.js          keyboard, joystick, drag
 src/ui.js             hint line and buttons
 src/logic/*.js        engine-free logic: layout table, collision, input, mount (one state machine for bicycle,
-                      cars and helicopter), drive, powertrain (pedals, pull curve, steering limit), damage (stages, what each costs), impact (shared blows, slides, falls, sleep), puffs, tumble, panelbox, flight, foot (walk, sprint, jump,
+                      cars and helicopter), drive, powertrain (pedals, pull curve, steering limit), damage (stages, what each costs), impact (shared blows, slides, falls, sleep), puffs, panelbox, flight, foot (walk, sprint, jump,
                       standable surfaces), light, weather (clock, sun, weather states), attitude, camera, filter cycle, stride phase (gait),
                       action state, body poses, bicycle fit, combat (moves, combo chain, swing arcs, impact, shake),
                       weapons (what is carried and held, pickups in reach, the pellet's arc and aim)

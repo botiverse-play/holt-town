@@ -7,7 +7,6 @@ import { createTestScene } from './helpers/engine.mjs';
 import { pieceColliders } from './helpers/world.mjs';
 import { createCollisionWorld } from '../src/logic/collision.js';
 import { KNOCK, MASS, TIDY } from '../src/logic/impact.js';
-import { boxHalfHeight } from '../src/logic/tumble.js';
 import * as L from '../src/logic/layout.js';
 
 const E = await import('@holtjs/stage/entity');
@@ -34,7 +33,7 @@ function yard() {
 /** How much a box's own up axis points up: 1 standing, 0 on a side, -1 on its head. */
 const upOf = (b) => 1 - 2 * (b.rotation[0] ** 2 + b.rotation[2] ** 2);
 /** Resting on one of its faces on flat ground at height 0. */
-const onAFace = (b) => Math.abs(b.position[1] - boxHalfHeight(b.rotation, b.half)) < 0.01 && [1, 0, -1].some((u) => Math.abs(upOf(b) - u) < 0.02);
+const onAFace = (b) => Math.abs(b.position[1] - E.evaluateBoxRestHeight3D(b.rotation, b.half)) < 0.01 && [1, 0, -1].some((u) => Math.abs(upOf(b) - u) < 0.02);
 
 test('boxes start asleep; a stack that is woken stays a stack and goes back to sleep by itself', () => {
   const { bodies, crate } = yard();
@@ -346,7 +345,7 @@ test('driving through the cones scatters them; they tumble, come to rest on a si
     assert.deepEqual([...b.velocity, ...b.spin], [0, 0, 0, 0, 0, 0]);
     // On the ground, on one of its faces: its middle is as high as that face asks.
     const y = p[1] - L.standHeight(p[0], p[2]);
-    assert.ok(Math.abs(y - boxHalfHeight(b.rotation, c.half)) < 0.08, `resting on the ground: ${y} m up, lying ${knocks.props.upright(c)}`);
+    assert.ok(Math.abs(y - E.evaluateBoxRestHeight3D(b.rotation, c.half)) < 0.08, `resting on the ground: ${y} m up, lying ${knocks.props.upright(c)}`);
     assert.ok(knocks.props.upright(c) > -0.9, 'not balanced on its point');
     if (Math.abs(knocks.props.upright(c)) < 0.1) lying++;
     assert.ok(knocks.props.displaced(c));

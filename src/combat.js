@@ -2,7 +2,7 @@
 // feels like (a few frozen frames, a knock of the camera, sparks, the struck thing flashing).
 // The rules are in src/logic/combat.js; the things to hit in src/targets.js; the sparks in src/hitfx.js;
 // what is held, and the slingshot's pellets, in src/weapons.js.
-import { HitReaction3D, MeshRenderer } from '@holtjs/stage/entity';
+import { HitReaction3D, MeshRenderer, evaluateBoxRestHeight3D } from '@holtjs/stage/entity';
 import { createHitFx } from './hitfx.js';
 import { endPlayerStrike, startPlayerStrike } from './player.js';
 import { createTargets } from './targets.js';
@@ -12,7 +12,6 @@ import {
   impactOf, knockDirection, meleeHits, pressAttack, shoveSpeed, stepShake, tickCombo,
 } from './logic/combat.js';
 import { PROP_KINDS } from './logic/layout.js';
-import { boxHalfHeight } from './logic/tumble.js';
 import { WEAPONS, chainOf, looseKick, shotTarget } from './logic/weapons.js';
 
 const FLASH_TIME = 0.13;
@@ -103,7 +102,7 @@ function createLoose(knocks) {
 function stepLoose(t) {
   const { body, half } = t.prop;
   t.x = body.position[0];
-  t.y = body.position[1] - boxHalfHeight(body.rotation, half); // its lowest point, however it lies
+  t.y = body.position[1] - evaluateBoxRestHeight3D(body.rotation, half); // its lowest point, however it lies
   t.z = body.position[2];
 }
 

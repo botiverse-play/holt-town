@@ -1,11 +1,10 @@
-// The small pure pieces behind the crash effects: the puff pool (smoke, fire, sparks), the tumbling-box
-// helpers for debris, and the panelled box the car bodies are made of.
+// The small pure pieces behind the crash effects: the puff pool (smoke, fire, sparks) and
+// the panelled box the car bodies are made of.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { yawPitchRollQuat } from '../src/logic/attitude.js';
 import { createPanelBox, meshVolume } from '../src/logic/panelbox.js';
 import { PUFF, PUFF_KINDS, createPuffs, emitCount, emitPuffs, puffOpacity, puffSize, stepPuffs } from '../src/logic/puffs.js';
-import { boxHalfHeight, layFlat } from '../src/logic/tumble.js';
 
 test('puffs: the pool never grows, every puff dies, and nothing is NaN on the way', () => {
   const pool = createPuffs(40);
@@ -64,39 +63,6 @@ test('puffs: a steady emitter keeps its rate at any frame rate', () => {
     for (let i = 0; i < hz * 4; i++) total += emitCount(carry, 7, 1 / hz);
     assert.ok(Math.abs(total - 28) <= 1, `${hz} Hz: ${total}`);
   }
-});
-
-test('a tumbling box: how high it stands, and it ends up on its flat side', () => {
-  const half = [0.9, 0.03, 0.5]; // a hood panel
-  const level = [0, 0, 0, 1];
-  assert.ok(Math.abs(boxHalfHeight(level, half) - 0.03) < 1e-9);
-  const onEdge = yawPitchRollQuat(0, 0, Math.PI / 2); // rolled onto its long edge
-  assert.ok(Math.abs(boxHalfHeight(onEdge, half) - 0.9) < 1e-6);
-  const onEnd = yawPitchRollQuat(0, Math.PI / 2, 0);
-  assert.ok(Math.abs(boxHalfHeight(onEnd, half) - 0.5) < 1e-6);
-  // From any attitude, repeated small turns bring the thin axis upright and keep the heading it had.
-  for (const start of [yawPitchRollQuat(0.7, 1.1, -0.4), yawPitchRollQuat(-2, -0.3, 2.9), onEdge, yawPitchRollQuat(1, 3.0, 0.2)]) {
-    let q = [...start];
-    let left = Infinity;
-    for (let i = 0; i < 80; i++) {
-      const before = layFlat(q, half, 0.15, q);
-      assert.ok(before <= left + 1e-9, 'never turns away');
-      left = before;
-      assert.ok(Math.abs(Math.hypot(...q) - 1) < 1e-6, 'stays a unit quaternion');
-    }
-    assert.ok(left < 0.01, `still ${left} rad off`);
-    assert.ok(Math.abs(boxHalfHeight(q, half) - 0.03) < 2e-3, 'lying flat');
-  }
-  // Already flat (either way up): nothing to do.
-  const out = [0, 0, 0, 1];
-  assert.ok(layFlat(level, half, 1, out) < 1e-9);
-  assert.deepEqual(out, level);
-  assert.ok(layFlat(yawPitchRollQuat(0.5, Math.PI, 0), half, 1, out) < 1e-6, 'upside down is flat too');
-  // A wheel (thin along its own Y) lies down on its side; a bumper (long in X) on one of its long faces.
-  const bumper = [0.92, 0.1, 0.08];
-  const q = [0, 0, 0, 1];
-  layFlat(yawPitchRollQuat(0.2, 0.3, 1.2), bumper, 1, q);
-  assert.ok(Math.abs(boxHalfHeight(q, bumper) - 0.08) < 1e-6);
 });
 
 test('the panelled box is closed, faces outward, fills its bounds and has panels to dent', () => {

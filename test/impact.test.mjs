@@ -6,7 +6,6 @@ import { pieceColliders } from './helpers/world.mjs';
 import { createCollisionWorld } from '../src/logic/collision.js';
 import { IMPACT, KNOCK, MASS, SHOVE, createKnock, createShove, exchange, knockDown, riseBlend, shove, spinFrom, throwVelocity, tickKnock, tickShove } from '../src/logic/impact.js';
 import * as L from '../src/logic/layout.js';
-import { boxHalfHeight, mulQuat } from '../src/logic/tumble.js';
 
 const DT = 1 / 60;
 
@@ -109,20 +108,6 @@ test('a pedestrian is thrown the way the car was going, and up, but not into orb
   assert.ok(fast[2] > slow[0], 'harder when the car is faster');
   assert.ok(fast[2] <= 25, 'never faster than the car');
   assert.equal(fast[1], KNOCK.maxLift);
-});
-
-test('a box turned a quarter onto its side has its middle lower, whichever way it faces', () => {
-  const half = [0.17, 0.27, 0.17];
-  assert.ok(Math.abs(boxHalfHeight([0, 0, 0, 1], half) - 0.27) < 1e-9, 'standing');
-  const q = [Math.SQRT1_2, 0, 0, Math.SQRT1_2]; // a quarter turn about X
-  assert.ok(Math.abs(boxHalfHeight(q, half) - 0.17) < 1e-6, 'lying: its middle is lower');
-  const yaw = [0, Math.sin(0.4), 0, Math.cos(0.4)];
-  assert.ok(Math.abs(boxHalfHeight(mulQuat(yaw, q), half) - 0.17) < 1e-6, 'turned over, then turned on the spot: still on its side');
-  const head = mulQuat(q, q);
-  assert.ok(Math.abs(boxHalfHeight(head, half) - 0.27) < 1e-6, 'on its head it is as tall as standing');
-  // Halfway over it balances on an edge: higher than either face.
-  const edge = [Math.sin(Math.PI / 8), 0, 0, Math.cos(Math.PI / 8)];
-  assert.ok(boxHalfHeight(edge, half) > 0.27);
 });
 
 test('every prop stands on free ground, off the walkways and clear of the traffic loop', () => {

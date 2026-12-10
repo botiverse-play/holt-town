@@ -1,6 +1,7 @@
 // Things hitting things: a car into another car (both move), a car into a pedestrian (thrown, lies,
 // gets up), anything into the loose props (src/props.js), the player on foot brushing past people.
 // The decisions are in src/logic/impact.js; the bodies are simulated in src/bodies.js.
+import { quatMultiply } from '@holtjs/stage/entity';
 import { computeHitImpulseTorqueAxis3D } from '@holtjs/stage/pbr3d';
 import { createBodies } from './bodies.js';
 import { carBlockers, driveCar } from './car.js';
@@ -9,7 +10,6 @@ import { CAR_CIRCLES, CAR_FIT, parkCar } from './logic/drive.js';
 import { DAMAGE } from './logic/damage.js';
 import { IMPACT, KNOCK, MASS, createKnock, createShove, exchange, knockDown, riseBlend, shove, spinFrom, throwVelocity, tickKnock, tickShove } from './logic/impact.js';
 import { PUFF } from './logic/puffs.js';
-import { mulQuat } from './logic/tumble.js';
 
 const BODY_Y = 0.66; // a standing pedestrian's hips above their feet (src/character.js)
 const PLAYER_R = 0.35;
@@ -184,7 +184,7 @@ export function createKnocks(scene, { ambient, cars, collision, groundAt, wrecks
         }
         yawQ[1] = Math.sin(s.yaw / 2);
         yawQ[3] = Math.cos(s.yaw / 2);
-        mulQuat(yawQ, v.baseQ, quat);
+        quatMultiply(quat, yawQ, v.baseQ);
         v.entity.transform.setPosition(x, v.base[1], z);
         v.entity.transform.setRotationQuaternion(quat[0], quat[1], quat[2], quat[3]);
         v.blocker.x = x;

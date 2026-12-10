@@ -15,7 +15,7 @@ import { POWERTRAIN } from '../src/logic/powertrain.js';
 const E = await import('@holtjs/stage/entity');
 const { createBicycleDriftState3D, evaluateBicycleDriftStep3D, createHelicopterFlightState3D, evaluateHelicopterFlightStep3D } = E;
 const { createCar, driveCar, syncCarVisual } = await import('../src/car.js');
-const { DEBRIS, createDebris } = await import('../src/debris.js');
+const { DEBRIS, createDebris, wallBox } = await import('../src/debris.js');
 const { createWrecks, STAGE_NOTES } = await import('../src/wrecks.js');
 
 const DEG = Math.PI / 180;
@@ -285,6 +285,44 @@ test('the debris budget holds however many crashes there are', () => {
   }
   assert.ok(reach > 3 && reach < 4.01, `reached x=${reach}`);
   assert.ok(thrown.flat);
+});
+
+test('debris and the town: which walls the engine takes, a round one, one at an angle, and a low one to land on', () => {
+  // A box along the axes becomes the engine's obstacle, a quarter turn swaps its sides; the rest stay with the game.
+  assert.deepEqual(wallBox({ kind: 'box', x: 5, z: 2, hx: 1, hz: 6, yaw: 0, top: 8 }), { min: [4, -Infinity, -4], max: [6, 8, 8] });
+  assert.deepEqual(wallBox({ kind: 'box', x: 5, z: 2, hx: 1, hz: 6, yaw: -Math.PI / 2, top: 8 }), { min: [-1, -Infinity, 1], max: [11, 8, 3] });
+  assert.equal(wallBox({ kind: 'box', x: 0, z: 0, hx: 1, hz: 6, yaw: 0.3, top: 8 }), null);
+  assert.equal(wallBox({ kind: 'circle', x: 0, z: 0, r: 1, top: 8 }), null);
+  const town = pieceColliders.map(wallBox);
+  assert.ok(town.filter(Boolean).length >= 50 && town.includes(null), 'the real town has both kinds');
+
+  const part = cars[1].parts.bumperF;
+  const fly = (wall, position, velocity) => {
+    const debris = createDebris(scene, { groundAt: () => 0, collision: createCollisionWorld([wall]) });
+    debris.buildWalls(0, 0);
+    const piece = debris.spawn(part.geometry, part.material, position, [0, 0, 0, 1], part.half, velocity, [1, 3, 2]);
+    let reach = -Infinity;
+    for (let t = 0; t < 8; t += DT) {
+      debris.update(DT);
+      reach = Math.max(reach, piece.entity.transform.position[0]);
+    }
+    assert.ok(piece.flat, 'at rest');
+    return { reach, pos: piece.entity.transform.position, q: piece.entity.transform.rotationQuaternion };
+  };
+  const flatHeight = Math.min(...part.half);
+  // A tree trunk and a wall at 30 degrees stop a piece as they did.
+  const tree = fly({ kind: 'circle', x: 5, z: 0, r: 1, top: 8 }, [0, 1, 0], [9, 2, 0]);
+  assert.ok(tree.reach > 3 && tree.reach < 4.01, `tree: reached x=${tree.reach}`);
+  assert.ok(Math.abs(tree.pos[1] - flatHeight) < 1e-3, 'flat on the ground');
+  const slant = fly({ kind: 'box', x: 5, z: 0, hx: 1, hz: 6, yaw: Math.PI / 6, top: 8 }, [0, 1, 0], [9, 2, 0]);
+  assert.ok(slant.reach > 3 && slant.reach < 4.4, `slanted wall: reached x=${slant.reach}`);
+  // Over a wall it is higher than, it flies on.
+  const over = fly({ kind: 'box', x: 5, z: 0, hx: 0.2, hz: 6, yaw: 0, top: 0.3 }, [0, 1.5, 0], [9, 3, 0]);
+  assert.ok(over.reach > 6, `over the kerb: reached x=${over.reach}`);
+  // Dropped onto a low platform it lies flat on the platform, not in it and not above it.
+  const deck = fly({ kind: 'box', x: 0, z: 0, hx: 4, hz: 4, yaw: 0, top: 0.5 }, [0, 2, 0], [0.5, 1, 0.3]);
+  assert.ok(Math.abs(deck.pos[1] - 0.5 - flatHeight) < 1e-3, `on the platform: ${deck.pos[1]}`);
+  assert.ok(Math.abs(E.evaluateBoxRestHeight3D(deck.q, part.half) - flatHeight) < 1e-3, 'on its flat side');
 });
 
 test('a wreck: dead, burning, puts its driver out, cannot be damaged further', () => {
