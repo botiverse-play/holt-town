@@ -12,6 +12,7 @@ import { createAmbient } from './ambient.js';
 import { createPhotoMode } from './photo-mode.js';
 import { createInput } from './input.js';
 import { createUi } from './ui.js';
+import { createMinimap } from './minimap.js';
 import { createCollisionWorld } from './logic/collision.js';
 import { parkCar } from './logic/drive.js';
 import { flightInput, stickToWorld } from './logic/input.js';
@@ -67,6 +68,7 @@ async function main() {
   const photo = createPhotoMode(scene, engine.backend);
   const mount = createMountState();
   const cam = createFollowCamera(player.yaw);
+  const minimap = createMinimap(document.getElementById('stage'));
   let time = 0;
   let airView = 0;
 
@@ -233,6 +235,7 @@ async function main() {
       scene.fog = fogForAltitude(airView);
     }
 
+    minimap.update(dt, player, things(), mount.id);
     if (draw) present();
   }
 
