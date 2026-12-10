@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <title>Holt Town · 霍尔特小镇</title>
+    <meta name="description" content="一座可以散步和骑车的 3D 小镇，全部由 @holtjs/stage 引擎程序化生成。" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%237db7e8'/%3E%3Cpath d='M10 46h44v8H10z' fill='%236fa554'/%3E%3Cpath d='M18 46V30l10-8 10 8v16z' fill='%23f6efe0'/%3E%3Cpath d='M15 31l13-11 13 11' stroke='%23c2452d' stroke-width='4' fill='none' stroke-linecap='round'/%3E%3Ccircle cx='47' cy='18' r='6' fill='%23ffd766'/%3E%3C/svg%3E"
+    />
+    <script type="importmap">
+      {
+        "imports": {
+          "@holtjs/stage/entity": "./vendor/stage/entity.js",
+          "@holtjs/stage/pbr3d": "./vendor/stage/pbr3d.js",
+          "@holtjs/stage/joystick": "./vendor/stage/joystick.js"
+        }
+      }
+    </script>
+    <style>
+      * {
+        box-sizing: border-box;
+        -webkit-tap-highlight-color: transparent;
+      }
+      html,
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        overscroll-behavior: none;
+        background: #7db7e8;
+        font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      #stage {
+        position: fixed;
+        inset: 0;
+        touch-action: none;
+      }
+      #scene {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+        object-fit: cover;
+      }
+      #hint {
+        position: absolute;
+        left: 50%;
+        top: calc(12px + env(safe-area-inset-top));
+        transform: translateX(-50%);
+        max-width: 92vw;
+        padding: 6px 14px;
+        border-radius: 999px;
+        background: rgba(20, 28, 40, 0.5);
+        color: #fff;
+        font-size: 13px;
+        letter-spacing: 0.02em;
+        white-space: nowrap;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 0.6s ease;
+      }
+      #hint.on {
+        opacity: 1;
+      }
+      #buttons {
+        position: absolute;
+        right: calc(10px + env(safe-area-inset-right));
+        bottom: calc(10px + env(safe-area-inset-bottom));
+        display: flex;
+        gap: 8px;
+      }
+      #buttons button {
+        min-width: 56px;
+        height: 36px;
+        padding: 0 14px;
+        border: 1px solid rgba(255, 255, 255, 0.55);
+        border-radius: 999px;
+        background: rgba(20, 28, 40, 0.42);
+        color: #fff;
+        font: inherit;
+        font-size: 14px;
+        cursor: pointer;
+        transition: opacity 0.25s ease, background 0.2s ease;
+      }
+      #buttons button:disabled {
+        opacity: 0.35;
+        cursor: default;
+      }
+      #buttons button:not(:disabled):active {
+        background: rgba(20, 28, 40, 0.7);
+      }
+      #stick {
+        position: absolute;
+        left: calc(22px + env(safe-area-inset-left));
+        bottom: calc(22px + env(safe-area-inset-bottom));
+        width: 124px;
+        height: 124px;
+        border-radius: 50%;
+        border: 2px solid rgba(255, 255, 255, 0.5);
+        background: rgba(20, 28, 40, 0.2);
+        display: none;
+        touch-action: none;
+      }
+      #stick.on {
+        display: block;
+      }
+      #knob {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: 52px;
+        height: 52px;
+        margin: -26px 0 0 -26px;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.78);
+        pointer-events: none;
+      }
+      #veil {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        background: #7db7e8;
+        color: #fff;
+        font-size: 16px;
+        letter-spacing: 0.08em;
+        transition: opacity 0.8s ease;
+        pointer-events: none;
+      }
+      #veil.gone {
+        opacity: 0;
+      }
+      #veil.error {
+        background: #33475b;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage">
+      <div id="hint" role="status"></div>
+      <div id="stick" aria-hidden="true"><div id="knob"></div></div>
+      <div id="buttons">
+        <button type="button" id="btn-mount" disabled>骑车</button>
+        <button type="button" id="btn-photo">滤镜</button>
+      </div>
+      <div id="veil">小镇搭建中…</div>
+    </div>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

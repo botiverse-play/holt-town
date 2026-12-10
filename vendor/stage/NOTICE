@@ -1,0 +1,13 @@
+Stage2D (@holtjs/stage)
+Copyright 2026 Botiverse, Inc.
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Design & algorithmic acknowledgments:
+- Signed-distance-field rounded rectangle formulation in `src/sdf-panel.ts` builds on
+  Inigo Quilez's 2D signed distance functions (https://iquilezles.org/articles/distfunctions2d/).
+- Multi-channel + true signed distance field (MTSDF) rendering in `src/msdf-batch.ts` implements
+  the median-of-three + true-SDF stroke shader model popularized by Viktor Chlumský's msdfgen
+  (https://github.com/Chlumsky/msdfgen).
+- Sharp-bilinear anti-aliased pixel-art sampling in `src/pixel-aa-batch.ts` follows standard
+  GPU screen-space derivative texel-edge clamping for crisp non-integer pixel scaling.

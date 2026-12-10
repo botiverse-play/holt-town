@@ -1,0 +1,94 @@
+// DOM input: keyboard, on-screen joystick (touch) and drag-to-orbit.
+// The joystick maths is the engine's own pure helper; the engine's VirtualJoystick class itself
+// needs the 2D game runtime, so the DOM part lives here.
+import { computeJoystickVector } from '@holtjs/stage/joystick';
+import { ACTION_KEYS, keysToStick, mergeSticks } from './logic/input.js';
+
+const STICK_RADIUS = 52;
+
+export function createInput({ host, stickEl, knobEl, onAction, onOrbit }) {
+  const held = new Set();
+  let touchStick = { x: 0, y: 0 };
+
+  window.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
+    held.add(e.code);
+    const action = ACTION_KEYS[e.code];
+    if (action && !e.repeat) onAction(action);
+  });
+  window.addEventListener('keyup', (e) => held.delete(e.code));
+  window.addEventListener('blur', () => held.clear());
+
+  // --- joystick -------------------------------------------------------------------------
+  let stickPointer = null;
+  let originX = 0;
+  let originY = 0;
+  const setKnob = (dx, dy) => {
+    knobEl.style.transform = `translate(${dx}px, ${dy}px)`;
+  };
+  stickEl.addEventListener('pointerdown', (e) => {
+    stickPointer = e.pointerId;
+    stickEl.setPointerCapture(e.pointerId);
+    const rect = stickEl.getBoundingClientRect();
+    originX = rect.left + rect.width / 2;
+    originY = rect.top + rect.height / 2;
+    moveStick(e);
+    e.preventDefault();
+  });
+  function moveStick(e) {
+    if (e.pointerId !== stickPointer) return;
+    const v = computeJoystickVector(e.clientX - originX, e.clientY - originY, STICK_RADIUS, 0.12);
+    touchStick = { x: v.x, y: -v.y }; // screen-down is positive in the helper; forward is up
+    setKnob(v.knobDx, v.knobDy);
+  }
+  function endStick(e) {
+    if (e.pointerId !== stickPointer) return;
+    stickPointer = null;
+    touchStick = { x: 0, y: 0 };
+    setKnob(0, 0);
+  }
+  stickEl.addEventListener('pointermove', moveStick);
+  stickEl.addEventListener('pointerup', endStick);
+  stickEl.addEventListener('pointercancel', endStick);
+
+  // --- drag to orbit --------------------------------------------------------------------
+  let orbitPointer = null;
+  let lastX = 0;
+  let lastY = 0;
+  host.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('#stick, #buttons')) return;
+    orbitPointer = e.pointerId;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    host.setPointerCapture(e.pointerId);
+  });
+  host.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== orbitPointer) return;
+    onOrbit(e.clientX - lastX, e.clientY - lastY);
+    lastX = e.clientX;
+    lastY = e.clientY;
+  });
+  const endOrbit = (e) => {
+    if (e.pointerId === orbitPointer) orbitPointer = null;
+  };
+  host.addEventListener('pointerup', endOrbit);
+  host.addEventListener('pointercancel', endOrbit);
+  host.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  // Show the joystick on touch devices (or as soon as a finger lands).
+  const showStick = () => stickEl.classList.add('on');
+  if (window.matchMedia('(pointer: coarse)').matches) showStick();
+  window.addEventListener('touchstart', showStick, { once: true, passive: true });
+
+  return {
+    /** Current move stick: x right, y forward, length <= 1. */
+    stick() {
+      return mergeSticks(keysToStick(held), touchStick);
+    },
+    /** Keyboard camera turn: -1 left, +1 right. */
+    cameraTurn() {
+      return (held.has('KeyR') ? 1 : 0) - (held.has('KeyQ') ? 1 : 0);
+    },
+  };
+}
