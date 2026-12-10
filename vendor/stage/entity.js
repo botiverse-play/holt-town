@@ -15481,6 +15481,284 @@ var Scene = class {
 		this._resetTooltipState();
 	}
 };
+// src/entity/attach.ts
+function isCanvasElement(value) {
+	var _tagName;
+	const v = value;
+	return Boolean(v) && typeof v.getContext === "function" && String((_tagName = v.tagName) !== null && _tagName !== void 0 ? _tagName : "").toUpperCase() === "CANVAS";
+}
+/** @internal The live attachment of one `Engine` (created by `Engine.attach`). */
+var CanvasAttachment3D = class {
+	constructor(engine, target, opts = {}) {
+		_defineProperty(this, "_engine", void 0);
+		_defineProperty(this, "_opts", void 0);
+		_defineProperty(this, "_container", void 0);
+		_defineProperty(this, "_adopted", void 0);
+		_defineProperty(this, "_canvas", void 0);
+		_defineProperty(this, "_kind", "unbound");
+		_defineProperty(this, "_observer", null);
+		_defineProperty(this, "_windowTarget", null);
+		_defineProperty(this, "_presented", false);
+		_defineProperty(this, "_detached", false);
+		_defineProperty(this, "_onPageResize", () => {
+			var _this$_opts$onResize, _this$_opts;
+			if (this._detached || !this._fit()) return;
+			(_this$_opts$onResize = (_this$_opts = this._opts).onResize) === null || _this$_opts$onResize === void 0 || _this$_opts$onResize.call(_this$_opts, this._engine.width, this._engine.height);
+			if (this._presented) this._present();
+		});
+		const doc = globalThis.document;
+		if (!target || !isCanvasElement(target) && typeof target.insertBefore !== "function") throw new Error("engine.attach(target): target must be a container element or a <canvas> element.");
+		this._engine = engine;
+		this._opts = opts;
+		if (isCanvasElement(target)) {
+			this._container = null;
+			this._adopted = target;
+			this._canvas = target;
+		} else {
+			if (!doc || typeof doc.createElement !== "function") throw new Error("engine.attach(container) needs a DOM document to create the <canvas>; pass a <canvas> element instead.");
+			this._container = target;
+			this._adopted = null;
+			const own = engine.backend === "webgl2" ? this._insertableGlCanvas(this._container) : null;
+			this._canvas = own !== null && own !== void 0 ? own : this._createCanvas();
+			this._fillContainer(this._canvas);
+			if (this._canvas.parentNode !== target) this._container.insertBefore(this._canvas, this._container.firstChild);
+		}
+		this._syncBackend(engine.backend);
+		if (opts.autoResize !== false) {
+			const RO = globalThis.ResizeObserver;
+			if (typeof RO === "function") {
+				this._observer = new RO(this._onPageResize);
+				this._observer.observe(this._canvas);
+			}
+			const win = globalThis.window;
+			if (win && typeof win.addEventListener === "function") {
+				win.addEventListener("resize", this._onPageResize);
+				this._windowTarget = win;
+			}
+		}
+		this._fit();
+	}
+	get canvas() {
+		return this._canvas;
+	}
+	detach() {
+		var _this$_observer, _this$_windowTarget;
+		if (this._detached) return;
+		this._detached = true;
+		(_this$_observer = this._observer) === null || _this$_observer === void 0 || _this$_observer.disconnect();
+		this._observer = null;
+		(_this$_windowTarget = this._windowTarget) === null || _this$_windowTarget === void 0 || _this$_windowTarget.removeEventListener("resize", this._onPageResize);
+		this._windowTarget = null;
+		const canvas = this._canvas;
+		if (this._adopted) {
+			if (canvas !== this._adopted) {
+				const parent = canvas.parentNode;
+				if (parent) parent.replaceChild(this._adopted, canvas);
+				this._canvas = this._adopted;
+			}
+		} else if (canvas.parentNode === this._container) canvas.parentNode.removeChild(canvas);
+		this._engine._releaseAttachment(this);
+	}
+	/** @internal Render the engine's active scene and show it on the attached canvas. */
+	_present() {
+		if (this._detached) return;
+		const engine = this._engine;
+		const backend = engine.backend;
+		this._syncBackend(backend);
+		this._syncCanvasSize();
+		engine._renderToCanvasDirect(this._canvas);
+		if (engine.backend !== backend && this._kind !== "gl-own") {
+			this._syncBackend(engine.backend);
+			this._syncCanvasSize();
+			engine._renderToCanvasDirect(this._canvas);
+		}
+		this._presented = true;
+	}
+	/** @internal Make the attached canvas one that `backend` can draw on (swapping the element when it cannot). */
+	_syncBackend(backend) {
+		if (this._detached) return;
+		const kind = this._kind;
+		if (backend === "webgpu") {
+			if (kind !== "webgpu" && kind !== "unbound") this._swapCanvas(this._createCanvas());
+			this._kind = "webgpu";
+			return;
+		}
+		if (backend === "webgl2") {
+			var _this$_engine$rendere;
+			if (((_this$_engine$rendere = this._engine.renderer) === null || _this$_engine$rendere === void 0 ? void 0 : _this$_engine$rendere.canvas) === this._canvas) {
+				this._kind = "gl-own";
+				return;
+			}
+			if (this._adopted === this._canvas && (kind === "unbound" || kind === "2d")) {
+				this._kind = "2d";
+				return;
+			}
+			const insertable = this._insertableGlCanvas(this._canvas.parentNode);
+			if (insertable) {
+				this._swapCanvas(insertable);
+				this._kind = "gl-own";
+				return;
+			}
+		}
+		if (kind !== "2d" && kind !== "unbound") this._swapCanvas(this._createCanvas());
+		this._kind = "2d";
+	}
+	/** The WebGL2 renderer's own canvas when it is a page element that is free to be placed under `parent`. */
+	_insertableGlCanvas(parent) {
+		var _this$_engine$rendere2;
+		const own = (_this$_engine$rendere2 = this._engine.renderer) === null || _this$_engine$rendere2 === void 0 ? void 0 : _this$_engine$rendere2.canvas;
+		if (!isCanvasElement(own)) return null;
+		return !own.parentNode || own.parentNode === parent ? own : null;
+	}
+	_createCanvas() {
+		const canvas = globalThis.document.createElement("canvas");
+		canvas.width = this._engine.width;
+		canvas.height = this._engine.height;
+		return canvas;
+	}
+	/** In container mode with `autoResize` the canvas fills its container; its backing store then follows that box. */
+	_fillContainer(canvas) {
+		if (!this._container || this._opts.autoResize === false || !canvas.style) return;
+		canvas.style.display = "block";
+		canvas.style.width = "100%";
+		canvas.style.height = "100%";
+	}
+	/** Put `next` where the current canvas is, carrying over its attributes (id, class, style, aria-*). */
+	_swapCanvas(next) {
+		var _this$_observer2, _this$_observer3, _this$_opts$onCanvasC, _this$_opts2;
+		const prev = this._canvas;
+		if (next === prev) return;
+		const names = typeof prev.getAttributeNames === "function" ? prev.getAttributeNames() : [];
+		for (let i = 0; i < names.length; i++) {
+			const name = names[i];
+			if (name === "width" || name === "height") continue;
+			const value = prev.getAttribute(name);
+			if (value !== null) next.setAttribute(name, value);
+		}
+		this._fillContainer(next);
+		const parent = prev.parentNode;
+		if (parent) {
+			if (next.parentNode === parent) parent.removeChild(prev);
+			else parent.replaceChild(next, prev);
+		}
+		(_this$_observer2 = this._observer) === null || _this$_observer2 === void 0 || _this$_observer2.unobserve(prev);
+		(_this$_observer3 = this._observer) === null || _this$_observer3 === void 0 || _this$_observer3.observe(next);
+		this._canvas = next;
+		this._presented = false;
+		this._syncCanvasSize();
+		(_this$_opts$onCanvasC = (_this$_opts2 = this._opts).onCanvasChanged) === null || _this$_opts$onCanvasC === void 0 || _this$_opts$onCanvasC.call(_this$_opts2, next, prev);
+	}
+	/** Follow the canvas's CSS box (when `autoResize`) and keep its backing store equal to the engine size. */
+	_fit() {
+		const engine = this._engine;
+		let changed = false;
+		if (this._opts.autoResize !== false) {
+			const cssW = this._canvas.clientWidth;
+			const cssH = this._canvas.clientHeight;
+			if (cssW > 0 && cssH > 0) {
+				var _ref, _this$_opts$pixelRati, _this$_opts$maxPixelR;
+				const rawRatio = (_ref = (_this$_opts$pixelRati = this._opts.pixelRatio) !== null && _this$_opts$pixelRati !== void 0 ? _this$_opts$pixelRati : globalThis.devicePixelRatio) !== null && _ref !== void 0 ? _ref : 1;
+				const maxRatio = (_this$_opts$maxPixelR = this._opts.maxPixelRatio) !== null && _this$_opts$maxPixelR !== void 0 ? _this$_opts$maxPixelR : 2;
+				const ratio = Math.max(.1, Math.min(Number.isFinite(rawRatio) && rawRatio > 0 ? rawRatio : 1, maxRatio));
+				let w = cssW * ratio;
+				let h = cssH * ratio;
+				const cap = this._opts.maxLongSide;
+				if (cap !== void 0 && cap > 0 && Math.max(w, h) > cap) {
+					const k = cap / Math.max(w, h);
+					w *= k;
+					h *= k;
+				}
+				changed = engine.resize(Math.max(1, Math.round(w)), Math.max(1, Math.round(h)));
+			}
+		}
+		this._syncCanvasSize();
+		return changed;
+	}
+	_syncCanvasSize() {
+		const canvas = this._canvas;
+		const w = this._engine.width;
+		const h = this._engine.height;
+		if (canvas.width !== w) canvas.width = w;
+		if (canvas.height !== h) canvas.height = h;
+	}
+};
+// src/entity/frame-loop.ts
+/** `dt` of the first frame after `start()` and after the page becomes visible again (there is no previous frame). */
+const FIRST_FRAME_DELTA_SEC = 1 / 60;
+/** @internal One running loop of an `Engine` (created by `Engine.start`). */
+var FrameLoop3D = class {
+	constructor(engine, onFrame, opts) {
+		var _opts$maxDeltaSec, _g$document, _this$_doc, _this$_doc$addEventLi;
+		_defineProperty(this, "_engine", void 0);
+		_defineProperty(this, "_onFrame", void 0);
+		_defineProperty(this, "_maxDelta", void 0);
+		_defineProperty(this, "_update", void 0);
+		_defineProperty(this, "_render", void 0);
+		_defineProperty(this, "_raf", void 0);
+		_defineProperty(this, "_caf", void 0);
+		_defineProperty(this, "_doc", void 0);
+		_defineProperty(this, "_rafId", null);
+		_defineProperty(this, "_lastMs", null);
+		_defineProperty(this, "_time", 0);
+		_defineProperty(this, "_running", true);
+		_defineProperty(this, "_onVisibility", () => {
+			this._lastMs = null;
+			if (this._hidden()) this._cancel();
+			else this._schedule();
+		});
+		_defineProperty(this, "_tick", (nowMs) => {
+			var _this$_onFrame;
+			this._rafId = null;
+			if (!this._running) return;
+			if (this._hidden()) {
+				this._lastMs = null;
+				return;
+			}
+			const last = this._lastMs;
+			const dt = last === null ? FIRST_FRAME_DELTA_SEC : Math.min(this._maxDelta, Math.max(0, (nowMs - last) / 1e3));
+			this._lastMs = nowMs;
+			this._time += dt;
+			this._schedule();
+			(_this$_onFrame = this._onFrame) === null || _this$_onFrame === void 0 || _this$_onFrame.call(this, dt, this._time);
+			if (!this._running) return;
+			const engine = this._engine;
+			if (this._update) engine.update(dt);
+			if (this._render && engine._hasPresentTarget()) engine.renderToCanvas();
+		});
+		const g = globalThis;
+		if (typeof g.requestAnimationFrame !== "function") throw new Error("engine.start() needs requestAnimationFrame (a browser page). Without one, drive the engine yourself: engine.update(dt) then engine.renderFrameAsync().");
+		this._engine = engine;
+		this._onFrame = onFrame;
+		const maxDelta = (_opts$maxDeltaSec = opts.maxDeltaSec) !== null && _opts$maxDeltaSec !== void 0 ? _opts$maxDeltaSec : 1 / 15;
+		this._maxDelta = maxDelta > 0 ? maxDelta : 1 / 15;
+		this._update = opts.update !== false;
+		this._render = opts.render !== false;
+		this._raf = g.requestAnimationFrame.bind(g);
+		this._caf = typeof g.cancelAnimationFrame === "function" ? g.cancelAnimationFrame.bind(g) : null;
+		this._doc = (_g$document = g.document) !== null && _g$document !== void 0 ? _g$document : null;
+		(_this$_doc = this._doc) === null || _this$_doc === void 0 || (_this$_doc$addEventLi = _this$_doc.addEventListener) === null || _this$_doc$addEventLi === void 0 || _this$_doc$addEventLi.call(_this$_doc, "visibilitychange", this._onVisibility);
+		this._schedule();
+	}
+	stop() {
+		var _this$_doc2, _this$_doc2$removeEve;
+		if (!this._running) return;
+		this._running = false;
+		this._cancel();
+		(_this$_doc2 = this._doc) === null || _this$_doc2 === void 0 || (_this$_doc2$removeEve = _this$_doc2.removeEventListener) === null || _this$_doc2$removeEve === void 0 || _this$_doc2$removeEve.call(_this$_doc2, "visibilitychange", this._onVisibility);
+	}
+	_hidden() {
+		var _this$_doc3;
+		return ((_this$_doc3 = this._doc) === null || _this$_doc3 === void 0 ? void 0 : _this$_doc3.visibilityState) === "hidden";
+	}
+	_schedule() {
+		if (this._rafId === null && this._running && !this._hidden()) this._rafId = this._raf(this._tick);
+	}
+	_cancel() {
+		var _this$_caf;
+		if (this._rafId !== null) (_this$_caf = this._caf) === null || _this$_caf === void 0 || _this$_caf.call(this, this._rafId);
+		this._rafId = null;
+	}
+};
 // src/entity/engine.ts
 var Engine = class Engine {
 	constructor(renderer = null, rendererOpts = {}, allowSoftwareFallback = true, allowWebGl2Fallback = true, backendPreference = "auto") {
@@ -15504,6 +15782,8 @@ var Engine = class Engine {
 		_defineProperty(this, "_destroyed", false);
 		_defineProperty(this, "_renderingReflectors", false);
 		_defineProperty(this, "_allowSoftwareWebGpuAdapter", false);
+		_defineProperty(this, "_attachment", null);
+		_defineProperty(this, "_frameLoop", null);
 		_defineProperty(this, "_devWarnings", new DevWarnings3D());
 		_defineProperty(
 			this,
@@ -15670,8 +15950,10 @@ var Engine = class Engine {
 	}
 	/** Report a backend replacement (`from` -> current `backend`): one `console.warn` plus `onBackendChanged`. */
 	_notifyBackendChanged(from, reason) {
+		var _this$_attachment;
 		const to = this.backend;
 		if (to === from) return;
+		(_this$_attachment = this._attachment) === null || _this$_attachment === void 0 || _this$_attachment._syncBackend(to);
 		console.warn(`[@holtjs/stage] 3D backend changed from ${from} to ${to}: ${reason}. Scene features differ per backend: re-check engine.supports() and listen with engine.onBackendChanged.`);
 		const listener = this.onBackendChanged;
 		if (listener) try {
@@ -15693,6 +15975,95 @@ var Engine = class Engine {
 	get height() {
 		var _ref5, _this$_renderer$heigh, _this$_renderer5;
 		return (_ref5 = (_this$_renderer$heigh = (_this$_renderer5 = this._renderer) === null || _this$_renderer5 === void 0 ? void 0 : _this$_renderer5.height) !== null && _this$_renderer$heigh !== void 0 ? _this$_renderer$heigh : this._rendererOpts.height) !== null && _ref5 !== void 0 ? _ref5 : 720;
+	}
+	/**
+	* Change the render size to `width` x `height` physical pixels (times `options.pixelRatio`). The next frame is
+	* rendered at the new size and aspect ratio by whichever backend is active; a later backend change keeps the size.
+	* Calling it with the current size does nothing and returns `false`. Offscreen `RenderTarget3D`s keep their own size.
+	*/
+	resize(width, height, options = {}) {
+		var _options$pixelRatio, _this$_rendererOpts$c, _this$_rendererOpts$c2;
+		if (this._destroyed) return false;
+		const ratio = (_options$pixelRatio = options.pixelRatio) !== null && _options$pixelRatio !== void 0 ? _options$pixelRatio : 1;
+		const reqW = width * ratio;
+		const reqH = height * ratio;
+		if (!Number.isFinite(reqW) || !Number.isFinite(reqH) || reqW <= 0 || reqH <= 0) throw new Error(`Engine.resize: width and height must be positive numbers (got ${width} x ${height}, pixelRatio ${ratio}).`);
+		const w = Math.max(1, Math.round(reqW));
+		const h = Math.max(1, Math.round(reqH));
+		const prevW = this.width;
+		const prevH = this.height;
+		if (w === prevW && h === prevH) return false;
+		const renderer = this._renderer;
+		if (renderer) {
+			if (typeof renderer.resize !== "function") throw new Error("Engine.resize: the active renderer does not implement resize(width, height).");
+			renderer.resize(w, h);
+		}
+		this._rendererOpts = {
+			...this._rendererOpts,
+			width: renderer ? renderer.width : w,
+			height: renderer ? renderer.height : h
+		};
+		if (this.width === prevW && this.height === prevH) return false;
+		const ownSurface = (_this$_rendererOpts$c = this._rendererOpts.canvas) !== null && _this$_rendererOpts$c !== void 0 ? _this$_rendererOpts$c : (_this$_rendererOpts$c2 = this._rendererOpts.context) === null || _this$_rendererOpts$c2 === void 0 ? void 0 : _this$_rendererOpts$c2.canvas;
+		if (ownSurface && typeof ownSurface.width === "number") {
+			if (ownSurface.width !== this.width) ownSurface.width = this.width;
+			if (ownSurface.height !== this.height) ownSurface.height = this.height;
+		}
+		return true;
+	}
+	/**
+	* Put the engine on a web page. Pass a container element (the engine creates the right `<canvas>` for the active
+	* backend, inserts it as the container's first child and sizes it to fill the container) or your own `<canvas>`.
+	* The canvas backing store follows its CSS size times `devicePixelRatio` (clamped to `maxPixelRatio`, `default 2`)
+	* through `engine.resize`, and when the engine changes its 3D backend the canvas element is replaced in place.
+	* After `attach`, `engine.renderToCanvas()` without arguments presents to the attached canvas.
+	*/
+	attach(target, options = {}) {
+		var _this$_attachment2;
+		if (this._destroyed) throw new Error("Engine.attach: the engine is destroyed.");
+		(_this$_attachment2 = this._attachment) === null || _this$_attachment2 === void 0 || _this$_attachment2.detach();
+		const attachment = new CanvasAttachment3D(this, target, options);
+		this._attachment = attachment;
+		return attachment;
+	}
+	/** The live attachment created by `attach()` (`null` when the engine is not on a page). */
+	get attachment() {
+		return this._attachment;
+	}
+	/** @internal */
+	_releaseAttachment(attachment) {
+		if (this._attachment === attachment) this._attachment = null;
+	}
+	/** @internal Whether `renderToCanvas()` without arguments has somewhere to draw. */
+	_hasPresentTarget() {
+		var _this$_renderer6;
+		if (this._attachment) return true;
+		if (this._softwareFallback) return false;
+		return ((_this$_renderer6 = this._renderer) === null || _this$_renderer6 === void 0 ? void 0 : _this$_renderer6.backend) === "webgl2" || Boolean(this._rendererOpts.context);
+	}
+	/**
+	* Start the real-time loop: every animation frame calls `onFrame(dt, time)`, then `engine.update(dt)`, then renders
+	* and presents the frame to the attached canvas. `dt` is in seconds and clamped to `options.maxDeltaSec`
+	* (`default 1 / 15`); while the page is hidden nothing runs, and the hidden time is not handed out as a step
+	* afterwards. Calling `start` again replaces the running loop. Needs `attach()` first unless `render: false`.
+	*/
+	start(onFrame, options = {}) {
+		if (this._destroyed) throw new Error("Engine.start: the engine is destroyed.");
+		if (options.render !== false && !this._hasPresentTarget()) throw new Error("Engine.start: nothing to present to. Call engine.attach(container) first, or pass { render: false } to run only onFrame and update.");
+		this.stop();
+		this._frameLoop = new FrameLoop3D(this, onFrame !== null && onFrame !== void 0 ? onFrame : null, options);
+		return this;
+	}
+	/** Stop the loop started by `start()` (the pending animation frame is cancelled). */
+	stop() {
+		var _this$_frameLoop;
+		(_this$_frameLoop = this._frameLoop) === null || _this$_frameLoop === void 0 || _this$_frameLoop.stop();
+		this._frameLoop = null;
+		return this;
+	}
+	/** Whether a loop started by `start()` is active (it stays `true` while the page is hidden and the loop is paused). */
+	get isRunning() {
+		return this._frameLoop !== null;
 	}
 	/** Advance simulation & scripts by `deltaSec` (`1 / 60` default). */
 	update(deltaSec = 1 / 60) {
@@ -15774,8 +16145,17 @@ var Engine = class Engine {
 	* Synchronously render `activeScene` zero-copy to an attached or passed WebGPU `<canvas>` / `GPUCanvasContext`
 	* (or to a 2D `<canvas>` / `CanvasRenderingContext2D` when running in CPU 3D software-fallback mode).
 	* Eliminates `copyTextureToBuffer`, `await mapAsync`, and `putImageData` pipeline stalls for locked 60/120Hz VSync!
+	* After `attach()`, a call without arguments presents to the attached canvas on any backend.
 	*/
 	renderToCanvas(targetCanvasOrContext) {
+		if (targetCanvasOrContext === void 0 && this._attachment) {
+			this._attachment._present();
+			return;
+		}
+		this._renderToCanvasDirect(targetCanvasOrContext);
+	}
+	/** @internal `renderToCanvas` onto an explicit target (the attachment presents through this). */
+	_renderToCanvasDirect(targetCanvasOrContext) {
 		if (this._softwareFallback) {
 			if (!targetCanvasOrContext) throw new Error("Engine.renderToCanvas in software-fallback mode requires a target 2D <canvas> or context.");
 			const ctx2d = typeof targetCanvasOrContext.putImageData === "function" ? targetCanvasOrContext : typeof targetCanvasOrContext.getContext === "function" ? targetCanvasOrContext.getContext("2d") : null;
@@ -15933,8 +16313,8 @@ var Engine = class Engine {
 			rgba = await renderer.renderFrameAsync(scene3d, camera3d, out);
 		} catch (err) {
 			if (renderer.backend !== "webgl2" && this._allowWebGl2Fallback) try {
-				var _this$_renderer6;
-				(_this$_renderer6 = this._renderer) === null || _this$_renderer6 === void 0 || _this$_renderer6.destroy();
+				var _this$_renderer7;
+				(_this$_renderer7 = this._renderer) === null || _this$_renderer7 === void 0 || _this$_renderer7.destroy();
 				const gl2 = createWebGl2PbrRenderer({
 					...this._rendererOpts,
 					device: void 0
@@ -15969,8 +16349,8 @@ var Engine = class Engine {
 				if (renderer.backend !== "webgl2" && !this._retriedSingleSample && ((_this$_rendererOpts$m = this._rendererOpts.msaaSamples) !== null && _this$_rendererOpts$m !== void 0 ? _this$_rendererOpts$m : 4) > 1) {
 					this._retriedSingleSample = true;
 					try {
-						var _this$_renderer7;
-						(_this$_renderer7 = this._renderer) === null || _this$_renderer7 === void 0 || _this$_renderer7.destroy();
+						var _this$_renderer8;
+						(_this$_renderer8 = this._renderer) === null || _this$_renderer8 === void 0 || _this$_renderer8.destroy();
 						this._renderer = await createWebGpuPbrRenderer({
 							...this._rendererOpts,
 							msaaSamples: 1
@@ -15980,8 +16360,8 @@ var Engine = class Engine {
 					} catch {}
 				}
 				if (renderer.backend !== "webgl2" && this._allowWebGl2Fallback) try {
-					var _this$_renderer8;
-					(_this$_renderer8 = this._renderer) === null || _this$_renderer8 === void 0 || _this$_renderer8.destroy();
+					var _this$_renderer9;
+					(_this$_renderer9 = this._renderer) === null || _this$_renderer9 === void 0 || _this$_renderer9.destroy();
 					this._renderer = createWebGl2PbrRenderer({
 						...this._rendererOpts,
 						device: void 0
@@ -16024,8 +16404,8 @@ var Engine = class Engine {
 		});
 	}
 	get lastRenderStats() {
-		var _this$_renderer$lastR, _this$_renderer9;
-		return this._softwareFallback ? this._fallbackStats : (_this$_renderer$lastR = (_this$_renderer9 = this._renderer) === null || _this$_renderer9 === void 0 ? void 0 : _this$_renderer9.lastRenderStats) !== null && _this$_renderer$lastR !== void 0 ? _this$_renderer$lastR : this._fallbackStats;
+		var _this$_renderer$lastR, _this$_renderer10;
+		return this._softwareFallback ? this._fallbackStats : (_this$_renderer$lastR = (_this$_renderer10 = this._renderer) === null || _this$_renderer10 === void 0 ? void 0 : _this$_renderer10.lastRenderStats) !== null && _this$_renderer$lastR !== void 0 ? _this$_renderer$lastR : this._fallbackStats;
 	}
 	/** Reclaim idle GPU geometry/instance buffers and textures (`maxIdleFrames = 0` frees anything unused on the latest frame) and compact component pools. */
 	gc(maxIdleFrames = 0) {
@@ -16105,11 +16485,13 @@ var Engine = class Engine {
 		};
 	}
 	destroy() {
-		var _this$_renderer10;
+		var _this$_attachment3, _this$_renderer11;
 		if (this._destroyed) return;
 		this._destroyed = true;
+		this.stop();
+		(_this$_attachment3 = this._attachment) === null || _this$_attachment3 === void 0 || _this$_attachment3.detach();
 		this.activeScene.destroy();
-		(_this$_renderer10 = this._renderer) === null || _this$_renderer10 === void 0 || _this$_renderer10.destroy();
+		(_this$_renderer11 = this._renderer) === null || _this$_renderer11 === void 0 || _this$_renderer11.destroy();
 		this._renderer = null;
 	}
 };

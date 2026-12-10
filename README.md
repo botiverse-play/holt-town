@@ -168,6 +168,8 @@ node scripts/smoke.mjs --chrome /path/to/chrome   # headless boot check: fails o
 # the same boot, then a scripted fight: a dummy, a crate, a cone, a target and a pedestrian must each react,
 # then the weapons: picked up, swung, shot, switched and put down, through the game's own keys
 node scripts/smoke.mjs --chrome /path/to/chrome --eval "$(cat scripts/checks/combat.js)"
+# the same boot, then the stage is resized (wide, odd, upright, huge, tiny): the canvas must follow in size and aspect
+node scripts/smoke.mjs --chrome /path/to/chrome --no-crash --eval "$(cat scripts/checks/resize.js)"
 ```
 
 ## Layout
@@ -176,7 +178,7 @@ node scripts/smoke.mjs --chrome /path/to/chrome --eval "$(cat scripts/checks/com
 index.html            page, import map, the whole UI (hint line, clock and weather, joystick, three buttons, a jump
                       button on touch screens, two more while flying)
 src/main.js           wiring and the frame step
-src/boot.js           engine creation, canvas ownership per backend, frame loop
+src/boot.js           engine creation and putting it on the page (the engine owns the canvas, its size and the loop)
 src/world.js          sky, sun, terrain, water, districts, trees
 src/sky.js            time of day and weather applied to the engine: light, clouds, haze, rain, snow, lamps
 src/hero.js           the player character: glTF load, gait + IK posing, combat clips

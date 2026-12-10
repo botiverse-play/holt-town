@@ -19126,8 +19126,8 @@ async function createWebGpuPbrRenderer(options = {}) {
 }
 function createWebGpuPbrRendererSync(device, outFormat, backend, ownedHandle, options, deferAsyncPrewarm = false) {
 	var _options$width, _options$height, _options$msaaSamples, _device$queue$writeTe, _device$queue, _device$queue$writeTe2, _device$queue2;
-	const width = Math.max(16, Math.round((_options$width = options.width) !== null && _options$width !== void 0 ? _options$width : 1280));
-	const height = Math.max(16, Math.round((_options$height = options.height) !== null && _options$height !== void 0 ? _options$height : 720));
+	let width = Math.max(16, Math.round((_options$width = options.width) !== null && _options$width !== void 0 ? _options$width : 1280));
+	let height = Math.max(16, Math.round((_options$height = options.height) !== null && _options$height !== void 0 ? _options$height : 720));
 	const sampleCount = (_options$msaaSamples = options.msaaSamples) !== null && _options$msaaSamples !== void 0 ? _options$msaaSamples : 4;
 	let rendererDestroyedForDiag = false;
 	const reportGpuDiag = (kind, message, label) => {
@@ -19320,135 +19320,168 @@ function createWebGpuPbrRendererSync(device, outFormat, backend, ownedHandle, op
 	const shadowColorView = shadowColorTex.createView();
 	const shadowColorFarView = shadowColorFarTex.createView();
 	const shadowDepthView = shadowDepthTex.createView();
-	const bloomW = Math.max(8, width >> 1);
-	const bloomH = Math.max(8, height >> 1);
-	const bloomTexA = device.createTexture({
-		size: [
-			bloomW,
-			bloomH,
-			1
-		],
-		format: hdrFmt,
-		usage: 20
-	});
-	const bloomTexB = device.createTexture({
-		size: [
-			bloomW,
-			bloomH,
-			1
-		],
-		format: hdrFmt,
-		usage: 20
-	});
-	const bloomViewA = bloomTexA.createView();
-	const bloomViewB = bloomTexB.createView();
-	const ssaoTexA = device.createTexture({
-		size: [
-			bloomW,
-			bloomH,
-			1
-		],
-		format: hdrFmt,
-		usage: 20
-	});
-	const ssaoTexB = device.createTexture({
-		size: [
-			bloomW,
-			bloomH,
-			1
-		],
-		format: hdrFmt,
-		usage: 20
-	});
-	const ssaoViewA = ssaoTexA.createView();
-	const ssaoViewB = ssaoTexB.createView();
-	const mip1W = Math.max(1, width >> 1);
-	const mip1H = Math.max(1, height >> 1);
-	const mip2W = Math.max(1, mip1W >> 1);
-	const mip2H = Math.max(1, mip1H >> 1);
-	const opaqueMip1Tex = device.createTexture({
-		size: [
-			mip1W,
-			mip1H,
-			1
-		],
-		format: hdrFmt,
-		usage: 20
-	});
-	const opaqueMip2Tex = device.createTexture({
-		size: [
-			mip2W,
-			mip2H,
-			1
-		],
-		format: hdrFmt,
-		usage: 20
-	});
-	const opaqueMip1View = opaqueMip1Tex.createView();
-	const opaqueMip2View = opaqueMip2Tex.createView();
-	const opaqueMsaaTex = sampleCount > 1 ? device.createTexture({
-		size: [
-			width,
-			height,
-			1
-		],
-		format: hdrFmt,
-		sampleCount,
-		usage: 16
-	}) : null;
-	const opaqueResolveTex = device.createTexture({
-		size: [
-			width,
-			height,
-			1
-		],
-		format: hdrFmt,
-		usage: 20
-	});
-	const finalMsaaTex = sampleCount > 1 ? device.createTexture({
-		size: [
-			width,
-			height,
-			1
-		],
-		format: hdrFmt,
-		sampleCount,
-		usage: 16
-	}) : null;
-	const finalHdrTex = device.createTexture({
-		size: [
-			width,
-			height,
-			1
-		],
-		format: hdrFmt,
-		usage: 20
-	});
-	const depthTex = device.createTexture({
-		size: [
-			width,
-			height,
-			1
-		],
-		format: depthFmt,
-		sampleCount,
-		usage: 16
-	});
-	const outSrgbTex = device.createTexture({
-		size: [
-			width,
-			height,
-			1
-		],
-		format: outFormat,
-		usage: 21
-	});
-	const opaqueMsaaView = opaqueMsaaTex ? opaqueMsaaTex.createView() : null;
-	const opaqueResolveView = opaqueResolveTex.createView();
-	const finalMsaaView = finalMsaaTex ? finalMsaaTex.createView() : null;
-	const finalHdrView = finalHdrTex.createView();
-	const depthView = depthTex.createView();
-	const outSrgbView = outSrgbTex.createView();
+	let bloomW;
+	let bloomH;
+	let bloomTexA;
+	let bloomTexB;
+	let bloomViewA;
+	let bloomViewB;
+	let ssaoTexA;
+	let ssaoTexB;
+	let ssaoViewA;
+	let ssaoViewB;
+	let mip1W;
+	let mip1H;
+	let mip2W;
+	let mip2H;
+	let opaqueMip1Tex;
+	let opaqueMip2Tex;
+	let opaqueMip1View;
+	let opaqueMip2View;
+	let opaqueMsaaTex;
+	let opaqueResolveTex;
+	let finalMsaaTex;
+	let finalHdrTex;
+	let depthTex;
+	let outSrgbTex;
+	let opaqueMsaaView;
+	let opaqueResolveView;
+	let finalMsaaView;
+	let finalHdrView;
+	let depthView;
+	let outSrgbView;
+	const allocSizeTargets = () => {
+		bloomW = Math.max(8, width >> 1);
+		bloomH = Math.max(8, height >> 1);
+		bloomTexA = device.createTexture({
+			size: [
+				bloomW,
+				bloomH,
+				1
+			],
+			format: hdrFmt,
+			usage: 20
+		});
+		bloomTexB = device.createTexture({
+			size: [
+				bloomW,
+				bloomH,
+				1
+			],
+			format: hdrFmt,
+			usage: 20
+		});
+		bloomViewA = bloomTexA.createView();
+		bloomViewB = bloomTexB.createView();
+		ssaoTexA = device.createTexture({
+			size: [
+				bloomW,
+				bloomH,
+				1
+			],
+			format: hdrFmt,
+			usage: 20
+		});
+		ssaoTexB = device.createTexture({
+			size: [
+				bloomW,
+				bloomH,
+				1
+			],
+			format: hdrFmt,
+			usage: 20
+		});
+		ssaoViewA = ssaoTexA.createView();
+		ssaoViewB = ssaoTexB.createView();
+		mip1W = Math.max(1, width >> 1);
+		mip1H = Math.max(1, height >> 1);
+		mip2W = Math.max(1, mip1W >> 1);
+		mip2H = Math.max(1, mip1H >> 1);
+		opaqueMip1Tex = device.createTexture({
+			size: [
+				mip1W,
+				mip1H,
+				1
+			],
+			format: hdrFmt,
+			usage: 20
+		});
+		opaqueMip2Tex = device.createTexture({
+			size: [
+				mip2W,
+				mip2H,
+				1
+			],
+			format: hdrFmt,
+			usage: 20
+		});
+		opaqueMip1View = opaqueMip1Tex.createView();
+		opaqueMip2View = opaqueMip2Tex.createView();
+		opaqueMsaaTex = sampleCount > 1 ? device.createTexture({
+			size: [
+				width,
+				height,
+				1
+			],
+			format: hdrFmt,
+			sampleCount,
+			usage: 16
+		}) : null;
+		opaqueResolveTex = device.createTexture({
+			size: [
+				width,
+				height,
+				1
+			],
+			format: hdrFmt,
+			usage: 20
+		});
+		finalMsaaTex = sampleCount > 1 ? device.createTexture({
+			size: [
+				width,
+				height,
+				1
+			],
+			format: hdrFmt,
+			sampleCount,
+			usage: 16
+		}) : null;
+		finalHdrTex = device.createTexture({
+			size: [
+				width,
+				height,
+				1
+			],
+			format: hdrFmt,
+			usage: 20
+		});
+		depthTex = device.createTexture({
+			size: [
+				width,
+				height,
+				1
+			],
+			format: depthFmt,
+			sampleCount,
+			usage: 16
+		});
+		outSrgbTex = device.createTexture({
+			size: [
+				width,
+				height,
+				1
+			],
+			format: outFormat,
+			usage: 21
+		});
+		opaqueMsaaView = opaqueMsaaTex ? opaqueMsaaTex.createView() : null;
+		opaqueResolveView = opaqueResolveTex.createView();
+		finalMsaaView = finalMsaaTex ? finalMsaaTex.createView() : null;
+		finalHdrView = finalHdrTex.createView();
+		depthView = depthTex.createView();
+		outSrgbView = outSrgbTex.createView();
+	};
+	allocSizeTargets();
 	let postPingTex = null;
 	let postPongTex = null;
 	let postPingView = null;
@@ -19743,15 +19776,27 @@ function createWebGpuPbrRendererSync(device, outFormat, backend, ownedHandle, op
 	let activeEnvView = dummyView;
 	let fBgShadow = makeFrameBg(dummyView, dummyView, dummyView, dummyView, activeEnvView, dummyView);
 	let fBg1 = makeFrameBg(dummyView, shadowColorView, shadowColorFarView, dummyView, activeEnvView, dummyView);
-	let fBg2 = makeFrameBg(opaqueResolveView, shadowColorView, shadowColorFarView, dummyView, activeEnvView, opaqueMip2View);
-	const fBgOpaqueMip1 = makeFrameBg(opaqueResolveView, dummyView, dummyView, dummyView, dummyView, dummyView);
-	const fBgOpaqueMip2 = makeFrameBg(opaqueMip1View, dummyView, dummyView, dummyView, dummyView, dummyView);
-	const fBgSsao = makeFrameBg(opaqueResolveView, dummyView, dummyView, dummyView, dummyView, dummyView);
-	const fBgSsaoBlur = makeFrameBg(ssaoViewA, dummyView, dummyView, dummyView, dummyView, dummyView);
-	const fBgBloomPrefilter = makeFrameBg(finalHdrView, dummyView, dummyView, dummyView, dummyView, dummyView);
-	const fBgBloomBlur1 = makeFrameBg(bloomViewA, dummyView, dummyView, dummyView, dummyView, dummyView);
-	const fBgBloomBlur2 = makeFrameBg(bloomViewB, dummyView, dummyView, dummyView, dummyView, dummyView);
-	const fBgTone = makeFrameBg(finalHdrView, shadowColorView, shadowColorFarView, bloomViewA, lutHaldView, ssaoViewB);
+	let fBg2;
+	let fBgOpaqueMip1;
+	let fBgOpaqueMip2;
+	let fBgSsao;
+	let fBgSsaoBlur;
+	let fBgBloomPrefilter;
+	let fBgBloomBlur1;
+	let fBgBloomBlur2;
+	let fBgTone;
+	const buildSizeFrameBindGroups = () => {
+		fBg2 = makeFrameBg(opaqueResolveView, shadowColorView, shadowColorFarView, dummyView, activeEnvView, opaqueMip2View);
+		fBgOpaqueMip1 = makeFrameBg(opaqueResolveView, dummyView, dummyView, dummyView, dummyView, dummyView);
+		fBgOpaqueMip2 = makeFrameBg(opaqueMip1View, dummyView, dummyView, dummyView, dummyView, dummyView);
+		fBgSsao = makeFrameBg(opaqueResolveView, dummyView, dummyView, dummyView, dummyView, dummyView);
+		fBgSsaoBlur = makeFrameBg(ssaoViewA, dummyView, dummyView, dummyView, dummyView, dummyView);
+		fBgBloomPrefilter = makeFrameBg(finalHdrView, dummyView, dummyView, dummyView, dummyView, dummyView);
+		fBgBloomBlur1 = makeFrameBg(bloomViewA, dummyView, dummyView, dummyView, dummyView, dummyView);
+		fBgBloomBlur2 = makeFrameBg(bloomViewB, dummyView, dummyView, dummyView, dummyView, dummyView);
+		fBgTone = makeFrameBg(finalHdrView, shadowColorView, shadowColorFarView, bloomViewA, lutHaldView, ssaoViewB);
+	};
+	buildSizeFrameBindGroups();
 	let ssrHdrTex = null;
 	let ssrHdrView = null;
 	let fBgSsr = null;
@@ -19760,6 +19805,7 @@ function createWebGpuPbrRendererSync(device, outFormat, backend, ownedHandle, op
 	let pipeSsr = null;
 	const ensureSsrResources = () => {
 		if (!ssrHdrTex) {
+			var _pipeSsr;
 			ssrHdrTex = device.createTexture({
 				size: [
 					width,
@@ -19773,7 +19819,7 @@ function createWebGpuPbrRendererSync(device, outFormat, backend, ownedHandle, op
 			fBgSsr = makeFrameBg(finalHdrView, opaqueResolveView, dummyView, dummyView, dummyView, dummyView);
 			fBgBloomPrefilterSsr = makeFrameBg(ssrHdrView, dummyView, dummyView, dummyView, dummyView, dummyView);
 			fBgToneSsr = makeFrameBg(ssrHdrView, shadowColorView, shadowColorFarView, bloomViewA, lutHaldView, ssaoViewB);
-			pipeSsr = device.createRenderPipeline({
+			(_pipeSsr = pipeSsr) !== null && _pipeSsr !== void 0 || (pipeSsr = device.createRenderPipeline({
 				label: "stage-postfx-ssr",
 				layout: frameOnlyLayout,
 				vertex: {
@@ -19791,7 +19837,7 @@ function createWebGpuPbrRendererSync(device, outFormat, backend, ownedHandle, op
 					cullMode: "none"
 				},
 				multisample: { count: 1 }
-			});
+			}));
 		}
 	};
 	let dofHdrTex = null;
@@ -19803,6 +19849,7 @@ function createWebGpuPbrRendererSync(device, outFormat, backend, ownedHandle, op
 	let pipeDofBokeh = null;
 	const ensureDofResources = () => {
 		if (!dofHdrTex) {
+			var _pipeDofBokeh;
 			dofHdrTex = device.createTexture({
 				size: [
 					width,
@@ -19816,7 +19863,7 @@ function createWebGpuPbrRendererSync(device, outFormat, backend, ownedHandle, op
 			fBgDof = makeFrameBg(finalHdrView, opaqueResolveView, dummyView, dummyView, dummyView, ssaoViewB);
 			fBgBloomPrefilterDof = makeFrameBg(dofHdrView, dummyView, dummyView, dummyView, dummyView, dummyView);
 			fBgToneDof = makeFrameBg(dofHdrView, shadowColorView, shadowColorFarView, bloomViewA, lutHaldView, ssaoViewB);
-			pipeDofBokeh = device.createRenderPipeline({
+			(_pipeDofBokeh = pipeDofBokeh) !== null && _pipeDofBokeh !== void 0 || (pipeDofBokeh = device.createRenderPipeline({
 				label: "stage-postfx-dof-bokeh",
 				layout: frameOnlyLayout,
 				vertex: {
@@ -19834,7 +19881,7 @@ function createWebGpuPbrRendererSync(device, outFormat, backend, ownedHandle, op
 					cullMode: "none"
 				},
 				multisample: { count: 1 }
-			});
+			}));
 		}
 	};
 	const ensureDofSsrBindGroup = () => {
@@ -21698,12 +21745,7 @@ fn fsMotionBlur(in: MbVsOut) -> @location(0) vec4<f32> {
 	const unjitteredProjMat = mat4Identity();
 	const unjitteredViewProjMat = mat4Identity();
 	const unjitteredInvViewProjMat = mat4Identity();
-	const ensureTaaPipeline = () => {
-		if (pipeTaaResolve) return;
-		taaUbo = device.createBuffer({
-			size: taaUboFloats.byteLength,
-			usage: 72
-		});
+	const allocTaaHistoryTargets = () => {
 		taaHistTexA = device.createTexture({
 			size: [
 				width,
@@ -21724,6 +21766,14 @@ fn fsMotionBlur(in: MbVsOut) -> @location(0) vec4<f32> {
 		});
 		taaHistViewA = taaHistTexA.createView();
 		taaHistViewB = taaHistTexB.createView();
+	};
+	const ensureTaaPipeline = () => {
+		if (pipeTaaResolve) return;
+		taaUbo = device.createBuffer({
+			size: taaUboFloats.byteLength,
+			usage: 72
+		});
+		allocTaaHistoryTargets();
 		taaBgl = device.createBindGroupLayout({ entries: [
 			{
 				binding: 0,
@@ -22822,6 +22872,7 @@ fn fsTaaSharpen(in: TaaVsOut) -> @location(0) vec4<f32> {
 	let swapchainPresentBg = null;
 	const swapchainPresentPipes = /* @__PURE__ */ new Map();
 	const getSwapchainPresentPass = (fmt) => {
+		var _swapchainPresentBg;
 		if (!swapchainPresentModule) {
 			swapchainPresentModule = device.createShaderModule({
 				label: "stage-swapchain-present",
@@ -22852,17 +22903,17 @@ struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
 				sampler: { type: "filtering" }
 			}] });
 			swapchainPresentLayout = device.createPipelineLayout({ bindGroupLayouts: [swapchainPresentBgl] });
-			swapchainPresentBg = device.createBindGroup({
-				layout: swapchainPresentBgl,
-				entries: [{
-					binding: 0,
-					resource: outSrgbView
-				}, {
-					binding: 1,
-					resource: linearSampler
-				}]
-			});
 		}
+		(_swapchainPresentBg = swapchainPresentBg) !== null && _swapchainPresentBg !== void 0 || (swapchainPresentBg = device.createBindGroup({
+			layout: swapchainPresentBgl,
+			entries: [{
+				binding: 0,
+				resource: outSrgbView
+			}, {
+				binding: 1,
+				resource: linearSampler
+			}]
+		}));
 		let pipe = swapchainPresentPipes.get(fmt);
 		if (!pipe) {
 			pipe = device.createRenderPipeline({
@@ -23061,13 +23112,21 @@ struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
 		}
 		return pipe;
 	};
-	const bytesPerRow = width * 4 + 255 & -256;
-	const readbackSize = bytesPerRow * height;
-	const stagingBuffer = device.createBuffer({
-		size: readbackSize,
-		usage: 9
-	});
-	const tightReadback = new Uint8Array(readbackSize);
+	let bytesPerRow = 0;
+	let readbackSize = 0;
+	let stagingBuffer;
+	let tightReadback;
+	const mappingStagingBuffers = /* @__PURE__ */ new Set();
+	const allocReadback = () => {
+		bytesPerRow = width * 4 + 255 & -256;
+		readbackSize = bytesPerRow * height;
+		stagingBuffer = device.createBuffer({
+			size: readbackSize,
+			usage: 9
+		});
+		tightReadback = new Uint8Array(readbackSize);
+	};
+	allocReadback();
 	const geoCache = /* @__PURE__ */ new WeakMap();
 	const instCache = /* @__PURE__ */ new WeakMap();
 	const lineCache = /* @__PURE__ */ new WeakMap();
@@ -26324,15 +26383,15 @@ struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
 		});
 		device.queue.writeBuffer(sharedLineIbo, 0, arr);
 	}
-	const unpackRows = (raw, dst) => {
-		const rowBytes = width * 4;
-		if (bytesPerRow === rowBytes) dst.set(raw.subarray(0, rowBytes * height));
-		else for (let y = 0; y < height; y++) {
-			const sOff = y * bytesPerRow;
+	const unpackRows = (raw, dst, w = width, h = height, rowPitch = bytesPerRow) => {
+		const rowBytes = w * 4;
+		if (rowPitch === rowBytes) dst.set(raw.subarray(0, rowBytes * h));
+		else for (let y = 0; y < h; y++) {
+			const sOff = y * rowPitch;
 			dst.set(raw.subarray(sOff, sOff + rowBytes), y * rowBytes);
 		}
 		if (outFormat === "bgra8unorm") {
-			const total = width * height * 4;
+			const total = w * h * 4;
 			for (let i = 0; i < total; i += 4) {
 				const b = dst[i];
 				dst[i] = dst[i + 2];
@@ -26341,14 +26400,92 @@ struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
 		}
 		return dst;
 	};
+	const resizeTargets = (nextWidth, nextHeight) => {
+		var _stale$i, _stale$i$destroy;
+		const w = Math.max(16, Math.round(nextWidth));
+		const h = Math.max(16, Math.round(nextHeight));
+		if (w === width && h === height) return;
+		const stale = [
+			bloomTexA,
+			bloomTexB,
+			ssaoTexA,
+			ssaoTexB,
+			opaqueMip1Tex,
+			opaqueMip2Tex,
+			opaqueMsaaTex,
+			opaqueResolveTex,
+			finalMsaaTex,
+			finalHdrTex,
+			depthTex,
+			outSrgbTex,
+			postPingTex,
+			postPongTex,
+			ssrHdrTex,
+			dofHdrTex,
+			outlineMaskTex,
+			outlineDepthTex,
+			taaHistTexA,
+			taaHistTexB,
+			mappingStagingBuffers.has(stagingBuffer) ? null : stagingBuffer,
+			fBg2,
+			fBgOpaqueMip1,
+			fBgOpaqueMip2,
+			fBgSsao,
+			fBgSsaoBlur,
+			fBgBloomPrefilter,
+			fBgBloomBlur1,
+			fBgBloomBlur2,
+			fBgTone,
+			fBgSsr,
+			fBgBloomPrefilterSsr,
+			fBgToneSsr,
+			fBgDof,
+			fBgDofSsr,
+			fBgBloomPrefilterDof,
+			fBgToneDof,
+			outlineCompBgPing,
+			outlineCompBgDummy,
+			motionBlurBgPing,
+			motionBlurBgPong,
+			swapchainPresentBg,
+			...taaBindGroups,
+			...taaSharpenBindGroups
+		];
+		for (let i = 0; i < stale.length; i++) (_stale$i = stale[i]) === null || _stale$i === void 0 || (_stale$i$destroy = _stale$i.destroy) === null || _stale$i$destroy === void 0 || _stale$i$destroy.call(_stale$i);
+		clearPostBindGroupCache();
+		width = w;
+		height = h;
+		allocSizeTargets();
+		buildSizeFrameBindGroups();
+		allocReadback();
+		postPingTex = postPongTex = postPingView = postPongView = null;
+		ssrHdrTex = ssrHdrView = fBgSsr = fBgBloomPrefilterSsr = fBgToneSsr = null;
+		dofHdrTex = dofHdrView = fBgDof = fBgDofSsr = fBgBloomPrefilterDof = fBgToneDof = null;
+		outlineMaskTex = outlineMaskView = outlineDepthTex = outlineDepthView = null;
+		outlineCompBgPing = outlineCompBgDummy = motionBlurBgPing = motionBlurBgPong = swapchainPresentBg = null;
+		taaBindGroups.fill(null);
+		taaSharpenBindGroups.fill(null);
+		if (taaHistTexA) allocTaaHistoryTargets();
+		hasTaaHistory = false;
+		hasPrevCameraHistory = false;
+	};
 	return {
-		width,
-		height,
+		get width() {
+			return width;
+		},
+		get height() {
+			return height;
+		},
 		backend,
 		device,
 		supports: (feature) => backendSupports3D("webgpu", feature),
-		_outSrgbTex: outSrgbTex,
-		_outSrgbView: outSrgbView,
+		resize: resizeTargets,
+		get _outSrgbTex() {
+			return outSrgbTex;
+		},
+		get _outSrgbView() {
+			return outSrgbView;
+		},
 		_submitToOwnSrgb(scene, camera) {
 			submitFrame(scene, camera, outSrgbView, false);
 		},
@@ -26430,12 +26567,23 @@ struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
 				return unpackRows(tightReadback, dst);
 			}
 			const mapBuf = stagingBuffer;
-			await mapBuf.mapAsync(1, 0, readbackSize);
+			const frameW = width;
+			const frameH = height;
+			const framePitch = bytesPerRow;
+			const frameBytes = readbackSize;
+			mappingStagingBuffers.add(mapBuf);
 			try {
-				const mapped = new Uint8Array(mapBuf.getMappedRange(0, readbackSize));
-				return unpackRows(mapped, dst);
+				await mapBuf.mapAsync(1, 0, frameBytes);
+				try {
+					const mapped = new Uint8Array(mapBuf.getMappedRange(0, frameBytes));
+					return unpackRows(mapped, dst, frameW, frameH, framePitch);
+				} finally {
+					mapBuf.unmap();
+				}
 			} finally {
-				mapBuf.unmap();
+				var _mapBuf$destroy;
+				mappingStagingBuffers.delete(mapBuf);
+				if (mapBuf !== stagingBuffer) (_mapBuf$destroy = mapBuf.destroy) === null || _mapBuf$destroy === void 0 || _mapBuf$destroy.call(mapBuf);
 			}
 		},
 		gc(maxIdleFrames = 0) {
@@ -68393,6 +68541,17 @@ function createWebGl2PbrRenderer(options = {}) {
 		backend: "webgl2",
 		device: deviceShim,
 		supports: (feature) => backendSupports3D("webgl2", feature),
+		resize(nextWidth, nextHeight) {
+			const w = Math.max(1, Math.floor(nextWidth));
+			const h = Math.max(1, Math.floor(nextHeight));
+			if (w === width && h === height) return;
+			width = w;
+			height = h;
+			if (ownCanvas) {
+				if (ownCanvas.width !== w) ownCanvas.width = w;
+				if (ownCanvas.height !== h) ownCanvas.height = h;
+			}
+		},
 		get canvas() {
 			return ownCanvas;
 		},

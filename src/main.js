@@ -1,5 +1,5 @@
 // Holt Town: wiring. World, player, bicycle, cars, helicopter, ambient life, photo mode, input, UI.
-import { bootEngine, startLoop } from './boot.js';
+import { bootEngine } from './boot.js';
 import { animateFloaters, buildWorld, setupEnvironment } from './world.js';
 import { createSky } from './sky.js';
 import {
@@ -67,7 +67,7 @@ async function main() {
   const params = new URLSearchParams(location.search);
   const forced = params.get('backend');
 
-  const { engine, scene, present } = await bootEngine(host, {
+  const { engine, scene } = await bootEngine(host, {
     forceBackend: ['webgpu', 'webgl2', 'software'].includes(forced) ? forced : undefined,
   });
 
@@ -390,12 +390,15 @@ async function main() {
     ui.setSky(formatClock(clock.hour), WEATHER_LABELS[weather.id]);
 
     minimap.update(dt, player, things(), mount.id);
-    if (draw) present();
+    if (draw) engine.renderToCanvas();
   }
 
   step(1 / 60);
   ui.ready();
-  const stopLoop = startLoop(step);
+  // The engine's loop hands out the frames (clamped, paused while the tab is hidden) and presents them.
+  // It does not update the engine: `step` does that itself, in the middle, with the hit-stop's dt.
+  engine.start((dt) => step(dt, false), { update: false, maxDeltaSec: 0.05 });
+  const stopLoop = () => engine.stop();
 
   // Handle for the boot smoke check.
   console.info(`[holt-town] ready backend=${engine.backend} frames=${engine.time.frameCount}`);
