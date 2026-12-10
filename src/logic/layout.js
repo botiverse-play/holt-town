@@ -5,6 +5,7 @@
 // A piece is { preset, x, z, yaw, s, y, kit?, opts?, collide? } with x/z relative to the
 // district centre. `kit` on a piece overrides the district kit (to mix kits in one block).
 // collide: 'box' (default) | 'circle' | 'none' | { posts: [[lx, lz, r], ...] } in piece-local metres.
+// deck: height (m) of a flat roof an aircraft may land on. operable: the piece is driven by the player.
 
 export const WORLD = {
   size: 220, // terrain edge length (m)
@@ -16,6 +17,8 @@ export const WORLD = {
   sidewalk: 2.2,
   spawn: { x: -7, z: 15, yaw: 160 },
   bikeSpawn: { x: -10, z: 11.5, yaw: 70 },
+  flightHalf: 108, // the helicopter is kept inside +-flightHalf in X and north
+  flightSouth: 150, // ... and this far out over the sea
 };
 
 const R = 52; // ring-road offset from the centre
@@ -54,6 +57,17 @@ export const PLAZAS = [
 export const DECKS = [
   { x: -14, z: 72, hx: 1.6, hz: 8.6, y: 0.22 },
   { x: 16, z: 71, hx: 1.6, hz: 7.6, y: 0.22 },
+];
+
+/**
+ * Parked cars the player can drive. All of them stand off the traffic loop (see TRAFFIC_LANES):
+ * on a forecourt, in a square, and on the two stretches of ring road the loop does not use.
+ */
+export const CARS = [
+  { id: 'car-roadside', x: -58, z: -14, yaw: 180, style: 'hatch', color: 0xd9483b },
+  { id: 'car-urban', x: 29, z: -21, yaw: -90, style: 'sedan', color: 0x2f6fd6 },
+  { id: 'car-pagoda', x: -49.9, z: 21, yaw: 0, style: 'pickup', color: 0xe8b93a },
+  { id: 'car-civic', x: 13, z: -54.1, yaw: 90, style: 'van', color: 0xf2f0ea },
 ];
 
 export const DISTRICTS = [
@@ -229,8 +243,9 @@ export const DISTRICTS = [
   {
     id: 'civic', name: '市政', kit: 'civic', x: 22, z: -70,
     pieces: [
-      { preset: 'rooftop-helipad-beacon', x: 2, z: -2, s: 2.4 },
-      { kit: 'service-craft', preset: 'rescue-helicopter', x: 2, z: -2, y: 2.83, yaw: 35, s: 2.0, collide: 'none', flat: true },
+      // The deck is the top of the pad's 'H' marking (0.583 in kit units); the skids stand on it.
+      { preset: 'rooftop-helipad-beacon', x: 2, z: -2, s: 2.4, deck: 1.4 },
+      { kit: 'service-craft', preset: 'rescue-helicopter', x: 2, z: -2, y: 1.4, yaw: 35, s: 2.0, collide: 'none', flat: true, operable: 'heli' },
       { preset: 'newsstand-vending', x: -10, z: 6, yaw: 0, s: 1.6 },
       { preset: 'phone-booth-kiosk', x: -6, z: 7.5, s: 1.5, collide: 'circle' },
       { preset: 'fire-hydrant-callbox', x: 11, z: 6, s: 1.3 },
@@ -376,10 +391,14 @@ export function pieceColliders(piece, fp, shrink = 0.92) {
   const sin = Math.sin(piece.yaw);
   const cos = Math.cos(piece.yaw);
   const toWorld = (lx, lz) => [piece.x + (lx * cos + lz * sin) * s, piece.z + (-lx * sin + lz * cos) * s];
+  // Height of the highest point (m): aircraft are blocked below it and may pass above it.
+  const base = piece.onWater || piece.flat ? 0 : groundHeight(piece.x, piece.z);
+  const top = base + (piece.y || 0) + (Number.isFinite(fp.maxY) ? fp.maxY * s : 3);
+  const extra = piece.deck != null ? { top, deck: base + piece.deck } : { top };
   if (typeof mode === 'object' && mode.posts) {
     return mode.posts.map(([lx, lz, r]) => {
       const [x, z] = toWorld(lx, lz);
-      return { kind: 'circle', x, z, r: r * s, piece: piece.id };
+      return { kind: 'circle', x, z, r: r * s, piece: piece.id, top };
     });
   }
   const cx = (fp.minX + fp.maxX) / 2;
@@ -387,8 +406,8 @@ export function pieceColliders(piece, fp, shrink = 0.92) {
   const hx = ((fp.maxX - fp.minX) / 2) * s * shrink;
   const hz = ((fp.maxZ - fp.minZ) / 2) * s * shrink;
   const [x, z] = toWorld(cx, cz);
-  if (mode === 'circle') return [{ kind: 'circle', x, z, r: Math.max(hx, hz), piece: piece.id }];
-  return [{ kind: 'box', x, z, hx, hz, yaw: piece.yaw, piece: piece.id }];
+  if (mode === 'circle') return [{ kind: 'circle', x, z, r: Math.max(hx, hz), piece: piece.id, ...extra }];
+  return [{ kind: 'box', x, z, hx, hz, yaw: piece.yaw, piece: piece.id, ...extra }];
 }
 
 /** XZ footprint of interleaved vertices (stride 8, position first). */
@@ -436,6 +455,17 @@ export function constrainToWalkable(x, z, prev) {
   return [x, WORLD.quayZ];
 }
 
+/** Keep a car's wheels on land: inside the map and north of the quay edge. `margin` is the car's reach. */
+export function constrainToDrivable(x, z, margin = 0) {
+  const half = WORLD.half - margin;
+  return [Math.max(-half, Math.min(half, x)), Math.max(-half, Math.min(WORLD.quayZ - margin, z))];
+}
+
+/** True over the harbour water (decks and boats included: nothing there carries a vehicle). */
+export function overWater(x, z) {
+  return z > WORLD.quayZ;
+}
+
 /** Height the player stands at. */
 export function standHeight(x, z) {
   const d = z > WORLD.quayZ ? deckAt(x, z) : null;
@@ -476,6 +506,7 @@ export function scatterTrees(count = 64, seed = 20260, districts = DISTRICTS) {
     if (distToRoad(x, z) < WORLD.roadHalfWidth + WORLD.sidewalk + 2.5) continue;
     if (Math.hypot(x - WORLD.spawn.x, z - WORLD.spawn.z) < 6) continue;
     if (Math.hypot(x - WORLD.bikeSpawn.x, z - WORLD.bikeSpawn.z) < 6) continue;
+    if (CARS.some((c) => Math.hypot(x - c.x, z - c.z) < 6)) continue;
     if (pieces.some((p) => Math.hypot(x - p.x, z - p.z) < 5 + 2.2 * p.s)) continue;
     if (trees.some((t) => Math.hypot(x - t.x, z - t.z) < 5.5)) continue;
     trees.push({ x, z, preset, height, yaw, seed: 1000 + trees.length * 37 });

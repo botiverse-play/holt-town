@@ -13,7 +13,8 @@ at run time by the engine, and the player is a skinned glTF character driven wit
 | | Source |
 |---|---|
 | Buildings, props, vehicles, trees, rocks, terrain, water, sky, all their textures | procedural (engine kits and generators, built at run time) |
-| Bicycle | procedural (assembled from engine primitives in `src/bike.js`) |
+| Bicycle, cars | procedural (assembled from engine primitives in `src/bike.js` and `src/car.js`) |
+| Helicopter | procedural (engine service-craft kit; flown by the engine's rotorcraft simulation) |
 | Ambient pedestrians, including their faces and walk | procedural (`src/character.js`, engine primitives + composed face decals) |
 | Traffic, pedestrian and bird movement | procedural (engine simulations) |
 | Player character: mesh, skeleton (18 joints), textures | **bundled asset** `assets/cozy28_combat_stage.glb` (CC BY-NC 4.0) |
@@ -33,6 +34,14 @@ There are no other model, image or audio files in the repository.
 - A skinned chibi player character with a third-person follow camera. It breathes and shifts its weight when
   standing, strides in step with the ground it actually covers, and can show off twelve combat moves on the spot.
 - A small-wheeled bicycle you can ride: the rider sits on the saddle, holds the grips and pedals with the crank.
+- Four parked cars (hatchback, saloon, pickup, van) you can drive on the roads and squares, on the engine's
+  single-track vehicle model: they accelerate, brake, reverse and steer, lean on their springs, slow down on
+  grass, and stop against buildings, trees, traffic and the quay edge. The character is out of sight while
+  inside a car or the helicopter.
+- A rescue helicopter on the rooftop helipad you can fly over the whole town and harbour, on the engine's
+  rotorcraft model: it holds its height and comes to a hover when you let go, lands on any flat ground (and on
+  its pad), and refuses to settle on roofs, slopes or the sea.
+- A yellow pointer bobs above everything you can get on or into.
 - Ambient life from the engine's simulations: signalled traffic, pedestrians who wait at the zebra crossings,
   and a flock of gulls over the harbour.
 - Photo mode: cycle through the engine's stylized post-processing filters.
@@ -43,11 +52,21 @@ There are no other model, image or audio files in the repository.
 |---|---|---|
 | Move | `W` `A` `S` `D` or arrow keys | on-screen joystick |
 | Look around | drag, or `Q` / `R` | drag |
-| Mount / dismount the bicycle (stand next to it) | `E` or `F` | 骑车 / 下车 button |
+| Get on the bicycle, into a car or the helicopter (stand next to it), and out again | `E` or `F` | the first button: 骑车 / 上车 / 登机, then 下车 / 离机 |
 | Show a combat move (on foot, standing still; press again for the next one; moving cancels) | `G` | 耍一套 button |
 | Photo filter | `P` | 滤镜 button |
 
-On the bicycle: `W` pedals, `S` brakes, `A` / `D` steer.
+| | Keyboard | Touch |
+|---|---|---|
+| Bicycle | `W` pedal, `S` brake, `A` / `D` steer | joystick |
+| Car | `W` accelerate, `S` brake, then reverse, `A` / `D` steer | joystick |
+| Helicopter: up / down | `Space` / `Shift` | 升 / 降 buttons (shown only while flying) |
+| Helicopter: nose down / up (fly forward / back) | `W` / `S` | joystick up / down |
+| Helicopter: turn | `A` / `D` | joystick left / right |
+| Helicopter: slide sideways (bank) | `Z` / `C` | — (it banks into turns by itself) |
+
+You can step off the bicycle at a jog, out of a car once it has nearly stopped, and out of the helicopter only
+when it has landed and stands still. The helicopter is boarded from the street beside its rooftop pad.
 
 ## Rendering backends
 
@@ -71,10 +90,13 @@ The engine build is vendored in `vendor/stage` (version in `vendor/stage/VERSION
 
 ## Tests
 
-Pure game logic (layout, collision, input mapping, mount state machine, camera, filter cycle, stride phase,
-action state, poses, bicycle fit) is unit-tested with Node's built-in runner; the layout tests measure the real
-engine-generated geometry, and `test/hero.test.mjs` runs the character rig against the real engine build and
-the real asset (feet stay planted while walking, feet and hands stay on the pedals and grips while riding).
+Pure game logic (layout, collision, input mapping, mount state machine, driving, flying, camera, filter cycle,
+stride phase, action state, poses, bicycle fit) is unit-tested with Node's built-in runner; the layout tests
+measure the real engine-generated geometry, and `test/hero.test.mjs` runs the character rig against the real
+engine build and the real asset (feet stay planted while walking, feet and hands stay on the pedals and grips
+while riding). `test/drive.test.mjs` and `test/flight.test.mjs` drive a car and fly the helicopter with the
+engine's real simulations against the real town colliders: pull away, brake, hit a wall, stop at the quay;
+take off from the pad, cross the town, land, step out.
 
 ```sh
 node --test 'test/*.test.mjs'
@@ -84,7 +106,7 @@ node scripts/smoke.mjs --chrome /path/to/chrome   # headless boot check: fails o
 ## Layout
 
 ```
-index.html            page, import map, the whole UI (hint line, joystick, three buttons)
+index.html            page, import map, the whole UI (hint line, joystick, three buttons, two more while flying)
 src/main.js           wiring and the frame step
 src/boot.js           engine creation, canvas ownership per backend, frame loop
 src/world.js          sky, sun, terrain, water, districts, trees
@@ -92,16 +114,20 @@ src/hero.js           the player character: glTF load, gait + IK posing, combat 
 src/character.js      primitive-built chibi for the ambient pedestrians
 src/player.js         on-foot and riding movement, the show-a-move action
 src/bike.js           bicycle mesh and dynamics
+src/car.js            car meshes, driving
+src/heli.js           the helicopter: flying, rotor
+src/marker.js         the pointer above things you can operate
 src/ambient.js        traffic, pedestrians, birds
 src/photo-mode.js     filter presets
 src/input.js          keyboard, joystick, drag
 src/ui.js             hint line and buttons
-src/logic/*.js        engine-free logic: layout table, collision, input, mount, camera, filter cycle,
-                      stride phase (gait), action state, body poses, bicycle fit
+src/logic/*.js        engine-free logic: layout table, collision, input, mount (one state machine for bicycle,
+                      cars and helicopter), drive, flight, attitude, camera, filter cycle, stride phase (gait),
+                      action state, body poses, bicycle fit
 assets/               the one bundled asset (player character, CC BY-NC 4.0)
 ```
 
-To add a district, add a row to `DISTRICTS` in `src/logic/layout.js`.
+To add a district, add a row to `DISTRICTS` in `src/logic/layout.js`; to park another car, add a row to `CARS`.
 
 ## License & Attribution
 

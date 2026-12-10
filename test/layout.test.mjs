@@ -2,43 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../src/logic/layout.js';
 import { createCollisionWorld } from '../src/logic/collision.js';
-import * as pbr from '../vendor/stage/pbr3d.js';
+import { footprint, pieceColliders as colliders, pieces } from './helpers/world.mjs';
 
-// Kit id -> engine geometry generator, so the test measures the real art footprints.
-const GENERATORS = {
-  harbor: pbr.createProceduralHarborGeometry3D,
-  market: pbr.createProceduralMarketGeometry3D,
-  pagoda: pbr.createProceduralPagodaGeometry3D,
-  railway: pbr.createProceduralRailwayKitGeometry3D,
-  camp: pbr.createProceduralCampGeometry3D,
-  civic: pbr.createProceduralCivicKitGeometry3D,
-  transit: pbr.createProceduralTransitGeometry3D,
-  roadside: pbr.createProceduralRoadsideKitGeometry3D,
-  forge: pbr.createProceduralForgeGeometry3D,
-  observatory: pbr.createProceduralObservatoryGeometry3D,
-  quarry: pbr.createProceduralQuarryGeometry3D,
-  conservatory: pbr.createProceduralConservatoryGeometry3D,
-  archive: pbr.createProceduralArchiveGeometry3D,
-  'airship-port': pbr.createProceduralAirshipPortGeometry3D,
-  'urban-block': pbr.createProceduralUrbanBlockGeometry3D,
-  dojo: pbr.createProceduralDojoKitGeometry3D,
-  siege: pbr.createProceduralSiegeGeometry3D,
-  'service-craft': pbr.createProceduralServiceCraftGeometry3D,
-  rock: pbr.createProceduralRockGeometry3D,
-};
-
-function footprint(piece) {
-  if (piece.kit === 'box') {
-    const [w, , d] = piece.size;
-    return { minX: -w / 2, maxX: w / 2, minZ: -d / 2, maxZ: d / 2, maxY: piece.size[1] };
-  }
-  const gen = GENERATORS[piece.kit];
-  assert.ok(gen, `no generator for kit ${piece.kit}`);
-  return L.footprintOf(gen({ preset: piece.preset, ...(piece.opts || {}) }).vertices);
-}
-
-const pieces = L.flattenPieces();
-const colliders = pieces.flatMap((p) => L.pieceColliders(p, footprint(p)));
 const world = createCollisionWorld(colliders);
 
 test('at least 8 distinct engine kits are placed as districts', () => {

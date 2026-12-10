@@ -1,10 +1,14 @@
-// The only UI: one fading hint line, a three-button row at the screen edge, the loading veil.
+// The only UI: one fading hint line, a three-button row at the screen edge (plus two more while
+// flying), the loading veil.
 export function createUi() {
   const hint = document.getElementById('hint');
   const mountBtn = document.getElementById('btn-mount');
   const photoBtn = document.getElementById('btn-photo');
   const flourishBtn = document.getElementById('btn-flourish');
   const veil = document.getElementById('veil');
+  const lift = document.getElementById('lift');
+  // A clicked button keeps keyboard focus, and Space / Enter would press it again in flight.
+  for (const b of [mountBtn, photoBtn, flourishBtn]) b.addEventListener('click', () => b.blur());
   let hintTimer = 0;
 
   function say(text, seconds = 2.4) {
@@ -15,19 +19,35 @@ export function createUi() {
   }
 
   const touch = () => window.matchMedia('(pointer: coarse)').matches;
+  // Button label per kind of thing: [get in, get out].
+  const WORDS = { bike: ['骑车', '下车'], car: ['上车', '下车'], heli: ['登机', '离机'] };
   let lastMount = '';
-  function setMount(action) {
-    const key = action || '';
+  /**
+   * The mount button: `action` 'mount' | 'dismount' is what it reads as for a thing of `kind`
+   * (null: nothing in reach), `enabled` whether pressing it would do that right now.
+   */
+  function setMount(action, kind = 'bike', enabled = Boolean(action)) {
+    const key = action ? `${action}:${kind}:${enabled}` : '';
     if (key === lastMount) return;
+    const wasOffered = lastMount.startsWith(`mount:${kind}:`);
     lastMount = key;
-    mountBtn.disabled = !action;
-    mountBtn.textContent = action === 'dismount' ? '下车' : '骑车';
-    if (action === 'mount') say(touch() ? '点「骑车」上车' : '按 E 骑车', 5);
+    mountBtn.disabled = !enabled;
+    if (!action) return; // keep the last label on the greyed-out button
+    const [enter, leave] = WORDS[kind] || WORDS.bike;
+    mountBtn.textContent = action === 'dismount' ? leave : enter;
+    if (action === 'mount' && enabled && !wasOffered) say(touch() ? `点「${enter}」` : `按 E ${enter}`, 5);
+  }
+
+  /** The two hold-to-climb / hold-to-descend buttons exist only while flying. */
+  function setFlying(flying) {
+    lift.classList.toggle('on', flying);
   }
 
   return {
     say,
+    touch,
     setMount,
+    setFlying,
     onMount: (fn) => mountBtn.addEventListener('click', fn),
     onPhoto: (fn) => photoBtn.addEventListener('click', fn),
     onFlourish: (fn) => flourishBtn.addEventListener('click', fn),
@@ -36,8 +56,12 @@ export function createUi() {
     },
     ready() {
       veil.classList.add('gone');
-      const touch = window.matchMedia('(pointer: coarse)').matches;
-      say(touch ? '摇杆移动 · 拖动转视角 · 黄色箭头下是自行车' : 'WASD 移动 · 拖动转视角 · 走到黄色箭头下按 E 骑车 · G 耍一套 · P 滤镜', 9);
+      say(
+        touch()
+          ? '摇杆移动 · 拖动转视角 · 箭头下有车和直升机'
+          : 'WASD 移动 · 拖动转视角 · 黄色箭头下按 E：骑车、开车、开直升机 · G 耍一套 · P 滤镜',
+        9,
+      );
     },
   };
 }

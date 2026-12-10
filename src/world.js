@@ -67,6 +67,16 @@ export const KIT_COMPONENTS = {
 
 export const SUN_DIRECTION = [0.46, 0.66, 0.59];
 
+/** Ground-level haze. From the air the far edge is pushed out (see `fogForAltitude`). */
+export const FOG = { enabled: true, mode: 'linear', color: 0xcfe4f2, near: 90, far: 330 };
+/** Far clip plane: beyond the furthest fog distance, so the whole town and bay draw from the air. */
+export const CAMERA_FAR = 700;
+
+/** Fog for a viewpoint `air` (0 on the ground .. 1 high up): the higher, the further one sees. */
+export function fogForAltitude(air) {
+  return { ...FOG, near: FOG.near + 130 * air, far: FOG.far + 330 * air };
+}
+
 export function setupEnvironment(scene) {
   const hdr = createProceduralStudioHdr3D(128, 64, 'studio');
   scene.environmentMap = hdr;
@@ -87,7 +97,7 @@ export function setupEnvironment(scene) {
     groundColor: 0x6f9a63,
     clouds: { enabled: true, coverage: 0.42, density: 0.6, speed: 0.6 },
   };
-  scene.fog = { enabled: true, mode: 'linear', color: 0xcfe4f2, near: 90, far: 330 };
+  scene.fog = { ...FOG };
   scene.shadows = {
     enabled: true,
     cascades: 2,
@@ -119,7 +129,7 @@ export function setupEnvironment(scene) {
   const camera = camEntity.addComponent(Camera);
   camera.fovDeg = 52;
   camera.near = 0.2;
-  camera.far = 700;
+  camera.far = CAMERA_FAR;
   return { camera, camEntity };
 }
 
@@ -201,6 +211,7 @@ function buildDistricts(scene) {
   const colliders = [];
   const signalMaterials = { NS: [], EW: [] };
   const floaters = [];
+  const operables = {};
   const sharedMaterials = new Map();
 
   for (const piece of flattenPieces()) {
@@ -239,13 +250,14 @@ function buildDistricts(scene) {
       }
       comp.configure(opts);
       footprint = footprintOf(comp.getGeometry().vertices);
+      if (piece.operable) operables[piece.operable] = { entity, comp, piece, y: base + piece.y };
     }
     colliders.push(...pieceColliders(piece, footprint));
     if (piece.bob || piece.hover) {
       floaters.push({ entity, x: piece.x, y: base + piece.y, z: piece.z, yaw: piece.yaw, hover: Boolean(piece.hover), seed: floaters.length * 1.7 });
     }
   }
-  return { colliders, signalMaterials, floaters };
+  return { colliders, signalMaterials, floaters, operables };
 }
 
 function buildTrees(scene) {
@@ -256,7 +268,7 @@ function buildTrees(scene) {
     entity.transform.setPosition(t.x, groundHeight(t.x, t.z) - 0.05, t.z);
     entity.transform.setRotationEuler(0, t.yaw, 0);
     entity.addComponent(ProceduralTreeRenderer3D).configure({ preset: t.preset, seed: t.seed, height: t.height, buildBvh: false });
-    colliders.push({ kind: 'circle', x: t.x, z: t.z, r: 0.45 });
+    colliders.push({ kind: 'circle', x: t.x, z: t.z, r: 0.45, top: groundHeight(t.x, t.z) + t.height });
   }
   return colliders;
 }
@@ -273,6 +285,7 @@ export function buildWorld(scene) {
     colliders: [...districts.colliders, ...treeColliders],
     signalMaterials: districts.signalMaterials,
     floaters: districts.floaters,
+    operables: districts.operables,
   };
 }
 

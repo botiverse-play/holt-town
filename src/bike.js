@@ -6,13 +6,13 @@ import {
   PhysicalMaterial3D,
   createBicycleDriftState3D,
   createBoxGeometry,
-  createConeGeometry,
   createCylinderGeometry,
   createTorusGeometry,
   evaluateBicycleDriftStep3D,
 } from '@holtjs/stage/entity';
 import { BIKE_FIT } from './logic/bikefit.js';
 import { constrainToWalkable, standHeight } from './logic/layout.js';
+import { createMarker, updateMarker } from './marker.js';
 
 export const BIKE_TUNING = {
   wheelbase: BIKE_FIT.frontZ - BIKE_FIT.rearZ,
@@ -119,12 +119,10 @@ export function createBike(scene, spawn) {
 
   const state = createBicycleDriftState3D({ x: spawn.x, z: spawn.z, yawRad: spawn.yaw });
   // A bobbing pointer above the parked bike so it can be found from across the square.
-  const marker = scene.createRootEntity('BicycleMarker');
-  const glow = new PhysicalMaterial3D({ color: 0xffc83d, roughness: 0.4, metalness: 0, emissive: 0xffc83d, emissiveIntensity: 1.6 });
-  part(marker, 'Pointer', createConeGeometry(0.22, 0.42, 16), glow).transform.setRotationEuler(Math.PI, 0, 0);
+  const marker = createMarker(scene, 'BicycleMarker');
   const bike = {
-    root, steer, rearSpin, frontSpin, crank, pedals, grips, kick, marker,
-    markerTime: 0, state, lean: 0, crankAngle: 0, parkedLean: -0.14,
+    id: 'bike', root, steer, rearSpin, frontSpin, crank, pedals, grips, kick, marker,
+    state, lean: 0, crankAngle: 0, parkedLean: -0.14,
   };
   syncBikeVisual(bike, 0, false);
   return bike;
@@ -188,10 +186,5 @@ export function syncBikeVisual(bike, dt, ridden) {
   // Pedals stay level while the crank turns.
   for (const pedal of bike.pedals) pedal.transform.setRotationEuler(-bike.crankAngle, 0, 0);
   bike.kick.isActive = !ridden;
-  bike.marker.isActive = !ridden;
-  if (!ridden) {
-    bike.markerTime += dt;
-    bike.marker.transform.setPosition(s.x, s.y + 1.75 + Math.sin(bike.markerTime * 3) * 0.12, s.z);
-    bike.marker.transform.setRotationEuler(0, bike.markerTime * 1.6, 0);
-  }
+  updateMarker(bike.marker, dt, !ridden, s.x, s.y + 1.75, s.z);
 }

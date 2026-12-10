@@ -64,12 +64,22 @@ export function stepPlayerOnFoot(player, dt, move, collision, dynamicBlockers) {
 
 /** Ride: the bike owns the motion. */
 export function stepPlayerRiding(player, bike) {
-  player.x = bike.state.x;
-  player.z = bike.state.z;
-  player.y = bike.state.y;
-  player.yaw = bike.state.yawRad;
-  player.speed = Math.abs(bike.state.forwardSpeed);
+  stepPlayerAboard(player, bike.state, Math.abs(bike.state.forwardSpeed));
+}
+
+/** Inside a vehicle: it owns the motion. `state` is the engine sim state ({ x, y, z, yawRad }). */
+export function stepPlayerAboard(player, state, speed) {
+  player.x = state.x;
+  player.z = state.z;
+  player.y = state.y;
+  player.yaw = state.yawRad;
+  player.speed = speed;
   player.wantsMove = true;
+}
+
+/** Hide the character while it sits inside a closed vehicle, show it again when it steps out. */
+export function setPlayerVisible(player, visible) {
+  if (player.hero.anchor.isActive !== visible) player.hero.anchor.isActive = visible;
 }
 
 /** Step off the bike at (x, z). */
@@ -97,11 +107,13 @@ export function playerCanShowMove(player, riding) {
 }
 
 /**
- * Pose the character for this frame; call after `engine.update(dt)`. `bike` is the bicycle while riding, else null.
+ * Pose the character for this frame; call after `engine.update(dt)`. `bike` is the bicycle while riding, else null;
+ * `hidden` is true while the character is out of sight inside a vehicle.
  */
-export function posePlayer(player, dt, bike) {
+export function posePlayer(player, dt, bike, hidden = false) {
   const { hero, action } = player;
-  if (tickAction(action, dt, { onFoot: !bike, moving: player.wantsMove })) stopHeroClip(hero);
+  if (tickAction(action, dt, { onFoot: !bike && !hidden, moving: player.wantsMove })) stopHeroClip(hero);
+  if (hidden) return; // inside a car or the helicopter: nothing to pose
   if (bike) {
     updateHero(hero, dt, { mode: 'bike', bike });
   } else {

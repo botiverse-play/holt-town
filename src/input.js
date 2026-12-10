@@ -2,13 +2,14 @@
 // The joystick maths is the engine's own pure helper; the engine's VirtualJoystick class itself
 // needs the 2D game runtime, so the DOM part lives here.
 import { computeJoystickVector } from '@holtjs/stage/joystick';
-import { ACTION_KEYS, keysToStick, mergeSticks } from './logic/input.js';
+import { ACTION_KEYS, keysToFlight, keysToStick, mergeSticks } from './logic/input.js';
 
 const STICK_RADIUS = 52;
 
-export function createInput({ host, stickEl, knobEl, onAction, onOrbit }) {
+export function createInput({ host, stickEl, knobEl, liftUpEl, liftDownEl, onAction, onOrbit }) {
   const held = new Set();
   let touchStick = { x: 0, y: 0 };
+  let lift = 0;
 
   window.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -17,8 +18,33 @@ export function createInput({ host, stickEl, knobEl, onAction, onOrbit }) {
     const action = ACTION_KEYS[e.code];
     if (action && !e.repeat) onAction(action);
   });
-  window.addEventListener('keyup', (e) => held.delete(e.code));
-  window.addEventListener('blur', () => held.clear());
+  window.addEventListener('keyup', (e) => {
+    held.delete(e.code);
+    // Space is a flight key: it must never "click" whichever button was used last.
+    if (e.code === 'Space') e.preventDefault();
+  });
+  window.addEventListener('blur', () => {
+    held.clear();
+    lift = 0;
+  });
+
+  // --- climb / descend buttons (held) -------------------------------------------------
+  const holdButton = (el, value) => {
+    if (!el) return;
+    el.addEventListener('pointerdown', (e) => {
+      lift = value;
+      el.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    });
+    const release = () => {
+      if (lift === value) lift = 0;
+    };
+    el.addEventListener('pointerup', release);
+    el.addEventListener('pointercancel', release);
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+  };
+  holdButton(liftUpEl, 1);
+  holdButton(liftDownEl, -1);
 
   // --- joystick -------------------------------------------------------------------------
   let stickPointer = null;
@@ -57,7 +83,7 @@ export function createInput({ host, stickEl, knobEl, onAction, onOrbit }) {
   let lastX = 0;
   let lastY = 0;
   host.addEventListener('pointerdown', (e) => {
-    if (e.target.closest('#stick, #buttons')) return;
+    if (e.target.closest('#stick, #buttons, #lift')) return;
     orbitPointer = e.pointerId;
     lastX = e.clientX;
     lastY = e.clientY;
@@ -85,6 +111,10 @@ export function createInput({ host, stickEl, knobEl, onAction, onOrbit }) {
     /** Current move stick: x right, y forward, length <= 1. */
     stick() {
       return mergeSticks(keysToStick(held), touchStick);
+    },
+    /** Helicopter extras: { climb, bank } from the keys, and the held 升 / 降 button (-1, 0, 1). */
+    flight() {
+      return { keys: keysToFlight(held), lift };
     },
     /** Keyboard camera turn: -1 left, +1 right. */
     cameraTurn() {

@@ -20,6 +20,28 @@ export const ACTION_KEYS = {
   KeyR: 'camRight',
 };
 
+/** Keys that only do something in the helicopter. */
+const FLIGHT_KEYS = {
+  climb: ['Space'],
+  descend: ['ShiftLeft', 'ShiftRight'],
+  bankLeft: ['KeyZ'],
+  bankRight: ['KeyC'],
+};
+
+/** Keyboard codes held -> helicopter extras { climb: -1..1 (up positive), bank: -1..1 (right positive) }. */
+export function keysToFlight(held) {
+  const on = (name) => (FLIGHT_KEYS[name].some((code) => held.has(code)) ? 1 : 0);
+  return { climb: on('climb') - on('descend'), bank: on('bankRight') - on('bankLeft') };
+}
+
+/**
+ * Stick + extras -> pilot input for src/logic/flight.js. The stick pitches the nose (forward = nose down)
+ * and turns the heading; `lift` is the 升 / 降 touch buttons (-1, 0, 1) and wins over the keys when held.
+ */
+export function flightInput(stick, keys, lift = 0) {
+  return { climb: lift || keys.climb, forward: stick.y, turn: stick.x, bank: keys.bank };
+}
+
 /** Keyboard codes held -> stick vector {x: right, y: forward}, length <= 1. */
 export function keysToStick(held) {
   let x = 0;
