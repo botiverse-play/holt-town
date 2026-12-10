@@ -1,9 +1,10 @@
 // The bobbing pointer that hangs over something the player can operate, so it can be found from afar.
-import { MeshRenderer, PhysicalMaterial3D, createConeGeometry } from '@holtjs/stage/entity';
+import { MeshRenderer, PhysicalMaterial3D, createConeGeometry, createCylinderGeometry } from '@holtjs/stage/entity';
 
 let shared = null;
 
-export function createMarker(scene, name, size = 1) {
+/** `beam` (metres) adds a thin column of light above the pointer so it can be seen over the rooftops. */
+export function createMarker(scene, name, size = 1, beam = 0) {
   if (!shared) {
     shared = {
       geometry: createConeGeometry(0.22, 0.42, 16),
@@ -18,6 +19,14 @@ export function createMarker(scene, name, size = 1) {
   mr.geometry = shared.geometry;
   mr.material = shared.material;
   mr.castShadow = false;
+  if (beam > 0) {
+    const column = root.createChild('Beam');
+    column.transform.setPosition(0, 0.4 + beam / 2, 0);
+    const cr = column.addComponent(MeshRenderer);
+    cr.geometry = createCylinderGeometry(0.07 * size, 0.07 * size, beam, 8);
+    cr.material = shared.material;
+    cr.castShadow = false;
+  }
   return { root, time: 0, destroy: () => root.destroy() };
 }
 

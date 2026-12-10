@@ -121,7 +121,7 @@ export function createCar(scene, spec) {
     body,
     wheels,
     state,
-    marker: createMarker(scene, `CarMarker:${spec.id}`),
+    marker: createMarker(scene, `CarMarker:${spec.id}`, 1, 22),
     height: DECK + ch,
   };
   syncCarVisual(car, 0, false);

@@ -24,7 +24,7 @@ export function createHeli(scene, placed, collision) {
     height: 0,
     rotorAngle: (comp.phaseDeg || 22) / RAD_TO_DEG,
     rotorPower: 0,
-    marker: createMarker(scene, 'HeliMarker', 1.6),
+    marker: createMarker(scene, 'HeliMarker', 1.6, 60),
     topY: 1.6 * piece.s,
   };
   syncHeliVisual(heli, 0, false);
