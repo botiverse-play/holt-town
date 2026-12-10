@@ -41,6 +41,7 @@ import {
   pieceColliders,
   scatterTrees,
 } from './logic/layout.js';
+import { FILL_DIRECTION, LIGHT, SUN_DIRECTION } from './logic/light.js';
 
 /** Kit id in the layout table -> engine component. Add a row here to make a new kit placeable. */
 export const KIT_COMPONENTS = {
@@ -65,8 +66,6 @@ export const KIT_COMPONENTS = {
   rock: ProceduralRockRenderer3D,
 };
 
-export const SUN_DIRECTION = [0.46, 0.66, 0.59];
-
 /** Ground-level haze. From the air the far edge is pushed out (see `fogForAltitude`). */
 export const FOG = { enabled: true, mode: 'linear', color: 0xcfe4f2, near: 90, far: 330 };
 /** Far clip plane: beyond the furthest fog distance, so the whole town and bay draw from the air. */
@@ -80,13 +79,17 @@ export function fogForAltitude(air) {
 export function setupEnvironment(scene) {
   const hdr = createProceduralStudioHdr3D(128, 64, 'studio');
   scene.environmentMap = hdr;
-  scene.environmentIntensity = 0.8;
+  // Light balance: see src/logic/light.js. A sun of 2.5 under a sky of 1.05 was a fifth of the light on the
+  // ground and its shadow a 2.5 % dip in brightness after tone mapping: there, and invisible. The sun now
+  // carries most of the light and the exposure comes down so the lit ground is not washed out.
+  // (The environment map lights nothing diffusely once an SH is set: it is reflections only.)
+  scene.environmentIntensity = LIGHT.environment;
   scene.ambientSh = projectHdrToSh3D(hdr);
-  scene.ambientShIntensity = 1.05;
+  scene.ambientShIntensity = LIGHT.sky;
 
   scene.background = 0x7db7e8;
   scene.horizonColor = 0xd9ecf7;
-  scene.exposure = 1.05;
+  scene.exposure = LIGHT.exposure;
   scene.floor = { enabled: false };
   scene.sky = {
     enabled: true,
@@ -105,8 +108,10 @@ export function setupEnvironment(scene) {
     cascadeSplitRatio: 4.2,
     near: 0.5,
     far: 140,
-    bias: 0.004,
-    darkness: 0.62,
+    // In units of the light's depth range (far - near): 0.0018 is 25 cm along the light, enough for the 4 cm
+    // texels of the near cascade (self-shadowing starts below 0.001); the old 0.004 was 56 cm.
+    bias: 0.0018,
+    darkness: LIGHT.shadowDarkness,
     snapToTexels: true,
     focusTarget: [0, 0, 0],
   };
@@ -115,14 +120,14 @@ export function setupEnvironment(scene) {
   const sun = scene.createRootEntity('Sun').addComponent(DirectLight);
   sun.direction = SUN_DIRECTION;
   sun.color = 0xfff1d8;
-  sun.intensity = 2.5;
+  sun.intensity = LIGHT.sun;
   sun.castShadow = true;
 
   // An explicit soft fill keeps the engine from adding its own default fill light.
   const fill = scene.createRootEntity('SkyFill').addComponent(DirectLight);
-  fill.direction = [-0.5, 0.55, -0.6];
+  fill.direction = FILL_DIRECTION;
   fill.color = 0xa9c8ee;
-  fill.intensity = 0.8;
+  fill.intensity = LIGHT.fill;
   fill.castShadow = false;
 
   const camEntity = scene.createRootEntity('FollowCamera');

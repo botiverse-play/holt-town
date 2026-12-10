@@ -101,7 +101,7 @@ The engine build is vendored in `vendor/stage` (version in `vendor/stage/VERSION
 ## Tests
 
 Pure game logic (layout, collision, input mapping, mount state machine, driving, the powertrain, flying, walking / sprinting /
-jumping and what can be stood on, camera, filter cycle, stride phase, action state, poses, bicycle fit) is unit-tested with Node's built-in runner; the layout tests
+jumping and what can be stood on, the light balance that keeps shadows visible, camera, filter cycle, stride phase, action state, poses, bicycle fit) is unit-tested with Node's built-in runner; the layout tests
 measure the real engine-generated geometry, and `test/hero.test.mjs` runs the character rig against the real
 engine build and the real asset (feet stay planted while walking, feet and hands stay on the pedals and grips
 while riding). `test/drive.test.mjs` and `test/flight.test.mjs` drive a car and fly the helicopter with the
@@ -135,7 +135,7 @@ src/input.js          keyboard, joystick, drag
 src/ui.js             hint line and buttons
 src/logic/*.js        engine-free logic: layout table, collision, input, mount (one state machine for bicycle,
                       cars and helicopter), drive, powertrain (pedals, pull curve, steering limit), flight, foot (walk, sprint, jump,
-                      standable surfaces), attitude, camera, filter cycle, stride phase (gait),
+                      standable surfaces), light, attitude, camera, filter cycle, stride phase (gait),
                       action state, body poses, bicycle fit
 assets/               the one bundled asset (player character, CC BY-NC 4.0)
 ```
