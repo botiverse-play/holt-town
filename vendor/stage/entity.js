@@ -25849,8 +25849,9 @@ function layBoxFlat3D(q, half, amount, out = [
 * Lightweight ballistic shard controller attached to Voronoi debris `Entity`s spawned by `DestructibleMesh3D.shatter()`,
 * and usable alone for any thrown-off part.
 *
-* The ground is `groundSampler(x, z)` when set, else the flat `floorY`. `obstacles` are boxes it bounces off as a
-* sphere of `radius`, and comes to rest on top of.
+* The ground is `groundSampler(x, z)` when set, else the flat `floorY`. `obstacles` are boxes (turned about the
+* vertical or not) and upright cylinders it bounces off as a sphere of `radius`, and comes to rest on top of. A piece
+* with `halfExtents` treats the top of an obstacle it is over as ground: same rest height, same fall onto its face.
 * Without `halfExtents` the piece is a sphere whose centre rests `radius * DEBRIS_REST_HEIGHT_FACTOR` above the
 * ground and which stops at whatever tilt it had. With `halfExtents` it is a box: its centre stays as high as
 * the box stands at its current orientation, and once it stops bouncing it topples onto its largest face
@@ -25941,6 +25942,7 @@ var DebrisShardScript = class extends Script {
 			1
 		]);
 		_defineProperty(this, "_toppling", false);
+		_defineProperty(this, "_standsOn", null);
 	}
 	/** Ground height under (x, z), or `null` when the piece has no ground. */
 	groundHeightAt(x, z) {
@@ -25970,7 +25972,7 @@ var DebrisShardScript = class extends Script {
 			const left = layBoxFlat3D(this.transform.rotationQuaternion, half, Math.min(1, this.toppleRate * h), this._nextQ);
 			if (left < .01) layBoxFlat3D(this.transform.rotationQuaternion, half, 1, this._nextQ);
 			this.transform.setRotationQuaternion(this._nextQ[0], this._nextQ[1], this._nextQ[2], this._nextQ[3]);
-			const ground = this.groundHeightAt(pos[0], pos[2]);
+			const ground = this._standsOn;
 			if (ground !== null) this.transform.setPosition(pos[0], ground + evaluateBoxRestHeight3D(this._nextQ, half), pos[2]);
 			if (left < .01) this._settle();
 			return;
@@ -25987,15 +25989,49 @@ var DebrisShardScript = class extends Script {
 		let nz = pos[2] + this.linearVelocity[2] * h;
 		let stopped = false;
 		const obstacles = this.obstacles;
+		let support = -1e400;
 		if (obstacles) {
 			const r = this.radius;
 			const v = this.linearVelocity;
+			const boxRest = this.halfExtents ? this.restHeight : -1;
 			for (let i = 0; i < obstacles.length; i++) {
 				const o = obstacles[i];
-				const cx = nx < o.min[0] ? o.min[0] : nx > o.max[0] ? o.max[0] : nx;
-				const cy = ny < o.min[1] ? o.min[1] : ny > o.max[1] ? o.max[1] : ny;
-				const cz = nz < o.min[2] ? o.min[2] : nz > o.max[2] ? o.max[2] : nz;
-				let dx = nx - cx, dy = ny - cy, dz = nz - cz;
+				let lx, lz, y0, y1, cs = 1, sn = 0, hx = 0, hz = 0, rad = -1;
+				if ("radius" in o) {
+					lx = nx - o.center[0];
+					lz = nz - o.center[2];
+					y0 = o.center[1];
+					y1 = y0 + o.height;
+					rad = o.radius;
+				} else {
+					const wx = nx - (o.min[0] + o.max[0]) * .5, wz = nz - (o.min[2] + o.max[2]) * .5;
+					if (o.yaw) {
+						cs = Math.cos(o.yaw);
+						sn = Math.sin(o.yaw);
+					}
+					lx = cs * wx - sn * wz;
+					lz = sn * wx + cs * wz;
+					hx = (o.max[0] - o.min[0]) * .5;
+					hz = (o.max[2] - o.min[2]) * .5;
+					y0 = o.min[1];
+					y1 = o.max[1];
+				}
+				const radial = rad >= 0 ? Math.hypot(lx, lz) : 0;
+				if (boxRest >= 0 && (rad >= 0 ? radial <= rad : Math.abs(lx) <= hx && Math.abs(lz) <= hz) && pos[1] - boxRest >= y1 - .05 + Math.min(0, v[1]) * h) {
+					if (y1 > support) support = y1;
+					continue;
+				}
+				let qx, qz;
+				if (rad >= 0) {
+					const k = radial > rad ? rad / radial : 1;
+					qx = lx * k;
+					qz = lz * k;
+				} else {
+					qx = lx < -hx ? -hx : lx > hx ? hx : lx;
+					qz = lz < -hz ? -hz : lz > hz ? hz : lz;
+				}
+				const qy = ny < y0 ? y0 : ny > y1 ? y1 : ny;
+				let dx = lx - qx, dy = ny - qy, dz = lz - qz;
 				const d2 = dx * dx + dy * dy + dz * dz;
 				if (d2 >= r * r) continue;
 				let push;
@@ -26006,20 +26042,37 @@ var DebrisShardScript = class extends Script {
 					dz /= d;
 					push = r - d;
 				} else {
-					const ex0 = nx - o.min[0], ex1 = o.max[0] - nx;
-					const ey0 = ny - o.min[1], ey1 = o.max[1] - ny;
-					const ez0 = nz - o.min[2], ez1 = o.max[2] - nz;
-					const m = Math.min(ex0, ex1, ey0, ey1, ez0, ez1);
+					const eTop = y1 - ny, eBottom = ny - y0;
 					dx = 0;
 					dy = 0;
 					dz = 0;
-					if (m === ex0) dx = -1;
-					else if (m === ex1) dx = 1;
-					else if (m === ez0) dz = -1;
-					else if (m === ez1) dz = 1;
-					else if (m === ey1) dy = 1;
-					else dy = -1;
-					push = m + r;
+					if (rad >= 0) {
+						const eSide = rad - radial;
+						const m = Math.min(eSide, eTop, eBottom);
+						if (m === eSide) {
+							if (radial > 1e-9) {
+								dx = lx / radial;
+								dz = lz / radial;
+							} else dx = 1;
+						} else if (m === eTop) dy = 1;
+						else dy = -1;
+						push = m + r;
+					} else {
+						const ex0 = lx + hx, ex1 = hx - lx, ez0 = lz + hz, ez1 = hz - lz;
+						const m = Math.min(ex0, ex1, eBottom, eTop, ez0, ez1);
+						if (m === ex0) dx = -1;
+						else if (m === ex1) dx = 1;
+						else if (m === ez0) dz = -1;
+						else if (m === ez1) dz = 1;
+						else if (m === eTop) dy = 1;
+						else dy = -1;
+						push = m + r;
+					}
+				}
+				if (sn !== 0) {
+					const wx = cs * dx + sn * dz;
+					dz = -sn * dx + cs * dz;
+					dx = wx;
 				}
 				nx += dx * push;
 				ny += dy * push;
@@ -26049,7 +26102,8 @@ var DebrisShardScript = class extends Script {
 				}
 			}
 		}
-		const ground = this.groundHeightAt(nx, nz);
+		let ground = this.groundHeightAt(nx, nz);
+		if (support > -1e400 && (ground === null || support > ground)) ground = support;
 		if (ground !== null) {
 			const minCenterY = ground + this.restHeight;
 			if (ny < minCenterY) {
@@ -26075,8 +26129,10 @@ var DebrisShardScript = class extends Script {
 		}
 		this.transform.setPosition(nx, ny, nz);
 		if (stopped) {
-			if (this.halfExtents && this.toppleRate > 0 && ground !== null && ny <= ground + this.restHeight + 1e-6) this._toppling = true;
-			else this._settle();
+			if (this.halfExtents && this.toppleRate > 0 && ground !== null && ny <= ground + this.restHeight + 1e-6) {
+				this._toppling = true;
+				this._standsOn = ground;
+			} else this._settle();
 			return;
 		}
 		this.angularVelocity[0] *= angDamp;

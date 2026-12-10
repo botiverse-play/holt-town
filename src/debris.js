@@ -2,7 +2,7 @@
 // ballistic flight over the terrain, the bounce off walls, the tumble as a box, falling flat when it has
 // stopped. This file adds a budget - a fixed number of pieces, each removed after a while, the oldest
 // reused first - and the walls the controller has no shape for (round ones and boxes at an angle).
-import { DebrisShardScript, MeshRenderer, evaluateBoxRestHeight3D, layBoxFlat3D } from '@holtjs/stage/entity';
+import { DebrisShardScript, MeshRenderer } from '@holtjs/stage/entity';
 import { pushOut } from './logic/collision.js';
 
 export const DEBRIS = {
@@ -43,22 +43,6 @@ export function sortWalls(colliders, boxes, others) {
   }
 }
 
-const FLAT = [0, 0, 0, 1];
-/**
- * For `onSettle`. On the ground the controller has laid a box piece flat. On top of an obstacle the piece
- * stops as the ball it met the obstacle as, `radius` up and at the tilt it had: lay it down on what it
- * stands on.
- */
-export function layOnObstacle(shard) {
-  const t = shard.transform;
-  const p = t.position;
-  if (p[1] <= shard.groundHeightAt(p[0], p[2]) + shard.restHeight + 1e-3) return;
-  const top = p[1] - shard.radius;
-  layBoxFlat3D(t.rotationQuaternion, shard.halfExtents, 1, FLAT);
-  t.setRotationQuaternion(FLAT[0], FLAT[1], FLAT[2], FLAT[3]);
-  t.setPosition(p[0], top + evaluateBoxRestHeight3D(FLAT, shard.halfExtents), p[2]);
-}
-
 /**
  *   groundAt(x, z)  height of the ground
  *   collision       the town's collision world (src/logic/collision.js): its colliders are the walls
@@ -79,7 +63,6 @@ export function createDebris(scene, { groundAt, collision }) {
     shard.halfExtents = piece.half;
     shard.onSettle = () => {
       piece.flat = true;
-      layOnObstacle(shard);
     };
     pieces.push(piece);
   }

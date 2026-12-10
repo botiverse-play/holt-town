@@ -17,7 +17,7 @@ import {
   createCylinderGeometry,
   createSphereGeometry,
 } from '@holtjs/stage/entity';
-import { layOnObstacle, sortWalls } from './debris.js';
+import { sortWalls } from './debris.js';
 import { pushOut } from './logic/collision.js';
 import { PROPS, damageCrate, startSlide, stepSlide, tossVelocity } from './logic/combat.js';
 import { WORLD, standHeight } from './logic/layout.js';
@@ -245,7 +245,6 @@ function buildCone(scene, t) {
   body.radius = CONE_REACH;
   body.groundSampler = coneGround;
   body.onSettle = () => {
-    layOnObstacle(body);
     const p = root.transform.position;
     t.y = p[1] - body.restHeight;
     // Sunk in the harbour: put back soon.
