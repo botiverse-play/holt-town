@@ -1,9 +1,8 @@
 // Parts knocked off a vehicle. Each piece is an entity driven by the engine's debris shard controller:
 // ballistic flight over the terrain, the bounce off walls, the tumble as a box, falling flat when it has
 // stopped. This file adds a budget - a fixed number of pieces, each removed after a while, the oldest
-// reused first - and the walls the controller has no shape for (round ones and boxes at an angle).
+// reused first - and hands the controller the town's colliders near a crash as its obstacles.
 import { DebrisShardScript, MeshRenderer } from '@holtjs/stage/entity';
-import { pushOut } from './logic/collision.js';
 
 export const DEBRIS = {
   /** Pieces that can exist at once. */
@@ -19,28 +18,24 @@ export const DEBRIS = {
   wallBounce: 0.35,
 };
 
+/** Where a round obstacle's base is put: below any ground, so that it stands as deep as a box does. */
+const DEEP = -1000;
+
 /**
- * A town collider as a box the controller bounces pieces off, or null when it is not one: the controller
- * knows boxes along the world axes only.
+ * A town collider (src/logic/collision.js) as the controller's obstacle: a box turned by the collider's own
+ * `yaw`, or an upright cylinder. Without a `top` it is as high as anything flies.
  */
-export function wallBox(c) {
-  if (c.kind !== 'box') return null;
-  const sin = Math.abs(Math.sin(c.yaw || 0));
-  if (sin > 1e-6 && sin < 1 - 1e-6) return null;
-  const hx = sin < 0.5 ? c.hx : c.hz; // a quarter turn swaps the sides
-  const hz = sin < 0.5 ? c.hz : c.hx;
-  return { min: [c.x - hx, -Infinity, c.z - hz], max: [c.x + hx, c.top ?? Infinity, c.z + hz] };
+export function obstacleOf(c) {
+  const top = c.top ?? Infinity;
+  if (c.kind === 'circle') return { center: [c.x, DEEP, c.z], radius: c.r, height: top - DEEP };
+  return { min: [c.x - c.hx, -Infinity, c.z - c.hz], max: [c.x + c.hx, top, c.z + c.hz], yaw: c.yaw || 0 };
 }
 
-/** Sort town colliders into the controller's boxes and the ones it has no shape for (both arrays are refilled). */
-export function sortWalls(colliders, boxes, others) {
-  boxes.length = 0;
-  others.length = 0;
-  for (const c of colliders) {
-    const box = wallBox(c);
-    if (box) boxes.push(box);
-    else others.push(c);
-  }
+/** Refill `out` with the obstacles of `colliders`. */
+export function obstaclesOf(colliders, out) {
+  out.length = 0;
+  for (const c of colliders) out.push(obstacleOf(c));
+  return out;
 }
 
 /**
@@ -49,6 +44,8 @@ export function sortWalls(colliders, boxes, others) {
  */
 export function createDebris(scene, { groundAt, collision }) {
   const pieces = [];
+  /** The walls as the controller's obstacles: one array, read by every piece. */
+  const walls = [];
   for (let i = 0; i < DEBRIS.capacity; i++) {
     const entity = scene.createRootEntity(`Debris:${i}`);
     const renderer = entity.addComponent(MeshRenderer);
@@ -58,6 +55,7 @@ export function createDebris(scene, { groundAt, collision }) {
     shard.groundSampler = groundAt;
     shard.toppleRate = DEBRIS.toppleRate;
     shard.obstacleRestitution = DEBRIS.wallBounce;
+    shard.obstacles = walls;
     entity.isActive = false;
     const piece = { entity, renderer, shard, half: [0.1, 0.1, 0.1], age: 0, live: false, flat: false, serial: 0 };
     shard.halfExtents = piece.half;
@@ -66,9 +64,6 @@ export function createDebris(scene, { groundAt, collision }) {
     };
     pieces.push(piece);
   }
-  /** Walls as the controller's boxes (one array, read by every piece), and the ones it has no shape for. */
-  const boxes = [];
-  const others = [];
   let serial = 0;
   let live = 0;
 
@@ -82,12 +77,12 @@ export function createDebris(scene, { groundAt, collision }) {
   /** Remember the town colliders around (x, z): pieces bounce off these. */
   function buildWalls(x, z) {
     if (!collision) return;
-    const walls = collision.query(x, z, DEBRIS.wallReach);
-    if (walls.length > DEBRIS.maxWalls) {
-      walls.sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z));
-      walls.length = DEBRIS.maxWalls;
+    const near = collision.query(x, z, DEBRIS.wallReach);
+    if (near.length > DEBRIS.maxWalls) {
+      near.sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z));
+      near.length = DEBRIS.maxWalls;
     }
-    sortWalls(walls, boxes, others);
+    obstaclesOf(near, walls);
   }
 
   /**
@@ -130,7 +125,6 @@ export function createDebris(scene, { groundAt, collision }) {
     piece.half[1] = half[1];
     piece.half[2] = half[2];
     s.radius = Math.min(0.5, Math.max(half[0], half[1], half[2])); // its reach against walls
-    s.obstacles = boxes;
     piece.age = 0;
     piece.flat = false;
     piece.live = true;
@@ -155,32 +149,7 @@ export function createDebris(scene, { groundAt, collision }) {
         t.setScale(k, k, k);
       }
       if (piece.flat) continue; // lying still: nothing to do until it is taken away
-      const s = piece.shard;
-      s.stepShard(dt);
-      if (piece.flat) continue;
-      // Round walls and boxes at an angle: pushed out of them and turned back here.
-      const now = t.position;
-      let x = now[0];
-      let z = now[2];
-      for (let i = 0; i < others.length; i++) {
-        const w = others[i];
-        if (w.top != null && now[1] > w.top) continue;
-        const out = pushOut(x, z, s.radius, w);
-        if (!out[2]) continue;
-        const nx = out[0] - x;
-        const nz = out[1] - z;
-        const d = Math.hypot(nx, nz);
-        x = out[0];
-        z = out[1];
-        if (d > 1e-6) {
-          const vn = (s.linearVelocity[0] * nx + s.linearVelocity[2] * nz) / d;
-          if (vn < 0) {
-            s.linearVelocity[0] -= ((1 + DEBRIS.wallBounce) * vn * nx) / d;
-            s.linearVelocity[2] -= ((1 + DEBRIS.wallBounce) * vn * nz) / d;
-          }
-        }
-      }
-      if (x !== now[0] || z !== now[2]) t.setPosition(x, now[1], z);
+      piece.shard.stepShard(dt);
     }
   }
 

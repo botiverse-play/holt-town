@@ -17,8 +17,7 @@ import {
   createCylinderGeometry,
   createSphereGeometry,
 } from '@holtjs/stage/entity';
-import { sortWalls } from './debris.js';
-import { pushOut } from './logic/collision.js';
+import { obstaclesOf } from './debris.js';
 import { PROPS, damageCrate, startSlide, stepSlide, tossVelocity } from './logic/combat.js';
 import { WORLD, standHeight } from './logic/layout.js';
 
@@ -58,6 +57,14 @@ const CONE_HALF = [0.18, CONE_MID, 0.18];
 const CONE_REACH = 0.16;
 /** Town colliders within this of a struck cone are its walls: farther than a blow sends it (m). */
 const CONE_WALLS = 14;
+/** The west, east and north edges of the town as walls for a cone (the south edge is the quay: it falls in). */
+const EDGE = 50;
+const FAR = WORLD.half + EDGE;
+const TOWN_EDGE = [
+  { min: [-FAR, -Infinity, -FAR], max: [-WORLD.half, Infinity, FAR] },
+  { min: [WORLD.half, -Infinity, -FAR], max: [FAR, Infinity, FAR] },
+  { min: [-FAR, -Infinity, -FAR], max: [FAR, Infinity, -WORLD.half] },
+];
 /** Past the quay edge the ground is the harbour bed. */
 const coneGround = (x, z) => (z > WORLD.quayZ + 0.2 ? WORLD.waterY - 1.2 : standHeight(x, z));
 
@@ -251,7 +258,6 @@ function buildCone(scene, t) {
     if (p[2] > WORLD.quayZ + 0.2) t.idle = PROPS.cone.respawn - 3;
   };
   body.settled = true;
-  t.walls = [];
   t.body = body;
   t.hitHeight = 0.3;
   t.mats = [orange, white];
@@ -363,8 +369,8 @@ export function createTargets(scene, collision) {
       b.angularVelocity[1] = (power % 1) * 4 - 2;
       b.angularVelocity[2] = -dx * spin;
       b.settled = false;
-      // Boxes along the axes are the engine's to bounce it off; the rest are checked in stepCone.
-      sortWalls(collision.query(t.x, t.z, CONE_WALLS), (b.obstacles ??= []), t.walls);
+      // What the engine bounces it off: the town's colliders around it and the town's edge.
+      obstaclesOf(collision.query(t.x, t.z, CONE_WALLS), (b.obstacles ??= [])).push(...TOWN_EDGE);
       t.idle = 0;
       t.displaced = true;
       return 'toss';
@@ -410,22 +416,10 @@ export function createTargets(scene, collision) {
       if (t.idle > PROPS.cone.respawn) restore(t);
       return;
     }
-    // The engine has moved it over the ground and off the walls it knows; keep it out of the round and
-    // slanted ones and inside the town.
+    // The engine has moved it over the ground and off the walls: note where it is.
     const p = t.root.transform.position;
-    let x = p[0];
-    let z = p[2];
-    let blocked = Math.abs(x) > WORLD.half || z < -WORLD.half;
-    for (let i = 0; i < t.walls.length && !blocked; i++) blocked = pushOut(x, z, CONE_REACH, t.walls[i])[2];
-    if (blocked) {
-      x = t.x;
-      z = t.z;
-      b.linearVelocity[0] *= -0.4;
-      b.linearVelocity[2] *= -0.4;
-      t.root.transform.setPosition(x, p[1], z);
-    }
-    t.x = x;
-    t.z = z;
+    t.x = p[0];
+    t.z = p[2];
     t.y = p[1] - b.restHeight; // its lowest point, however it lies
   }
 

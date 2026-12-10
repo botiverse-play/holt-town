@@ -311,4 +311,20 @@ test('a struck cone in a real scene: lies on its side on the ground, is stopped 
   for (const name of ['straight', 'round']) assert.ok(far[name] < -1.9 - 0.16 + 0.03, `${name}: stopped at the wall (${far[name]})`);
   assert.ok(far.slanted < far.none - 0.5, `slanted: stopped (${far.slanted})`);
   assert.ok(far.platform > -3.5, `onto the platform (${far.platform})`);
+  // The town's west edge is a wall to it too: struck towards it from a metre away, it stays inside.
+  const { WORLD } = await import('../src/logic/layout.js');
+  const targets = createTargets(scene, createCollisionWorld([]));
+  const cone = targets.list.find((t) => t.kind === 'cone');
+  cone.x = -WORLD.half + 1;
+  cone.root.transform.setPosition(cone.x, standHeight(cone.x, cone.z) + 0.31, cone.z);
+  targets.hit(cone, -1, 0, 3, null);
+  let west = Infinity;
+  for (let i = 0; i < 60 * 6; i++) {
+    engine.update(DT);
+    targets.update(DT, { x: 50, z: 50 });
+    west = Math.min(west, cone.x);
+  }
+  assert.ok(cone.body.settled, 'edge: at rest');
+  assert.ok(west < -WORLD.half + 0.5 && west > -WORLD.half + 0.16 - 1e-6, `edge: turned back at the edge (${west})`);
+  for (const t of targets.list) t.root.destroy();
 });

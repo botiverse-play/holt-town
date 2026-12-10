@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createTestScene } from './helpers/engine.mjs';
 import { pieceColliders } from './helpers/world.mjs';
-import { createCollisionWorld } from '../src/logic/collision.js';
+import { createCollisionWorld, pushOut } from '../src/logic/collision.js';
 import { DAMAGE, STAGE, applyImpact, carCondition, createDamage, heliCondition, impactDamage, tickDamage } from '../src/logic/damage.js';
 import { stepCar } from '../src/logic/drive.js';
 import { HELI, HELI_TUNING, stepHeli } from '../src/logic/flight.js';
@@ -15,7 +15,7 @@ import { POWERTRAIN } from '../src/logic/powertrain.js';
 const E = await import('@holtjs/stage/entity');
 const { createBicycleDriftState3D, evaluateBicycleDriftStep3D, createHelicopterFlightState3D, evaluateHelicopterFlightStep3D } = E;
 const { createCar, driveCar, syncCarVisual } = await import('../src/car.js');
-const { DEBRIS, createDebris, wallBox } = await import('../src/debris.js');
+const { DEBRIS, createDebris, obstacleOf } = await import('../src/debris.js');
 const { createWrecks, STAGE_NOTES } = await import('../src/wrecks.js');
 
 const DEG = Math.PI / 180;
@@ -287,15 +287,55 @@ test('the debris budget holds however many crashes there are', () => {
   assert.ok(thrown.flat);
 });
 
-test('debris and the town: which walls the engine takes, a round one, one at an angle, and a low one to land on', () => {
-  // A box along the axes becomes the engine's obstacle, a quarter turn swaps its sides; the rest stay with the game.
-  assert.deepEqual(wallBox({ kind: 'box', x: 5, z: 2, hx: 1, hz: 6, yaw: 0, top: 8 }), { min: [4, -Infinity, -4], max: [6, 8, 8] });
-  assert.deepEqual(wallBox({ kind: 'box', x: 5, z: 2, hx: 1, hz: 6, yaw: -Math.PI / 2, top: 8 }), { min: [-1, -Infinity, 1], max: [11, 8, 3] });
-  assert.equal(wallBox({ kind: 'box', x: 0, z: 0, hx: 1, hz: 6, yaw: 0.3, top: 8 }), null);
-  assert.equal(wallBox({ kind: 'circle', x: 0, z: 0, r: 1, top: 8 }), null);
-  const town = pieceColliders.map(wallBox);
-  assert.ok(town.filter(Boolean).length >= 50 && town.includes(null), 'the real town has both kinds');
+test('the engine pushes a piece out of every town collider where the town itself would: same shape, same turn', () => {
+  // A town collider becomes the engine's obstacle: a box keeps its own yaw, a circle is a cylinder to its top.
+  assert.deepEqual(obstacleOf({ kind: 'box', x: 5, z: 2, hx: 1, hz: 6, yaw: 0.3, top: 8 }), { min: [4, -Infinity, -4], max: [6, 8, 8], yaw: 0.3 });
+  const post = obstacleOf({ kind: 'circle', x: 5, z: 2, r: 1, top: 8 });
+  assert.deepEqual([post.center[0], post.center[2], post.radius, post.center[1] + post.height], [5, 2, 1, 8]);
+  assert.equal(obstacleOf({ kind: 'circle', x: 0, z: 0, r: 1 }).height, Infinity);
 
+  // A ball with no weight and no speed, put near a collider and stepped once, is moved by the engine alone.
+  // The town's own answer is pushOut (src/logic/collision.js), which is what stops the player and the cars.
+  const ball = scene.createRootEntity('Probe').addComponent(E.DebrisShardScript);
+  ball.enabled = false;
+  ball.gravity = 0;
+  ball.floorY = null;
+  ball.radius = 0.3;
+  const probe = (c, yaw, x, z) => {
+    ball.obstacles = [obstacleOf({ ...c, yaw, top: undefined })];
+    ball.entity.transform.setPosition(x, 1, z);
+    ball.settled = false;
+    ball.stepShard(DT);
+    return ball.entity.transform.position;
+  };
+  const slanted = (c) => c.kind === 'box' && Math.abs(Math.sin(2 * (c.yaw || 0))) > 1e-3;
+  const colliders = [...pieceColliders, { kind: 'box', x: 3, z: -2, hx: 0.5, hz: 4, yaw: 0.5 }, { kind: 'box', x: 3, z: -2, hx: 0.5, hz: 4, yaw: -1.1 }];
+  assert.ok(colliders.filter(slanted).length >= 20 && colliders.some((c) => c.kind === 'circle'), 'the real town has slanted and round colliders');
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
+  let pushed = 0;
+  let mirrored = 0;
+  for (const c of colliders) {
+    const reach = (c.kind === 'circle' ? c.r : Math.hypot(c.hx, c.hz)) + 0.5;
+    for (let i = 0; i < 40; i++) {
+      const x = c.x + rnd() * reach;
+      const z = c.z + rnd() * reach;
+      const want = pushOut(x, z, ball.radius, c);
+      const got = probe(c, c.yaw, x, z);
+      assert.ok(Math.hypot(got[0] - want[0], got[2] - want[1]) < 1e-6, `${c.piece ?? c.kind} yaw ${c.yaw}: from (${x}, ${z}) the engine goes to (${got[0]}, ${got[2]}), the town to (${want[0]}, ${want[1]})`);
+      if (want[2]) pushed++;
+      if (slanted(c)) {
+        const other = probe(c, -c.yaw, x, z);
+        if (Math.hypot(other[0] - want[0], other[2] - want[1]) > 1e-3) mirrored++;
+      }
+    }
+  }
+  assert.ok(pushed > 500, `${pushed} of the spots were inside a collider`);
+  assert.ok(mirrored > 100, `turned the other way the engine disagrees (${mirrored} spots): the check tells the two senses apart`);
+  ball.entity.destroy();
+});
+
+test('debris and the town: a round wall, one at an angle, a low one to fly over, one to land on, a tank top', () => {
   const part = cars[1].parts.bumperF;
   const fly = (wall, position, velocity) => {
     const debris = createDebris(scene, { groundAt: () => 0, collision: createCollisionWorld([wall]) });
@@ -323,6 +363,11 @@ test('debris and the town: which walls the engine takes, a round one, one at an 
   const deck = fly({ kind: 'box', x: 0, z: 0, hx: 4, hz: 4, yaw: 0, top: 0.5 }, [0, 2, 0], [0.5, 1, 0.3]);
   assert.ok(Math.abs(deck.pos[1] - 0.5 - flatHeight) < 1e-3, `on the platform: ${deck.pos[1]}`);
   assert.ok(Math.abs(E.evaluateBoxRestHeight3D(deck.q, part.half) - flatHeight) < 1e-3, 'on its flat side');
+  // The same on a round one (a tank's top), and on a deck that stands at an angle.
+  const tank = fly({ kind: 'circle', x: 0, z: 0, r: 4, top: 0.5 }, [0, 2, 0], [0.5, 1, 0.3]);
+  assert.ok(Math.abs(tank.pos[1] - 0.5 - flatHeight) < 1e-3, `on the tank: ${tank.pos[1]}`);
+  const turned = fly({ kind: 'box', x: 0, z: 0, hx: 4, hz: 4, yaw: 0.6, top: 0.5 }, [0, 2, 0], [0.5, 1, 0.3]);
+  assert.ok(Math.abs(turned.pos[1] - 0.5 - flatHeight) < 1e-3, `on the turned deck: ${turned.pos[1]}`);
 });
 
 test('a wreck: dead, burning, puts its driver out, cannot be damaged further', () => {
