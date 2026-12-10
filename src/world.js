@@ -27,6 +27,7 @@ import {
   ProceduralUrbanBlockRenderer3D,
   TerrainRenderer3D,
   WaterRenderer3D,
+  applyOutdoorScenePreset3D,
   createBoxGeometry,
   createProceduralStudioHdr3D,
   projectHdrToSh3D,
@@ -66,12 +67,6 @@ export const KIT_COMPONENTS = {
   rock: ProceduralRockRenderer3D,
 };
 
-/** Ground-level haze on a clear day. The weather and the height of the viewpoint change it every frame (src/sky.js). */
-export const FOG = { enabled: true, mode: 'linear', color: 0xcfe4f2, near: 90, far: 330 };
-/** Far clip plane: beyond the furthest fog distance, so the whole town and bay draw from the air. */
-export const CAMERA_FAR = 700;
-
-
 export function setupEnvironment(scene) {
   const hdr = createProceduralStudioHdr3D(128, 64, 'studio');
   scene.environmentMap = hdr;
@@ -86,7 +81,6 @@ export function setupEnvironment(scene) {
   scene.background = 0x7db7e8;
   scene.horizonColor = 0xd9ecf7;
   scene.exposure = LIGHT.exposure;
-  scene.floor = { enabled: false };
   scene.sky = {
     enabled: true,
     mode: 'physical',
@@ -96,21 +90,6 @@ export function setupEnvironment(scene) {
     groundColor: 0x6f9a63,
     clouds: { enabled: true, coverage: 0.42, density: 0.6, speed: 0.6 },
   };
-  scene.fog = { ...FOG };
-  scene.shadows = {
-    enabled: true,
-    cascades: 2,
-    frustumSize: 20,
-    cascadeSplitRatio: 4.2,
-    near: 0.5,
-    far: 140,
-    // In units of the light's depth range (far - near): 0.0018 is 25 cm along the light, enough for the 4 cm
-    // texels of the near cascade (self-shadowing starts below 0.001); the old 0.004 was 56 cm.
-    bias: 0.0018,
-    darkness: LIGHT.shadowDarkness,
-    snapToTexels: true,
-    focusTarget: [0, 0, 0],
-  };
   scene.bloom = { enabled: false };
 
   const sun = scene.createRootEntity('Sun').addComponent(DirectLight);
@@ -119,18 +98,21 @@ export function setupEnvironment(scene) {
   sun.intensity = LIGHT.sun;
   sun.castShadow = true;
 
-  // An explicit soft fill keeps the engine from adding its own default fill light.
-  const fill = scene.createRootEntity('SkyFill').addComponent(DirectLight);
-  fill.direction = FILL_DIRECTION;
-  fill.color = 0xa9c8ee;
-  fill.intensity = LIGHT.fill;
-  fill.castShadow = false;
-
   const camEntity = scene.createRootEntity('FollowCamera');
   const camera = camEntity.addComponent(Camera);
   camera.fovDeg = 52;
   camera.near = 0.2;
-  camera.far = CAMERA_FAR;
+
+  // The engine's outdoor preset: daylight haze from 90 m to 330 m on a clear day (the weather and the height of
+  // the viewpoint change it every frame, src/sky.js), a far plane of 700 m so the whole town and bay draw from
+  // the air, two shadow cascades of 20 m and 80 m on 2048 maps, no grid floor. `follow: null`: the shadows are
+  // centred from src/main.js, on the ground under the player or the helicopter.
+  applyOutdoorScenePreset3D(scene, { camera, follow: null });
+  // The town's own: the far cascade reaches 84 m, and how dark a shadow is belongs to the light balance.
+  scene.shadows = { ...scene.shadows, cascadeSplitRatio: 4.2, darkness: LIGHT.shadowDarkness };
+  // The light the scene adds beside a lone sun, made the town's soft fill from the far side.
+  const n = Math.hypot(...FILL_DIRECTION);
+  const fill = (scene.autoFillLight = { direction: FILL_DIRECTION.map((v) => v / n), color: 0xa9c8ee, intensity: LIGHT.fill });
   return { camera, camEntity, sun, fill };
 }
 
