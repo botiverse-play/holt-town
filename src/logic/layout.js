@@ -70,6 +70,38 @@ export const CARS = [
   { id: 'car-civic', x: 13, z: -54.1, yaw: 90, style: 'van', color: 0xf2f0ea },
 ];
 
+/** Light things standing about. Anything here can be knocked over, pushed along and stacked. */
+export const PROP_KINDS = {
+  cone: { half: [0.17, 0.27, 0.17], mass: 2.5, color: 0xf26a1b },
+  crate: { half: [0.32, 0.32, 0.32], mass: 14, color: 0xb98a55 },
+  bin: { half: [0.27, 0.4, 0.27], mass: 9, color: 0x3d6b52 },
+  parcel: { half: [0.2, 0.2, 0.2], mass: 4, color: 0xd9c9a3 },
+};
+
+/**
+ * Where they stand: [kind, x, z, yaw (deg), tier]. Tier 1 sits on top of tier 0.
+ * Cones mark the edge of the carriageway (clear of the traffic loop, which keeps to the middle);
+ * crates, bins and parcels stand on the squares and the quay, off the pedestrians' walkways.
+ */
+export const PROPS = [
+  // Roadworks on the avenue south of the junction, and on the cross street east of it.
+  ['cone', 2.75, 20, 0, 0], ['cone', 2.75, 23, 0, 0], ['cone', 2.75, 26, 0, 0], ['cone', 2.75, 29, 0, 0], ['cone', 2.75, 32, 0, 0],
+  ['cone', 20, 2.75, 0, 0], ['cone', 23, 2.75, 0, 0], ['cone', 26, 2.75, 0, 0],
+  // A coned-off bay ahead of the saloon in the urban square, and two by the spawn.
+  ['cone', 24.5, -19.4, 0, 0], ['cone', 24.5, -22.6, 0, 0],
+  ['cone', -4.7, 18.5, 0, 0], ['cone', -4.7, 21, 0, 0],
+  // Crates: a pile in the market square, one in the urban square, one on the quay.
+  ['crate', -22, -31, 8, 0], ['crate', -21.3, -31, -5, 0], ['crate', -21.65, -31, 12, 1],
+  ['crate', 22, -30, 0, 0], ['crate', 22.7, -30, 6, 0], ['crate', 22.35, -30.7, -8, 0], ['crate', 22.35, -30.2, 20, 1],
+  ['crate', -15, 62.4, 4, 0], ['crate', -14.3, 62.4, -6, 0], ['crate', -14.65, 62.4, 10, 1],
+  // Bins on the pavement, between the kerb and the walkway.
+  ['bin', 5.1, 14, 0, 0], ['bin', -5.1, -16, 0, 0], ['bin', 16, 5.1, 0, 0], ['bin', -18, -5.1, 0, 0],
+  // Goods set out in front of three market stalls.
+  ['parcel', -36.1, -34.6, 5, 0], ['parcel', -36.1, -35.1, -8, 0], ['parcel', -36.1, -34.85, 15, 1],
+  ['parcel', -15.9, -27.2, 0, 0], ['parcel', -15.9, -26.7, 10, 0], ['parcel', -15.9, -26.95, -12, 1],
+  ['parcel', -24.3, -38.1, 7, 0], ['parcel', -23.8, -38.1, -4, 0],
+].map(([kind, x, z, yaw, tier], i) => ({ id: `prop-${i}`, kind, x, z, yaw: (yaw * Math.PI) / 180, tier }));
+
 export const DISTRICTS = [
   {
     id: 'transit', name: '中央路口', kit: 'transit', x: 0, z: 0,

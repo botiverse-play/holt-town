@@ -14,6 +14,7 @@ import { createPhotoMode } from './photo-mode.js';
 import { createInput } from './input.js';
 import { createUi } from './ui.js';
 import { createMinimap } from './minimap.js';
+import { createKnocks } from './knocks.js';
 import { createWrecks } from './wrecks.js';
 import { createCollisionWorld, pushOut } from './logic/collision.js';
 import { footSurface, footWalls } from './logic/foot.js';
@@ -72,6 +73,7 @@ async function main() {
   const heli = createHeli(scene, world.operables.heli, collision);
   const wrecks = createWrecks(scene, { cars, heli, collision, groundAt: standHeight });
   const ambient = createAmbient(scene, world);
+  const knocks = createKnocks(scene, { ambient, cars, collision, groundAt: standHeight, wrecks });
   const photo = createPhotoMode(scene, engine.backend);
   const mount = createMountState();
   const cam = createFollowCamera(player.yaw);
@@ -276,13 +278,15 @@ async function main() {
       stepPlayerOnFoot(player, dt, { move: stickToWorld(drive.stick, cam.yaw), sprint: drive.sprint, jump: jumpPressed }, near);
     }
     jumpPressed = false;
+    // A car that struck another car: each gets its share of the blow before damage is counted.
+    if (car) knocks.shunt(car);
     // Crashes: damage, parts coming off, smoke; a wreck puts its driver out and is replaced after a while.
     const hurt = wrecks.update(dt, player, mount);
     if (hurt.note) ui.say(hurt.note, 4);
     if (hurt.eject) putOut(hurt.eject);
     ui.setCondition(mount.mode === 'foot' ? 0 : hurt.stage);
     for (const c of cars) {
-      if (c !== car && vehicles.some((b) => Math.hypot(b.x - c.state.x, b.z - c.state.z) < b.r + 3.2)) settleParkedCar(c, collision, vehicles);
+      if (c !== car && !c.shoved && vehicles.some((b) => Math.hypot(b.x - c.state.x, b.z - c.state.z) < b.r + 3.2)) settleParkedCar(c, collision, vehicles);
       syncCarVisual(c, dt, c === car);
     }
     if (mode !== 'heli') settleParkedHeli(heli, vehicles);
@@ -300,6 +304,8 @@ async function main() {
     animateFloaters(world.floaters, time);
     engine.update(dt); // steps the engine sims (traffic, crowd, flock, blinking faces)
     ambient.update(dt);
+    // Shoved cars slide, struck pedestrians fly and get up, loose props are knocked about.
+    knocks.update(dt, player, car, mode === 'foot' || mode === 'bike');
     posePlayer(player, dt, riding ? bike : null, aboard); // after the engine: a playing clip has been sampled by now
 
     const rig = mode === 'foot' && playerSprinting(player) ? CAMERA_RIGS.sprint : CAMERA_RIGS[mode];
@@ -353,6 +359,8 @@ async function main() {
     cars,
     heli,
     wrecks,
+    knocks,
+    ambient,
     collision,
     mount,
     placePlayer: (x, z) => placePlayer(player, x, z, player.yaw),

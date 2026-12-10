@@ -2,7 +2,9 @@
 // Boot smoke check (no dependencies): serves the folder, loads it in headless Chromium over the
 // DevTools protocol, and fails on any console error or uncaught exception in the first seconds.
 // Then it gets into a car, drives it flat out into a building and fails unless the car is damaged,
-// has shed parts as debris and still drives (`--no-crash` skips that).
+// has shed parts as debris and still drives; then it drives the same car through the row of cones and
+// into a pedestrian and fails unless the cones were knocked away and the pedestrian was thrown and is
+// back on their feet (`--no-crash` skips both).
 //
 //   node scripts/smoke.mjs --chrome /path/to/chrome [--query "?backend=webgl2"] [--seconds 8] [--shot out.png] [--no-crash] [--flag <chrome-flag>]...
 import { spawn } from 'node:child_process';
@@ -62,6 +64,39 @@ const CRASH = `(async () => {
     puffs: counts.puffs,
     speedo: document.getElementById('speedo-state').textContent,
   };
+})()`;
+
+// Runs in the page after CRASH, in the car that is still being driven.
+const KNOCK = `(async () => {
+  const h = window.__holtTown;
+  if (!h || !h.knocks || h.mount.mode !== 'car') return { error: 'no car to knock things over with' };
+  const car = h.cars.find((c) => c.id === h.mount.id);
+  const put = (x, z, yaw, v) => {
+    const s = car.state;
+    s.x = x; s.z = z; s.yawRad = yaw;
+    s.vx = Math.sin(yaw) * v; s.vz = Math.cos(yaw) * v; s.forwardSpeed = v;
+    s.yawRateRadPerSec = 0; s.lateralSlipSpeed = 0;
+  };
+  const cones = h.knocks.props.props.filter((p) => p.spec.kind === 'cone').slice(0, 5);
+  put(cones[0].home[0] - 0.15, cones[0].home[2] - 12, 0, 10);
+  let awake = 0;
+  const t0 = performance.now();
+  for (let i = 0; i < 200; i++) {
+    h.step(1 / 60, false);
+    awake = Math.max(awake, h.knocks.counts().awake);
+  }
+  const stepMs = (performance.now() - t0) / 200;
+  const moved = cones.filter((p) => Math.hypot(p.body.position[0] - p.home[0], p.body.position[2] - p.home[2]) > 1).length;
+  const w = h.knocks.walkers.find((x) => x.knock.phase === 'up' && x.agent.walkwayId === 'market');
+  const at = w.chibi.root.transform.position;
+  put(at[0] - 9, at[2], Math.PI / 2, 10);
+  const phases = [];
+  for (let i = 0; i < 900 && !(phases.length > 1 && w.knock.phase === 'up'); i++) {
+    h.step(1 / 60, i % 30 === 0);
+    if (phases[phases.length - 1] !== w.knock.phase) phases.push(w.knock.phase);
+    if (phases.length > 1 && Math.abs(car.state.forwardSpeed) > 0.1) put(car.state.x, car.state.z, car.state.yawRad, 0);
+  }
+  return { cones: moved, awake, stepMs: Number(stepMs.toFixed(2)), pedestrian: phases.join('>') };
 })()`;
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.glb': 'model/gltf-binary' };
@@ -135,6 +170,12 @@ if (crashCheck) {
   const ex = res.exceptionDetails;
   crash = ex ? { error: (ex.exception && ex.exception.description) || ex.text } : (res.result && res.result.value) || { error: 'no result' };
 }
+let knock = null;
+if (crashCheck) {
+  const res = await send('Runtime.evaluate', { expression: KNOCK, returnByValue: true, awaitPromise: true }, sessionId);
+  const ex = res.exceptionDetails;
+  knock = ex ? { error: (ex.exception && ex.exception.description) || ex.text } : (res.result && res.result.value) || { error: 'no result' };
+}
 const state = await send(
   'Runtime.evaluate',
   { expression: 'JSON.stringify(window.__holtTown ? { backend: window.__holtTown.backend, frames: window.__holtTown.frames(), reason: window.__holtTown.fallbackReason } : null)', returnByValue: true },
@@ -166,7 +207,12 @@ if (crashCheck) {
   crashed = !crash.error && crash.stage >= 1 && crash.debris >= 1 && crash.topSpeedKmh >= 30;
   console.log(`crash: ${JSON.stringify(crash)}${crashed ? '' : ' <- expected a damaged car, debris and a real run-up'}`);
 }
-const ok = errors === 0 && crashed && state.result && state.result.value !== 'null';
+let knocked = true;
+if (crashCheck) {
+  knocked = !knock.error && knock.cones >= 3 && knock.pedestrian === 'up>flying>lying>rising>up';
+  console.log(`knock: ${JSON.stringify(knock)}${knocked ? '' : ' <- expected scattered cones and a pedestrian thrown and back up'}`);
+}
+const ok = errors === 0 && crashed && knocked && state.result && state.result.value !== 'null';
 console.log(ok ? 'SMOKE OK' : `SMOKE FAILED (${errors} errors)`);
 
 ws.close();

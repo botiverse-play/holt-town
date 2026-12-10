@@ -54,6 +54,12 @@ There are no other model, image or audio files in the repository.
   bounces off walls, comes to rest and is cleared after a while (28 pieces at most). A wreck is replaced at
   its parking spot after 30 seconds, sooner once you have walked away, and is grey on the minimap. A
   helicopter with a failing engine sinks; a dead one falls.
+- Collisions with weight behind them. A car that hits another car shares the blow by mass: the struck car
+  is shoved and spun and slides to a stop on its handbrake, yours is deflected and slowed, both are damaged;
+  a traffic vehicle is knocked off its line, stands a moment and steers back. A pedestrian hit by a car is
+  thrown as a ragdoll, lies a moment, gets up and walks on; on foot you only shoulder people aside. Cones,
+  crates, bins and parcels around town are loose: they are knocked away, roll over, stack, come to rest and
+  sleep, and are stood back up once you have been away a while. Lamp posts, trees and buildings do not move.
 - A yellow pointer bobs above everything you can get on or into.
 - Ambient life from the engine's simulations: signalled traffic, pedestrians who wait at the zebra crossings,
   and a flock of gulls over the harbour.
@@ -122,12 +128,15 @@ while riding). `test/drive.test.mjs` and `test/flight.test.mjs` drive a car and 
 engine's real simulations against the real town colliders: pull away, brake, hit a wall, stop at the quay;
 take off from the pad, cross the town, land, step out. `test/damage.test.mjs`, `test/effects.test.mjs`
 and `test/crash.test.mjs` cover the damage stages, the particle and debris budgets, and whole crashes in a
-real engine scene (parts off, dents in and out again, rider put out, wreck respawn). `test/foot.test.mjs` walks, sprints and jumps the body
+real engine scene (parts off, dents in and out again, rider put out, wreck respawn). `test/impact.test.mjs` and
+`test/knocks.test.mjs` cover collisions: momentum shared by mass, a stack of boxes that rests, sleeps and stays
+within its budget, a pedestrian thrown and back on their feet with the engine's crowd running, a parked car and a
+traffic vehicle shoved, a row of cones scattered. `test/foot.test.mjs` walks, sprints and jumps the body
 against the same colliders: up onto the helipad from the street, across it and off the far edge; a 3 m wall still blocks.
 
 ```sh
 node --test 'test/*.test.mjs'
-node scripts/smoke.mjs --chrome /path/to/chrome   # headless boot check: fails on any console error
+node scripts/smoke.mjs --chrome /path/to/chrome   # headless boot check: fails on any console error, drives a crash and a knock-down
 ```
 
 ## Layout
@@ -148,19 +157,23 @@ src/heli.js           the helicopter: flying, rotor
 src/wrecks.js         crash damage applied to cars and helicopter: parts off, dents, glass, smoke, respawn
 src/debris.js         pooled detached parts: fall, bounce off the town, rest, fade
 src/puffs.js          smoke, fire and sparks as one billboard batch
+src/knocks.js         car into car, car into pedestrian, anything into the loose props
+src/props.js          cones, crates, bins, parcels: looks, and how a knocked-over one is shown
+src/bodies.js         the one place loose bodies are simulated (boxes, pushers, jointed figures, contacts)
 src/marker.js         the pointer above things you can operate
 src/ambient.js        traffic, pedestrians, birds
 src/photo-mode.js     filter presets
 src/input.js          keyboard, joystick, drag
 src/ui.js             hint line and buttons
 src/logic/*.js        engine-free logic: layout table, collision, input, mount (one state machine for bicycle,
-                      cars and helicopter), drive, powertrain (pedals, pull curve, steering limit), damage (stages, what each costs), puffs, tumble, panelbox, flight, foot (walk, sprint, jump,
+                      cars and helicopter), drive, powertrain (pedals, pull curve, steering limit), damage (stages, what each costs), impact (shared blows, slides, falls, sleep), puffs, tumble, panelbox, flight, foot (walk, sprint, jump,
                       standable surfaces), light, weather (clock, sun, weather states), attitude, camera, filter cycle, stride phase (gait),
                       action state, body poses, bicycle fit
 assets/               the one bundled asset (player character, CC BY-NC 4.0)
 ```
 
-To add a district, add a row to `DISTRICTS` in `src/logic/layout.js`; to park another car, add a row to `CARS`.
+To add a district, add a row to `DISTRICTS` in `src/logic/layout.js`; to park another car, add a row to `CARS`;
+to stand another cone or crate somewhere, add a row to `PROPS`.
 
 ## License & Attribution
 

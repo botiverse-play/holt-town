@@ -45,7 +45,7 @@ function buildTraffic(scene) {
       routeSeed: i,
     });
     network.registerAgent(agent);
-    return { entity, agent, r: Math.max(0.9, spec.halfLength * 0.72) };
+    return { entity, agent, spec, r: Math.max(0.9, spec.halfLength * 0.72) };
   });
   return { network, cars };
 }
@@ -77,7 +77,7 @@ function buildPedestrians(scene, network, obstacles) {
       forwardAxis: '+z',
     });
     crowd.registerAgent(agent);
-    return { chibi, agent, r: 0.3 };
+    return { chibi, agent, r: 0.3, down: false };
   });
   return { crowd, walkers };
 }
@@ -117,12 +117,20 @@ export function createAmbient(scene, world) {
     .map((c) => ({ center: [c.x, 0, c.z], radius: c.r + 0.2 }));
   const people = buildPedestrians(scene, traffic.network, obstacles);
   const birds = buildBirds(scene);
-  const blockers = [...traffic.cars, ...people.walkers].map((a) => ({ x: 0, z: 0, r: a.r, source: a.entity || a.chibi.root }));
+  // What the player's vehicles and feet collide with. `vehicle` / `walker` say what a blocker is, so a
+  // collision can be answered in kind (src/knocks.js).
+  const blockers = [
+    ...traffic.cars.map((v) => ({ x: 0, z: 0, r: v.r, source: v.entity, vehicle: v })),
+    ...people.walkers.map((w) => ({ x: 0, z: 0, r: w.r, source: w.chibi.root, walker: w })),
+  ];
+  traffic.cars.forEach((v, i) => (v.blocker = blockers[i]));
+  people.walkers.forEach((w, i) => (w.blocker = blockers[traffic.cars.length + i]));
   const last = { NS: '', EW: '' };
 
   /** Call after engine.update(dt): the sims have moved their agents, now dress them. */
   function update(dt) {
-    for (const w of people.walkers) animateChibi(w.chibi, dt, w.agent.speed, 4.6);
+    // A pedestrian who has been knocked down is posed by whatever knocked them down.
+    for (const w of people.walkers) if (!w.down) animateChibi(w.chibi, dt, w.agent.speed, 4.6);
     for (const group of ['NS', 'EW']) {
       const state = traffic.network.getSignalState(group);
       if (state !== last[group]) {
@@ -135,8 +143,10 @@ export function createAmbient(scene, world) {
     }
     for (const b of blockers) {
       const p = b.source.transform.position;
-      b.x = p[0];
-      b.z = p[2];
+      // Someone lying in the road is not a wall.
+      const gone = b.walker && b.walker.down;
+      b.x = gone ? 1e6 : p[0];
+      b.z = gone ? 1e6 : p[2];
     }
   }
 

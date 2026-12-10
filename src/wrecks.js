@@ -286,7 +286,8 @@ export function createWrecks(scene, { cars, heli, collision, groundAt }) {
           const to = hitCar(car, speed, nx, nz);
           if (to) report.note = STAGE_NOTES.car[to];
           // The parked car that was struck takes the knock too.
-          if (other && other.car && other.car !== car) hitCar(other.car, speed, -nx, -nz);
+          // (src/knocks.js works out each one's share of the blow; without it both take the full speed.)
+          if (other && other.car && other.car !== car) hitCar(other.car, car.contact.otherSpeed ?? speed, -nx, -nz);
         }
       }
       const d = tickDamage(car.damage, dt);
