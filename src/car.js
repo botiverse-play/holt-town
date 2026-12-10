@@ -167,10 +167,11 @@ export function settleParkedCar(car, collision, blockers) {
 
 /** Headlamps and tail lamps of every car: `level` 0 (day) .. 1 (night). */
 export function setCarLamps(level) {
-  const k = sharedKit();
-  k.head.emissiveIntensity = 1.4 + 5 * level;
-  k.tail.emissiveIntensity = 0.9 + 2.2 * level;
+  sharedKit().head.emissiveIntensity = 1.4 + 5 * level;
+  // Tail lamps are one material per car (each shows its own brake light); syncCarVisual adds this.
+  nightGlow = 2.2 * level;
 }
+let nightGlow = 0;
 
 /** The circles other things collide with while the car stands or drives. */
 export function carBlockers(car) {
@@ -191,7 +192,7 @@ export function syncCarVisual(car, dt, driven) {
     if (i < 2) w.steer.transform.setRotationEuler(0, s.steerAngleRad, 0);
     w.spin.transform.setRotationEuler(s.wheelSpinRad, 0, 0);
   });
-  const glow = driven && car.braking ? BRAKE_GLOW : TAIL_GLOW;
+  const glow = (driven && car.braking ? BRAKE_GLOW : TAIL_GLOW) + nightGlow;
   if (car.tail.emissiveIntensity !== glow) car.tail.emissiveIntensity = glow;
   updateMarker(car.marker, dt, !driven, s.x, lie.y + car.height + 0.75, s.z);
 }
