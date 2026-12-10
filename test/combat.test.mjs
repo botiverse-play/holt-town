@@ -270,3 +270,45 @@ test('the moves against the real asset: each is a window of a clip in which the 
   assert.equal(hero.animator.speed, 1);
   assert.equal(hero.animator.currentTime, 0);
 });
+
+test('a struck cone in a real scene: lies on its side on the ground, is stopped by straight, slanted and round walls, lands on a low platform', async () => {
+  const { engine, scene } = await createTestScene();
+  const { createTargets } = await import('../src/targets.js');
+  const { createCollisionWorld } = await import('../src/logic/collision.js');
+  const { standHeight } = await import('../src/logic/layout.js');
+  const { evaluateBoxRestHeight3D } = await import('@holtjs/stage/entity');
+  const side = 0.18; // half the width of its base
+  // Each wall stands 3 m east of the first cone's spot (x = -4.9, z = 12.6).
+  const walls = {
+    none: [],
+    straight: [{ kind: 'box', x: -0.9, z: 12.6, hx: 1, hz: 6, yaw: 0, top: 9 }],
+    slanted: [{ kind: 'box', x: -0.4, z: 12.6, hx: 1, hz: 6, yaw: 0.4, top: 9 }],
+    round: [{ kind: 'circle', x: -0.9, z: 12.6, r: 1, top: 9 }],
+    platform: [{ kind: 'box', x: -0.4, z: 12.6, hx: 3.5, hz: 6, yaw: 0, top: 0.3 }],
+  };
+  const far = {};
+  for (const [name, colliders] of Object.entries(walls)) {
+    const targets = createTargets(scene, createCollisionWorld(colliders));
+    const cone = targets.list.find((t) => t.kind === 'cone');
+    assert.ok(Math.abs(cone.x + 4.9) < 1e-9, 'the cone stands where it was put');
+    targets.hit(cone, 1, 0, 3, null);
+    let reach = -Infinity;
+    for (let i = 0; i < 60 * 6; i++) {
+      engine.update(DT);
+      targets.update(DT, { x: 50, z: 50 });
+      reach = Math.max(reach, cone.x);
+    }
+    const p = cone.root.transform.position;
+    assert.ok(cone.body.settled, `${name}: at rest`);
+    assert.ok(Math.abs(evaluateBoxRestHeight3D(cone.root.transform.rotationQuaternion, cone.body.halfExtents) - side) < 1e-3, `${name}: on its side`);
+    const floor = name === 'platform' ? 0.3 : standHeight(p[0], p[2]);
+    assert.ok(Math.abs(p[1] - floor - side) < 2e-3, `${name}: lies on what is under it (${p[1] - floor} m up)`);
+    assert.ok(Math.abs(cone.y - floor) < 2e-3, `${name}: its lowest point is the floor`);
+    far[name] = reach;
+    for (const t of targets.list) t.root.destroy();
+  }
+  assert.ok(far.none > -1.5, `in the open it flies ${far.none + 4.9} m`);
+  for (const name of ['straight', 'round']) assert.ok(far[name] < -1.9 - 0.16 + 0.03, `${name}: stopped at the wall (${far[name]})`);
+  assert.ok(far.slanted < far.none - 0.5, `slanted: stopped (${far.slanted})`);
+  assert.ok(far.platform > -3.5, `onto the platform (${far.platform})`);
+});

@@ -32,6 +32,33 @@ export function wallBox(c) {
   return { min: [c.x - hx, -Infinity, c.z - hz], max: [c.x + hx, c.top ?? Infinity, c.z + hz] };
 }
 
+/** Sort town colliders into the controller's boxes and the ones it has no shape for (both arrays are refilled). */
+export function sortWalls(colliders, boxes, others) {
+  boxes.length = 0;
+  others.length = 0;
+  for (const c of colliders) {
+    const box = wallBox(c);
+    if (box) boxes.push(box);
+    else others.push(c);
+  }
+}
+
+const FLAT = [0, 0, 0, 1];
+/**
+ * For `onSettle`. On the ground the controller has laid a box piece flat. On top of an obstacle the piece
+ * stops as the ball it met the obstacle as, `radius` up and at the tilt it had: lay it down on what it
+ * stands on.
+ */
+export function layOnObstacle(shard) {
+  const t = shard.transform;
+  const p = t.position;
+  if (p[1] <= shard.groundHeightAt(p[0], p[2]) + shard.restHeight + 1e-3) return;
+  const top = p[1] - shard.radius;
+  layBoxFlat3D(t.rotationQuaternion, shard.halfExtents, 1, FLAT);
+  t.setRotationQuaternion(FLAT[0], FLAT[1], FLAT[2], FLAT[3]);
+  t.setPosition(p[0], top + evaluateBoxRestHeight3D(FLAT, shard.halfExtents), p[2]);
+}
+
 /**
  *   groundAt(x, z)  height of the ground
  *   collision       the town's collision world (src/logic/collision.js): its colliders are the walls
@@ -50,7 +77,10 @@ export function createDebris(scene, { groundAt, collision }) {
     entity.isActive = false;
     const piece = { entity, renderer, shard, half: [0.1, 0.1, 0.1], age: 0, live: false, flat: false, serial: 0 };
     shard.halfExtents = piece.half;
-    shard.onSettle = () => rest(piece);
+    shard.onSettle = () => {
+      piece.flat = true;
+      layOnObstacle(shard);
+    };
     pieces.push(piece);
   }
   /** Walls as the controller's boxes (one array, read by every piece), and the ones it has no shape for. */
@@ -58,22 +88,6 @@ export function createDebris(scene, { groundAt, collision }) {
   const others = [];
   let serial = 0;
   let live = 0;
-  const quat = [0, 0, 0, 1];
-
-  /**
-   * The piece has stopped. On the ground the controller has laid it flat. On top of a wall it stops as
-   * the ball it met the wall as, `radius` up and at the tilt it had: lay it down on what it stands on.
-   */
-  function rest(piece) {
-    piece.flat = true;
-    const t = piece.entity.transform;
-    const p = t.position;
-    if (p[1] <= groundAt(p[0], p[2]) + piece.shard.restHeight + 1e-3) return;
-    const top = p[1] - piece.shard.radius;
-    layBoxFlat3D(t.rotationQuaternion, piece.half, 1, quat);
-    t.setRotationQuaternion(quat[0], quat[1], quat[2], quat[3]);
-    t.setPosition(p[0], top + evaluateBoxRestHeight3D(quat, piece.half), p[2]);
-  }
 
   function retire(piece) {
     if (!piece.live) return;
@@ -90,13 +104,7 @@ export function createDebris(scene, { groundAt, collision }) {
       walls.sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z));
       walls.length = DEBRIS.maxWalls;
     }
-    boxes.length = 0;
-    others.length = 0;
-    for (const w of walls) {
-      const box = wallBox(w);
-      if (box) boxes.push(box);
-      else others.push(w);
-    }
+    sortWalls(walls, boxes, others);
   }
 
   /**

@@ -3,7 +3,8 @@
 //   - HitReaction3D rocks the dummies, swings the targets and jolts the crates (a damped angular spring
 //     kicked by the blow's direction and where it landed);
 //   - DestructibleMesh3D breaks a crate into Voronoi shards (cut once at start-up, thrown when it breaks);
-//   - DebrisShardScript is the body of a struck cone: it flies, tumbles, bounces and comes to rest.
+//   - DebrisShardScript is the body of a struck cone: a box that flies, tumbles, bounces on the terrain
+//     and off the town's walls, and falls onto its side when it stops.
 // What is left to this file is where they stand, the slide of a shoved crate, and putting things back.
 import {
   DebrisShardScript,
@@ -16,6 +17,8 @@ import {
   createCylinderGeometry,
   createSphereGeometry,
 } from '@holtjs/stage/entity';
+import { layOnObstacle, sortWalls } from './debris.js';
+import { pushOut } from './logic/collision.js';
 import { PROPS, damageCrate, startSlide, stepSlide, tossVelocity } from './logic/combat.js';
 import { WORLD, standHeight } from './logic/layout.js';
 
@@ -49,7 +52,14 @@ const DEBRIS_LIFE = 3.2;
 const DEBRIS_FADE = 0.45;
 const CONE_GRAVITY = -17;
 /** Height of a cone's middle above its base: the point its body turns about (m). */
-const CONE_MID = 0.17;
+const CONE_MID = 0.31;
+/** The cone as a box about that point, and its reach against walls (m). */
+const CONE_HALF = [0.18, CONE_MID, 0.18];
+const CONE_REACH = 0.16;
+/** Town colliders within this of a struck cone are its walls: farther than a blow sends it (m). */
+const CONE_WALLS = 14;
+/** Past the quay edge the ground is the harbour bed. */
+const coneGround = (x, z) => (z > WORLD.quayZ + 0.2 ? WORLD.waterY - 1.2 : standHeight(x, z));
 
 let shared = null;
 function geometry() {
@@ -231,9 +241,18 @@ function buildCone(scene, t) {
   body.restitution = 0.34;
   body.floorFriction = 0.6;
   body.angularDamping = 0.6;
-  // The body rests when its centre is 0.48 radii above the floor: make that the cone's middle.
-  body.radius = CONE_MID / 0.48;
+  body.halfExtents = [...CONE_HALF];
+  body.radius = CONE_REACH;
+  body.groundSampler = coneGround;
+  body.onSettle = () => {
+    layOnObstacle(body);
+    const p = root.transform.position;
+    t.y = p[1] - body.restHeight;
+    // Sunk in the harbour: put back soon.
+    if (p[2] > WORLD.quayZ + 0.2) t.idle = PROPS.cone.respawn - 3;
+  };
   body.settled = true;
+  t.walls = [];
   t.body = body;
   t.hitHeight = 0.3;
   t.mats = [orange, white];
@@ -322,7 +341,6 @@ export function createTargets(scene, collision) {
       t.reaction.resetReactions();
     } else {
       t.body.settled = true;
-      t.body.floorY = t.home.y;
       t.idle = 0;
       t.displaced = false;
     }
@@ -346,6 +364,8 @@ export function createTargets(scene, collision) {
       b.angularVelocity[1] = (power % 1) * 4 - 2;
       b.angularVelocity[2] = -dx * spin;
       b.settled = false;
+      // Boxes along the axes are the engine's to bounce it off; the rest are checked in stepCone.
+      sortWalls(collision.query(t.x, t.z, CONE_WALLS), (b.obstacles ??= []), t.walls);
       t.idle = 0;
       t.displaced = true;
       return 'toss';
@@ -391,24 +411,23 @@ export function createTargets(scene, collision) {
       if (t.idle > PROPS.cone.respawn) restore(t);
       return;
     }
-    // The engine has moved it; keep it out of walls, inside the town, and let it drop into the harbour.
+    // The engine has moved it over the ground and off the walls it knows; keep it out of the round and
+    // slanted ones and inside the town.
     const p = t.root.transform.position;
     let x = p[0];
     let z = p[2];
-    if (Math.abs(x) > WORLD.half || z < -WORLD.half || collision.blocked(x, z, 0.16)) {
+    let blocked = Math.abs(x) > WORLD.half || z < -WORLD.half;
+    for (let i = 0; i < t.walls.length && !blocked; i++) blocked = pushOut(x, z, CONE_REACH, t.walls[i])[2];
+    if (blocked) {
       x = t.x;
       z = t.z;
       b.linearVelocity[0] *= -0.4;
       b.linearVelocity[2] *= -0.4;
       t.root.transform.setPosition(x, p[1], z);
     }
-    if (z > WORLD.quayZ + 0.2 && b.floorY > WORLD.waterY - 1) {
-      b.floorY = WORLD.waterY - 1.2;
-      t.idle = PROPS.cone.respawn - 3;
-    }
     t.x = x;
     t.z = z;
-    t.y = p[1] - CONE_MID;
+    t.y = p[1] - b.restHeight; // its lowest point, however it lies
   }
 
   function stepLook(t, dt) {
