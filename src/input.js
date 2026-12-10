@@ -95,13 +95,24 @@ export function createInput({ host, stickEl, knobEl, liftUpEl, liftDownEl, handb
   let lastY = 0;
   host.addEventListener('pointerdown', (e) => {
     if (e.target.closest('#stick, #buttons, #lift, #drive')) return;
+    // Mouse: a click on the view captures the pointer, after which moving the mouse turns the view
+    // (Esc lets go). Touch and pen keep drag-to-orbit; so does the mouse if capture is refused.
+    if (e.pointerType === 'mouse' && host.requestPointerLock && document.pointerLockElement !== host) {
+      try {
+        const asked = host.requestPointerLock();
+        if (asked && asked.catch) asked.catch(() => {});
+      } catch {}
+    }
     orbitPointer = e.pointerId;
     lastX = e.clientX;
     lastY = e.clientY;
     host.setPointerCapture(e.pointerId);
   });
+  document.addEventListener('mousemove', (e) => {
+    if (document.pointerLockElement === host) onOrbit(e.movementX, e.movementY);
+  });
   host.addEventListener('pointermove', (e) => {
-    if (e.pointerId !== orbitPointer) return;
+    if (e.pointerId !== orbitPointer || document.pointerLockElement === host) return;
     onOrbit(e.clientX - lastX, e.clientY - lastY);
     lastX = e.clientX;
     lastY = e.clientY;
