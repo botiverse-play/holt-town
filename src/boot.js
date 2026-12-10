@@ -17,6 +17,23 @@ export function pickRenderSize(viewW, viewH, dpr) {
   return { width: w & ~1, height: h & ~1 };
 }
 
+/**
+ * A software WebGPU adapter (SwiftShader / llvmpipe) often cannot present its swapchain to the page
+ * compositor, which shows up as a blank canvas. Hardware WebGL2 is the better choice there.
+ */
+async function hasOnlySoftwareWebGpu() {
+  try {
+    if (!navigator.gpu) return false;
+    const adapter = await navigator.gpu.requestAdapter();
+    if (!adapter) return false;
+    const info = adapter.info || {};
+    const text = `${info.vendor || ''} ${info.architecture || ''} ${info.device || ''} ${info.description || ''}`;
+    return Boolean(adapter.isFallbackAdapter) || /swiftshader|llvmpipe|lavapipe/i.test(text);
+  } catch {
+    return false;
+  }
+}
+
 function styleCanvas(canvas) {
   canvas.id = 'scene';
   canvas.setAttribute('aria-label', 'Holt Town');
@@ -31,6 +48,7 @@ export async function bootEngine(host, { forceBackend } = {}) {
   const { width, height } = pickRenderSize(window.innerWidth, window.innerHeight, window.devicePixelRatio);
   const options = { width, height, msaaSamples: 4 };
   if (forceBackend) options.backendPreference = forceBackend;
+  else if (await hasOnlySoftwareWebGpu()) options.backendPreference = 'webgl2';
   const engine = await createEngine(options);
 
   let canvas = null;

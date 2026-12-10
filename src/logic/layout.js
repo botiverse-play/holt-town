@@ -14,8 +14,8 @@ export const WORLD = {
   waterY: -0.7,
   roadHalfWidth: 4,
   sidewalk: 2.2,
-  spawn: { x: -7, z: 16, yaw: 150 },
-  bikeSpawn: { x: -9.5, z: 13.5, yaw: 60 },
+  spawn: { x: -7, z: 15, yaw: 160 },
+  bikeSpawn: { x: -10, z: 11.5, yaw: 70 },
 };
 
 const R = 52; // ring-road offset from the centre
@@ -64,7 +64,7 @@ export const DISTRICTS = [
       { preset: 'traffic-gantry', x: -2.9, z: 7.7, yaw: 0, s: 2.0, collide: { posts: [[-1.33, 0, 0.3]] }, signal: 'NS' },
       { preset: 'traffic-gantry', x: -7.7, z: -2.9, yaw: -90, s: 2.0, collide: { posts: [[-1.33, 0, 0.3]] }, signal: 'EW' },
       { preset: 'bus-shelter', x: 9, z: -18, yaw: -90, s: 1.5 },
-      { preset: 'subway-entrance', x: -10, z: 20, yaw: 90, s: 1.6 },
+      { preset: 'subway-entrance', x: -10, z: 31, yaw: 90, s: 1.6 },
       { preset: 'toll-booth-barrier', x: -8.5, z: 47, yaw: -90, s: 1.4 },
       { preset: 'overpass-pier', x: 30, z: -58.5, yaw: 0, s: 1.5 },
     ],

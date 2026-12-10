@@ -32,9 +32,5 @@ export function createUi() {
       const touch = window.matchMedia('(pointer: coarse)').matches;
       say(touch ? '摇杆移动 · 拖动转视角' : 'WASD 移动 · 拖动转视角 · E 骑车 · P 滤镜', 7);
     },
-    fail(message) {
-      veil.textContent = message;
-      veil.classList.add('error');
-    },
   };
 }
