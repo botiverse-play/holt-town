@@ -7641,6 +7641,13 @@ function computeSunScreenProjection3D(sunDirection, camera, aspect = 16 / 9) {
 		inFront: facingCos > .05
 	};
 }
+/** Side of a shadow map when `ShadowMapOptions.mapSize` is not set. */
+const DEFAULT_SHADOW_MAP_SIZE_3D = 1024;
+/** The shadow map side the renderers use for a requested `mapSize`: the nearest power of two in `256..4096`, `1024` when unset or not a positive number. */
+function resolveShadowMapSize3D(mapSize) {
+	if (mapSize === void 0 || mapSize === null || !Number.isFinite(mapSize) || mapSize <= 0) return DEFAULT_SHADOW_MAP_SIZE_3D;
+	return 2 ** Math.max(8, Math.min(12, Math.round(Math.log2(mapSize))));
+}
 /** Every key of `ShadowMapOptions` (compile-time exhaustive via `OptionKeys3D`). */
 const SHADOW_MAP_OPTIONS_KEYS = {
 	enabled: true,
@@ -7653,7 +7660,8 @@ const SHADOW_MAP_OPTIONS_KEYS = {
 	focusTarget: true,
 	cascades: true,
 	cascadeSplitRatio: true,
-	contactShadows: true
+	contactShadows: true,
+	mapSize: true
 };
 /**
 * Compute the exact minimum enclosing 3D `BoundingSphere3D` for a directional spotlight cone + spherical cap
@@ -19338,36 +19346,37 @@ function createWebGpuPbrRendererSync(device, outFormat, backend, ownedHandle, op
 		usage: 20
 	});
 	const dummyView = dummyTex.createView();
-	const shadowColorTex = device.createTexture({
+	let shadowMapSize = SHADOW_MAP_SIZE;
+	let shadowColorTex = device.createTexture({
 		size: [
-			SHADOW_MAP_SIZE,
-			SHADOW_MAP_SIZE,
+			shadowMapSize,
+			shadowMapSize,
 			1
 		],
 		format: hdrFmt,
 		usage: 20
 	});
-	const shadowColorFarTex = device.createTexture({
+	let shadowColorFarTex = device.createTexture({
 		size: [
-			SHADOW_MAP_SIZE,
-			SHADOW_MAP_SIZE,
+			shadowMapSize,
+			shadowMapSize,
 			1
 		],
 		format: hdrFmt,
 		usage: 20
 	});
-	const shadowDepthTex = device.createTexture({
+	let shadowDepthTex = device.createTexture({
 		size: [
-			SHADOW_MAP_SIZE,
-			SHADOW_MAP_SIZE,
+			shadowMapSize,
+			shadowMapSize,
 			1
 		],
 		format: depthFmt,
 		usage: 16
 	});
-	const shadowColorView = shadowColorTex.createView();
-	const shadowColorFarView = shadowColorFarTex.createView();
-	const shadowDepthView = shadowDepthTex.createView();
+	let shadowColorView = shadowColorTex.createView();
+	let shadowColorFarView = shadowColorFarTex.createView();
+	let shadowDepthView = shadowDepthTex.createView();
 	let bloomW;
 	let bloomH;
 	let bloomTexA;
@@ -22176,6 +22185,62 @@ fn fsTaaSharpen(in: TaaVsOut) -> @location(0) vec4<f32> {
 		fBg1 = makeFrameBg(dummyView, shadowColorView, shadowColorFarView, dummyView, activeEnvView, dummyView);
 		fBg2 = makeFrameBg(opaqueResolveView, shadowColorView, shadowColorFarView, dummyView, activeEnvView, opaqueMip2View);
 	};
+	/** Re-create the shadow maps, and the frame bind groups that sample them, when `scene.shadows.mapSize` changes. */
+	const syncShadowMapSize = (requested) => {
+		var _shadowColorTex$destr, _shadowColorFarTex$de, _shadowDepthTex$destr, _fBg1$destroy2, _fBg2$destroy2, _fBgTone$destroy;
+		const size = resolveShadowMapSize3D(requested);
+		if (size === shadowMapSize) return;
+		shadowMapSize = size;
+		(_shadowColorTex$destr = shadowColorTex.destroy) === null || _shadowColorTex$destr === void 0 || _shadowColorTex$destr.call(shadowColorTex);
+		(_shadowColorFarTex$de = shadowColorFarTex.destroy) === null || _shadowColorFarTex$de === void 0 || _shadowColorFarTex$de.call(shadowColorFarTex);
+		(_shadowDepthTex$destr = shadowDepthTex.destroy) === null || _shadowDepthTex$destr === void 0 || _shadowDepthTex$destr.call(shadowDepthTex);
+		shadowColorTex = device.createTexture({
+			size: [
+				size,
+				size,
+				1
+			],
+			format: hdrFmt,
+			usage: 20
+		});
+		shadowColorFarTex = device.createTexture({
+			size: [
+				size,
+				size,
+				1
+			],
+			format: hdrFmt,
+			usage: 20
+		});
+		shadowDepthTex = device.createTexture({
+			size: [
+				size,
+				size,
+				1
+			],
+			format: depthFmt,
+			usage: 16
+		});
+		shadowColorView = shadowColorTex.createView();
+		shadowColorFarView = shadowColorFarTex.createView();
+		shadowDepthView = shadowDepthTex.createView();
+		fBg1 === null || fBg1 === void 0 || (_fBg1$destroy2 = fBg1.destroy) === null || _fBg1$destroy2 === void 0 || _fBg1$destroy2.call(fBg1);
+		fBg2 === null || fBg2 === void 0 || (_fBg2$destroy2 = fBg2.destroy) === null || _fBg2$destroy2 === void 0 || _fBg2$destroy2.call(fBg2);
+		fBgTone === null || fBgTone === void 0 || (_fBgTone$destroy = fBgTone.destroy) === null || _fBgTone$destroy === void 0 || _fBgTone$destroy.call(fBgTone);
+		fBg1 = makeFrameBg(dummyView, shadowColorView, shadowColorFarView, dummyView, activeEnvView, dummyView);
+		fBg2 = makeFrameBg(opaqueResolveView, shadowColorView, shadowColorFarView, dummyView, activeEnvView, opaqueMip2View);
+		fBgTone = makeFrameBg(finalHdrView, shadowColorView, shadowColorFarView, bloomViewA, lutHaldView, ssaoViewB);
+		if (fBgToneSsr) {
+			var _fBgToneSsr$destroy;
+			(_fBgToneSsr$destroy = fBgToneSsr.destroy) === null || _fBgToneSsr$destroy === void 0 || _fBgToneSsr$destroy.call(fBgToneSsr);
+			fBgToneSsr = makeFrameBg(ssrHdrView, shadowColorView, shadowColorFarView, bloomViewA, lutHaldView, ssaoViewB);
+		}
+		if (fBgToneDof) {
+			var _fBgToneDof$destroy;
+			(_fBgToneDof$destroy = fBgToneDof.destroy) === null || _fBgToneDof$destroy === void 0 || _fBgToneDof$destroy.call(fBgToneDof);
+			fBgToneDof = makeFrameBg(dofHdrView, shadowColorView, shadowColorFarView, bloomViewA, lutHaldView, ssaoViewB);
+		}
+	};
 	const meshVertexBufferLayout = [{
 		arrayStride: 32,
 		stepMode: "vertex",
@@ -23816,7 +23881,7 @@ struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
 			const ux = ly * rz - lz * ry;
 			const uy = lz * rx - lx * rz;
 			const uz = lx * ry - ly * rx;
-			const worldPerTexel = 2 * fSize / SHADOW_MAP_SIZE;
+			const worldPerTexel = 2 * fSize / shadowMapSize;
 			const uSnap = Math.round((cx * rx + cy * ry + cz * rz) / worldPerTexel) * worldPerTexel;
 			const vSnap = Math.round((cx * ux + cy * uy + cz * uz) / worldPerTexel) * worldPerTexel;
 			const wSnap = Math.round((cx * lx + cy * ly + cz * lz) / worldPerTexel) * worldPerTexel;
@@ -23882,6 +23947,7 @@ struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
 		}
 		const keyLight = scene.lights[0];
 		const shadowsActive = Boolean(((_scene$shadows = scene.shadows) === null || _scene$shadows === void 0 ? void 0 : _scene$shadows.enabled) && keyLight && keyLight.intensity > .01);
+		if (shadowsActive) syncShadowMapSize(scene.shadows.mapSize);
 		const shadowCascades = shadowsActive && ((_scene$shadows$cascad = (_scene$shadows2 = scene.shadows) === null || _scene$shadows2 === void 0 ? void 0 : _scene$shadows2.cascades) !== null && _scene$shadows$cascad !== void 0 ? _scene$shadows$cascad : 1) >= 2 ? 2 : 1;
 		const splitRatio = Math.max(1.5, (_scene$shadows$cascad2 = (_scene$shadows3 = scene.shadows) === null || _scene$shadows3 === void 0 ? void 0 : _scene$shadows3.cascadeSplitRatio) !== null && _scene$shadows$cascad2 !== void 0 ? _scene$shadows$cascad2 : 4);
 		if (shadowsActive && keyLight) {
@@ -23975,7 +24041,7 @@ struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
 		fullFrameFloats[76] = shadowsActive ? 1 : 0;
 		fullFrameFloats[77] = (_scene$shadows$bias = (_scene$shadows4 = scene.shadows) === null || _scene$shadows4 === void 0 ? void 0 : _scene$shadows4.bias) !== null && _scene$shadows$bias !== void 0 ? _scene$shadows$bias : .0025;
 		fullFrameFloats[78] = (_scene$shadows$darkne = (_scene$shadows5 = scene.shadows) === null || _scene$shadows5 === void 0 ? void 0 : _scene$shadows5.darkness) !== null && _scene$shadows$darkne !== void 0 ? _scene$shadows$darkne : .72;
-		fullFrameFloats[79] = 1 / SHADOW_MAP_SIZE;
+		fullFrameFloats[79] = 1 / shadowMapSize;
 		const sunGlow = Math.max(0, (_scene$sky$sunGlow = (_scene$sky = scene.sky) === null || _scene$sky === void 0 ? void 0 : _scene$sky.sunGlow) !== null && _scene$sky$sunGlow !== void 0 ? _scene$sky$sunGlow : 0);
 		const sunCos = (_scene$sky$sunCosineR = (_scene$sky2 = scene.sky) === null || _scene$sky2 === void 0 ? void 0 : _scene$sky2.sunCosineRadius) !== null && _scene$sky$sunCosineR !== void 0 ? _scene$sky$sunCosineR : .9992;
 		for (let li = 0; li < 3; li++) {
@@ -26724,7 +26790,7 @@ struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
 		destroy() {
 			rendererDestroyedForDiag = true;
 			try {
-				var _stagingBuffer$destro, _fsQuadIbo$destroy, _fullFrameUbo$destroy, _extFrameUbo$destroy, _giFrameUbo$destroy, _meshUboPool$destroy2, _postUboPool$destroy2, _sharedLineIbo$destro2, _whiteTex$destroy, _flatNormalTex$destro, _dummyTex$destroy, _lutHaldTex$destroy, _shadowColorTex$destr, _shadowColorFarTex$de, _shadowDepthTex$destr, _bloomTexA$destroy, _bloomTexB$destroy, _ssaoTexA$destroy, _ssaoTexB$destroy, _opaqueMip1Tex$destro, _opaqueMip2Tex$destro, _ssrHdrTex$destroy, _fBgSsr$destroy, _fBgBloomPrefilterSsr, _fBgToneSsr$destroy, _pipeSsr$destroy, _dofHdrTex$destroy, _fBgDof$destroy, _fBgDofSsr$destroy, _fBgBloomPrefilterDof, _fBgToneDof$destroy, _pipeDofBokeh$destroy, _pipeCrowdShadow$dest, _pipeCrowdShadowFar$d, _pipeCrowdOpaqueBack$, _pipeCrowdOpaqueNone$, _pipeCrowdBlendBack$d, _pipeCrowdBlendNone$d, _crowdModule$destroy, _crowdPipeLayout$dest, _crowdBgl$destroy, _pipeBatchedShadow$de, _pipeBatchedShadowFar, _pipeBatchedOpaqueBac, _pipeBatchedOpaqueNon, _pipeBatchedBlendBack, _pipeBatchedBlendNone, _batchedModule$destro, _batchedPipeLayout$de, _batchedBgl$destroy, _pipeSkinShadow$destr, _pipeSkinShadowFar$de, _pipeSkinOpaqueBack$d, _pipeSkinOpaqueNone$d, _pipeSkinBlendBack$de, _pipeSkinBlendNone$de, _skinModule$destroy, _skinPipeLayout$destr, _skinBgl$destroy, _outlineMaskTex$destr, _outlineDepthTex$dest, _outlineUbo$destroy, _outlineCompBgPing$de, _outlineCompBgDummy$d, _pipeOutlineComposite, _outlineCompModule$de, _outlineCompBgl$destr, _motionBlurUbo$destro, _motionBlurBgPing$des, _motionBlurBgPong$des, _pipeMotionBlur$destr, _motionBlurModule$des, _motionBlurBgl$destro, _taaUbo$destroy, _taaHistTexA$destroy, _taaHistTexB$destroy, _pipeTaaResolve$destr, _pipeTaaSharpen$destr, _taaModule$destroy, _taaBgl$destroy, _taaSharpenBgl$destro, _pipeOutlineMeshG1$de, _pipeOutlineMeshG2$de, _pipeOutlineInstG1$de, _pipeOutlineInstG2$de, _outlineMeshMaskMod$d, _pipeOutlineSkinG1$de, _pipeOutlineSkinG2$de, _outlineSkinMaskMod$d, _pipeOutlineBatchG1$d, _pipeOutlineBatchG2$d, _outlineBatchMaskMod$, _p$destroy, _m$destroy, _postPingTex$destroy, _postPongTex$destroy, _opaqueMsaaTex$destro, _opaqueResolveTex$des, _finalMsaaTex$destroy, _finalHdrTex$destroy, _depthTex$destroy, _outSrgbTex$destroy, _bg$destroy3, _p$destroy2, _m$destroy2, _p$destroy3, _m$destroy3, _p$destroy4, _m$destroy4, _pipeFxaa$destroy, _fxaaModule$destroy, _c$vbo12, _c$vbo12$destroy, _c$vbo13, _c$vbo13$destroy, _c$tex5, _c$tex5$destroy, _c$tex6, _c$tex6$destroy, _envRepeatSampler$des, _s$destroy;
+				var _stagingBuffer$destro, _fsQuadIbo$destroy, _fullFrameUbo$destroy, _extFrameUbo$destroy, _giFrameUbo$destroy, _meshUboPool$destroy2, _postUboPool$destroy2, _sharedLineIbo$destro2, _whiteTex$destroy, _flatNormalTex$destro, _dummyTex$destroy, _lutHaldTex$destroy, _shadowColorTex$destr2, _shadowColorFarTex$de2, _shadowDepthTex$destr2, _bloomTexA$destroy, _bloomTexB$destroy, _ssaoTexA$destroy, _ssaoTexB$destroy, _opaqueMip1Tex$destro, _opaqueMip2Tex$destro, _ssrHdrTex$destroy, _fBgSsr$destroy, _fBgBloomPrefilterSsr, _fBgToneSsr$destroy2, _pipeSsr$destroy, _dofHdrTex$destroy, _fBgDof$destroy, _fBgDofSsr$destroy, _fBgBloomPrefilterDof, _fBgToneDof$destroy2, _pipeDofBokeh$destroy, _pipeCrowdShadow$dest, _pipeCrowdShadowFar$d, _pipeCrowdOpaqueBack$, _pipeCrowdOpaqueNone$, _pipeCrowdBlendBack$d, _pipeCrowdBlendNone$d, _crowdModule$destroy, _crowdPipeLayout$dest, _crowdBgl$destroy, _pipeBatchedShadow$de, _pipeBatchedShadowFar, _pipeBatchedOpaqueBac, _pipeBatchedOpaqueNon, _pipeBatchedBlendBack, _pipeBatchedBlendNone, _batchedModule$destro, _batchedPipeLayout$de, _batchedBgl$destroy, _pipeSkinShadow$destr, _pipeSkinShadowFar$de, _pipeSkinOpaqueBack$d, _pipeSkinOpaqueNone$d, _pipeSkinBlendBack$de, _pipeSkinBlendNone$de, _skinModule$destroy, _skinPipeLayout$destr, _skinBgl$destroy, _outlineMaskTex$destr, _outlineDepthTex$dest, _outlineUbo$destroy, _outlineCompBgPing$de, _outlineCompBgDummy$d, _pipeOutlineComposite, _outlineCompModule$de, _outlineCompBgl$destr, _motionBlurUbo$destro, _motionBlurBgPing$des, _motionBlurBgPong$des, _pipeMotionBlur$destr, _motionBlurModule$des, _motionBlurBgl$destro, _taaUbo$destroy, _taaHistTexA$destroy, _taaHistTexB$destroy, _pipeTaaResolve$destr, _pipeTaaSharpen$destr, _taaModule$destroy, _taaBgl$destroy, _taaSharpenBgl$destro, _pipeOutlineMeshG1$de, _pipeOutlineMeshG2$de, _pipeOutlineInstG1$de, _pipeOutlineInstG2$de, _outlineMeshMaskMod$d, _pipeOutlineSkinG1$de, _pipeOutlineSkinG2$de, _outlineSkinMaskMod$d, _pipeOutlineBatchG1$d, _pipeOutlineBatchG2$d, _outlineBatchMaskMod$, _p$destroy, _m$destroy, _postPingTex$destroy, _postPongTex$destroy, _opaqueMsaaTex$destro, _opaqueResolveTex$des, _finalMsaaTex$destroy, _finalHdrTex$destroy, _depthTex$destroy, _outSrgbTex$destroy, _bg$destroy3, _p$destroy2, _m$destroy2, _p$destroy3, _m$destroy3, _p$destroy4, _m$destroy4, _pipeFxaa$destroy, _fxaaModule$destroy, _c$vbo12, _c$vbo12$destroy, _c$vbo13, _c$vbo13$destroy, _c$tex5, _c$tex5$destroy, _c$tex6, _c$tex6$destroy, _envRepeatSampler$des, _s$destroy;
 				(_stagingBuffer$destro = stagingBuffer.destroy) === null || _stagingBuffer$destro === void 0 || _stagingBuffer$destro.call(stagingBuffer);
 				(_fsQuadIbo$destroy = fsQuadIbo.destroy) === null || _fsQuadIbo$destroy === void 0 || _fsQuadIbo$destroy.call(fsQuadIbo);
 				(_fullFrameUbo$destroy = fullFrameUbo.destroy) === null || _fullFrameUbo$destroy === void 0 || _fullFrameUbo$destroy.call(fullFrameUbo);
@@ -26737,9 +26803,9 @@ struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
 				(_flatNormalTex$destro = flatNormalTex.destroy) === null || _flatNormalTex$destro === void 0 || _flatNormalTex$destro.call(flatNormalTex);
 				(_dummyTex$destroy = dummyTex.destroy) === null || _dummyTex$destroy === void 0 || _dummyTex$destroy.call(dummyTex);
 				(_lutHaldTex$destroy = lutHaldTex.destroy) === null || _lutHaldTex$destroy === void 0 || _lutHaldTex$destroy.call(lutHaldTex);
-				(_shadowColorTex$destr = shadowColorTex.destroy) === null || _shadowColorTex$destr === void 0 || _shadowColorTex$destr.call(shadowColorTex);
-				(_shadowColorFarTex$de = shadowColorFarTex.destroy) === null || _shadowColorFarTex$de === void 0 || _shadowColorFarTex$de.call(shadowColorFarTex);
-				(_shadowDepthTex$destr = shadowDepthTex.destroy) === null || _shadowDepthTex$destr === void 0 || _shadowDepthTex$destr.call(shadowDepthTex);
+				(_shadowColorTex$destr2 = shadowColorTex.destroy) === null || _shadowColorTex$destr2 === void 0 || _shadowColorTex$destr2.call(shadowColorTex);
+				(_shadowColorFarTex$de2 = shadowColorFarTex.destroy) === null || _shadowColorFarTex$de2 === void 0 || _shadowColorFarTex$de2.call(shadowColorFarTex);
+				(_shadowDepthTex$destr2 = shadowDepthTex.destroy) === null || _shadowDepthTex$destr2 === void 0 || _shadowDepthTex$destr2.call(shadowDepthTex);
 				(_bloomTexA$destroy = bloomTexA.destroy) === null || _bloomTexA$destroy === void 0 || _bloomTexA$destroy.call(bloomTexA);
 				(_bloomTexB$destroy = bloomTexB.destroy) === null || _bloomTexB$destroy === void 0 || _bloomTexB$destroy.call(bloomTexB);
 				(_ssaoTexA$destroy = ssaoTexA.destroy) === null || _ssaoTexA$destroy === void 0 || _ssaoTexA$destroy.call(ssaoTexA);
@@ -26749,13 +26815,13 @@ struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
 				ssrHdrTex === null || ssrHdrTex === void 0 || (_ssrHdrTex$destroy = ssrHdrTex.destroy) === null || _ssrHdrTex$destroy === void 0 || _ssrHdrTex$destroy.call(ssrHdrTex);
 				fBgSsr === null || fBgSsr === void 0 || (_fBgSsr$destroy = fBgSsr.destroy) === null || _fBgSsr$destroy === void 0 || _fBgSsr$destroy.call(fBgSsr);
 				fBgBloomPrefilterSsr === null || fBgBloomPrefilterSsr === void 0 || (_fBgBloomPrefilterSsr = fBgBloomPrefilterSsr.destroy) === null || _fBgBloomPrefilterSsr === void 0 || _fBgBloomPrefilterSsr.call(fBgBloomPrefilterSsr);
-				fBgToneSsr === null || fBgToneSsr === void 0 || (_fBgToneSsr$destroy = fBgToneSsr.destroy) === null || _fBgToneSsr$destroy === void 0 || _fBgToneSsr$destroy.call(fBgToneSsr);
+				fBgToneSsr === null || fBgToneSsr === void 0 || (_fBgToneSsr$destroy2 = fBgToneSsr.destroy) === null || _fBgToneSsr$destroy2 === void 0 || _fBgToneSsr$destroy2.call(fBgToneSsr);
 				pipeSsr === null || pipeSsr === void 0 || (_pipeSsr$destroy = pipeSsr.destroy) === null || _pipeSsr$destroy === void 0 || _pipeSsr$destroy.call(pipeSsr);
 				dofHdrTex === null || dofHdrTex === void 0 || (_dofHdrTex$destroy = dofHdrTex.destroy) === null || _dofHdrTex$destroy === void 0 || _dofHdrTex$destroy.call(dofHdrTex);
 				fBgDof === null || fBgDof === void 0 || (_fBgDof$destroy = fBgDof.destroy) === null || _fBgDof$destroy === void 0 || _fBgDof$destroy.call(fBgDof);
 				fBgDofSsr === null || fBgDofSsr === void 0 || (_fBgDofSsr$destroy = fBgDofSsr.destroy) === null || _fBgDofSsr$destroy === void 0 || _fBgDofSsr$destroy.call(fBgDofSsr);
 				fBgBloomPrefilterDof === null || fBgBloomPrefilterDof === void 0 || (_fBgBloomPrefilterDof = fBgBloomPrefilterDof.destroy) === null || _fBgBloomPrefilterDof === void 0 || _fBgBloomPrefilterDof.call(fBgBloomPrefilterDof);
-				fBgToneDof === null || fBgToneDof === void 0 || (_fBgToneDof$destroy = fBgToneDof.destroy) === null || _fBgToneDof$destroy === void 0 || _fBgToneDof$destroy.call(fBgToneDof);
+				fBgToneDof === null || fBgToneDof === void 0 || (_fBgToneDof$destroy2 = fBgToneDof.destroy) === null || _fBgToneDof$destroy2 === void 0 || _fBgToneDof$destroy2.call(fBgToneDof);
 				pipeDofBokeh === null || pipeDofBokeh === void 0 || (_pipeDofBokeh$destroy = pipeDofBokeh.destroy) === null || _pipeDofBokeh$destroy === void 0 || _pipeDofBokeh$destroy.call(pipeDofBokeh);
 				pipeCrowdShadow === null || pipeCrowdShadow === void 0 || (_pipeCrowdShadow$dest = pipeCrowdShadow.destroy) === null || _pipeCrowdShadow$dest === void 0 || _pipeCrowdShadow$dest.call(pipeCrowdShadow);
 				pipeCrowdShadowFar === null || pipeCrowdShadowFar === void 0 || (_pipeCrowdShadowFar$d = pipeCrowdShadowFar.destroy) === null || _pipeCrowdShadowFar$d === void 0 || _pipeCrowdShadowFar$d.call(pipeCrowdShadowFar);
@@ -39331,10 +39397,495 @@ function createModularBuildingGeometry3D(options = {}) {
 		(_options$roofMaterial = options.roofMaterialIndex) !== null && _options$roofMaterial !== void 0 ? _options$roofMaterial : 2
 	], Boolean(options.buildBvh));
 }
+// src/pbr3d/kits/kit-shape.ts
+/** Group a triangle list into closed parts (triangles joined through shared corner positions). Returns one part index per triangle. */
+function labelTriangleParts(count, position) {
+	const parent = new Int32Array(count * 3);
+	for (let i = 0; i < parent.length; i++) parent[i] = i;
+	const find = (a) => {
+		let r = a;
+		while (parent[r] !== r) r = parent[r];
+		while (parent[a] !== r) {
+			const next = parent[a];
+			parent[a] = r;
+			a = next;
+		}
+		return r;
+	};
+	const seen = /* @__PURE__ */ new Map();
+	for (let t = 0; t < count; t++) {
+		for (let c = 0; c < 3; c++) {
+			const id = t * 3 + c;
+			const key = `${Math.round(position(t, c, 0) * 1e4)},${Math.round(position(t, c, 1) * 1e4)},${Math.round(position(t, c, 2) * 1e4)}`;
+			const first = seen.get(key);
+			if (first === void 0) seen.set(key, id);
+			else parent[find(id)] = find(first);
+		}
+		parent[find(t * 3 + 1)] = find(t * 3);
+		parent[find(t * 3 + 2)] = find(t * 3);
+	}
+	const labels = new Int32Array(count);
+	const ids = /* @__PURE__ */ new Map();
+	for (let t = 0; t < count; t++) {
+		const root = find(t * 3);
+		let id = ids.get(root);
+		if (id === void 0) {
+			id = ids.size;
+			ids.set(root, id);
+		}
+		labels[t] = id;
+	}
+	return {
+		labels,
+		partCount: ids.size
+	};
+}
+function boxVolume(min, max) {
+	return Math.max(.02, max[0] - min[0]) * Math.max(.02, max[1] - min[1]) * Math.max(.02, max[2] - min[2]);
+}
+function overlapVolume(a, b) {
+	let v = 1;
+	for (let k = 0; k < 3; k++) {
+		const d = Math.min(a.max[k], b.max[k]) - Math.max(a.min[k], b.min[k]);
+		if (d <= 0) return 0;
+		v *= d;
+	}
+	return v;
+}
+/**
+* Would filling the box around `a` and `b` take away room somebody could stand in? Every empty box inside the
+* union lies on one side of `a` and on one side of `b`, so the 36 pairs of sides are all the candidates.
+*/
+function mergeFillsStandingRoom(a, b, clearance, gap, sliver) {
+	const uMin = [
+		Math.min(a.min[0], b.min[0]),
+		Math.min(a.min[1], b.min[1]),
+		Math.min(a.min[2], b.min[2])
+	];
+	const uMax = [
+		Math.max(a.max[0], b.max[0]),
+		Math.max(a.max[1], b.max[1]),
+		Math.max(a.max[2], b.max[2])
+	];
+	const lo = [
+		0,
+		0,
+		0
+	];
+	const hi = [
+		0,
+		0,
+		0
+	];
+	for (let sa = 0; sa < 6; sa++) for (let sb = 0; sb < 6; sb++) {
+		for (let k = 0; k < 3; k++) {
+			lo[k] = uMin[k];
+			hi[k] = uMax[k];
+		}
+		const ka = sa >> 1, kb = sb >> 1;
+		if (sa & 1) lo[ka] = Math.max(lo[ka], a.max[ka]);
+		else hi[ka] = Math.min(hi[ka], a.min[ka]);
+		if (sb & 1) lo[kb] = Math.max(lo[kb], b.max[kb]);
+		else hi[kb] = Math.min(hi[kb], b.min[kb]);
+		const dx = hi[0] - lo[0], dy = hi[1] - lo[1], dz = hi[2] - lo[2];
+		if (dx <= 1e-4 || dy <= 1e-4 || dz <= 1e-4) continue;
+		const capped = hi[1] < uMax[1] - 1e-4;
+		if (capped && dy < clearance) continue;
+		if (!capped && Math.min(dx, dz) < gap * .5) continue;
+		if (ka === kb && ka !== 1 && sa !== sb && hi[ka] - lo[ka] < gap) continue;
+		const thinX = dx < sliver && dx < uMax[0] - uMin[0] - 1e-4;
+		const thinZ = dz < sliver && dz < uMax[2] - uMin[2] - 1e-4;
+		if (thinX || thinZ) continue;
+		return true;
+	}
+	return false;
+}
+function mergeParts(a, b) {
+	const min = [
+		Math.min(a.min[0], b.min[0]),
+		Math.min(a.min[1], b.min[1]),
+		Math.min(a.min[2], b.min[2])
+	];
+	const max = [
+		Math.max(a.max[0], b.max[0]),
+		Math.max(a.max[1], b.max[1]),
+		Math.max(a.max[2], b.max[2])
+	];
+	const wide = a.radius >= b.radius ? a : b;
+	const other = wide === a ? b : a;
+	let radius = 0;
+	if (wide.radius > 0) {
+		const cx = (wide.min[0] + wide.max[0]) * .5, cz = (wide.min[2] + wide.max[2]) * .5;
+		let reach = 0;
+		if (other.radius > 0) reach = Math.hypot((other.min[0] + other.max[0]) * .5 - cx, (other.min[2] + other.max[2]) * .5 - cz) + other.radius;
+		else for (const x of [other.min[0], other.max[0]]) for (const z of [other.min[2], other.max[2]]) reach = Math.max(reach, Math.hypot(x - cx, z - cz));
+		if (reach <= wide.radius * 1.08) {
+			radius = Math.max(wide.radius, reach);
+			min[0] = cx - radius;
+			max[0] = cx + radius;
+			min[2] = cz - radius;
+			max[2] = cz + radius;
+		}
+	}
+	return {
+		min,
+		max,
+		radius
+	};
+}
+function partsOfGeometry(geometry) {
+	const v = geometry.vertices;
+	const idx = geometry.indices;
+	const triCount = idx.length / 3 | 0;
+	const { labels, partCount } = labelTriangleParts(triCount, (t, c, axis) => v[idx[t * 3 + c] * 8 + axis]);
+	const parts = [];
+	for (let p = 0; p < partCount; p++) parts.push({
+		min: [
+			1e400,
+			1e400,
+			1e400
+		],
+		max: [
+			-1e400,
+			-1e400,
+			-1e400
+		],
+		radius: 0
+	});
+	const bounds = {
+		min: [
+			1e400,
+			1e400,
+			1e400
+		],
+		max: [
+			-1e400,
+			-1e400,
+			-1e400
+		]
+	};
+	for (let t = 0; t < triCount; t++) {
+		const part = parts[labels[t]];
+		for (let c = 0; c < 3; c++) {
+			const o = idx[t * 3 + c] * 8;
+			for (let k = 0; k < 3; k++) {
+				const x = v[o + k];
+				if (x < part.min[k]) part.min[k] = x;
+				if (x > part.max[k]) part.max[k] = x;
+				if (x < bounds.min[k]) bounds.min[k] = x;
+				if (x > bounds.max[k]) bounds.max[k] = x;
+			}
+		}
+	}
+	if (triCount === 0) {
+		bounds.min = [
+			0,
+			0,
+			0
+		];
+		bounds.max = [
+			0,
+			0,
+			0
+		];
+		return {
+			parts,
+			bounds
+		};
+	}
+	const reach = new Float64Array(partCount);
+	for (let t = 0; t < triCount; t++) {
+		const p = labels[t];
+		const part = parts[p];
+		const cx = (part.min[0] + part.max[0]) * .5, cz = (part.min[2] + part.max[2]) * .5;
+		for (let c = 0; c < 3; c++) {
+			const o = idx[t * 3 + c] * 8;
+			const r = Math.hypot(v[o] - cx, v[o + 2] - cz);
+			if (r > reach[p]) reach[p] = r;
+		}
+	}
+	for (let p = 0; p < partCount; p++) {
+		const part = parts[p];
+		const w = part.max[0] - part.min[0], d = part.max[2] - part.min[2];
+		const half = Math.max(w, d) * .5;
+		if (half > .01 && Math.abs(w - d) <= .1 * Math.max(w, d) && reach[p] <= half * 1.08) part.radius = reach[p];
+	}
+	return {
+		parts,
+		bounds
+	};
+}
+/**
+* Measure a kit's generated mesh: its bounds, and boxes / upright cylinders over its solid parts. Works on any
+* `Geometry3D` with the usual 8-float vertices whose parts are separate closed solids, which is how every scene kit
+* is built. Sloped and turned parts get the upright box around them, so colliders never fall short of the mesh but
+* can be roomier than it (a pitched roof becomes a block).
+*/
+function computeKitShape3D(geometry, options = {}) {
+	var _options$scale, _options$clearance, _options$gap, _options$maxColliders;
+	const sc = (_options$scale = options.scale) !== null && _options$scale !== void 0 ? _options$scale : 1;
+	const scaleY = Math.max(1e-6, Math.abs(typeof sc === "number" ? sc : sc[1]));
+	const scaleXZ = Math.max(1e-6, typeof sc === "number" ? Math.abs(sc) : Math.min(Math.abs(sc[0]), Math.abs(sc[2])));
+	const clearance = Math.max(0, (_options$clearance = options.clearance) !== null && _options$clearance !== void 0 ? _options$clearance : 1.8) / scaleY;
+	const gap = Math.max(0, (_options$gap = options.gap) !== null && _options$gap !== void 0 ? _options$gap : .5) / scaleXZ;
+	const maxColliders = Math.max(1, Math.floor((_options$maxColliders = options.maxColliders) !== null && _options$maxColliders !== void 0 ? _options$maxColliders : 16));
+	const { parts, bounds } = partsOfGeometry(geometry);
+	const partCount = parts.length;
+	const list = parts.slice();
+	let merged = true;
+	while (merged) {
+		merged = false;
+		for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length;) {
+			if (mergeFillsStandingRoom(list[i], list[j], clearance, gap, .1 / scaleXZ)) {
+				j++;
+				continue;
+			}
+			list[i] = mergeParts(list[i], list[j]);
+			list.splice(j, 1);
+			merged = true;
+			j = i + 1;
+		}
+	}
+	while (list.length > maxColliders) {
+		let bi = 0, bj = 1, best = 1e400;
+		for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+			const a = list[i], b = list[j];
+			const u = mergeParts(a, b);
+			const added = boxVolume(u.min, u.max) - boxVolume(a.min, a.max) - boxVolume(b.min, b.max) + overlapVolume(a, b);
+			if (added < best) {
+				best = added;
+				bi = i;
+				bj = j;
+			}
+		}
+		list[bi] = mergeParts(list[bi], list[bj]);
+		list.splice(bj, 1);
+	}
+	list.sort((a, b) => boxVolume(b.min, b.max) - boxVolume(a.min, a.max));
+	const colliders = list.map((p) => p.radius > 0 ? {
+		shape: "cylinder",
+		center: [
+			(p.min[0] + p.max[0]) * .5,
+			p.min[1],
+			(p.min[2] + p.max[2]) * .5
+		],
+		radius: p.radius,
+		height: p.max[1] - p.min[1]
+	} : {
+		shape: "box",
+		min: [
+			p.min[0],
+			p.min[1],
+			p.min[2]
+		],
+		max: [
+			p.max[0],
+			p.max[1],
+			p.max[2]
+		]
+	});
+	return {
+		bounds,
+		size: [
+			bounds.max[0] - bounds.min[0],
+			bounds.max[1] - bounds.min[1],
+			bounds.max[2] - bounds.min[2]
+		],
+		colliders,
+		partCount
+	};
+}
+/**
+* Carry a kit shape into world space with the entity's world matrix (column-major 4x4). Position, a turn about +Y
+* and scale are honoured: a box keeps its size times the scale and gets `yaw`, a cylinder's radius takes the larger
+* horizontal scale. A matrix that also pitches or rolls gives colliders for the upright kit at that place.
+* `bounds` becomes the world-axis box around the turned local bounds.
+*/
+function transformKitShape3D(shape, worldMatrix) {
+	const m = worldMatrix;
+	const sx = Math.hypot(m[0], m[1], m[2]), sy = Math.hypot(m[4], m[5], m[6]), sz = Math.hypot(m[8], m[9], m[10]);
+	const yaw = Math.atan2(-m[2], m[0]);
+	const point = (x, y, z) => [
+		m[0] * x + m[4] * y + m[8] * z + m[12],
+		m[1] * x + m[5] * y + m[9] * z + m[13],
+		m[2] * x + m[6] * y + m[10] * z + m[14]
+	];
+	const colliders = shape.colliders.map((c) => {
+		var _c$yaw;
+		if (c.shape === "cylinder") return {
+			shape: "cylinder",
+			center: point(c.center[0], c.center[1], c.center[2]),
+			radius: c.radius * Math.max(sx, sz),
+			height: c.height * sy
+		};
+		const mid = point((c.min[0] + c.max[0]) * .5, (c.min[1] + c.max[1]) * .5, (c.min[2] + c.max[2]) * .5);
+		const hx = (c.max[0] - c.min[0]) * .5 * sx, hy = (c.max[1] - c.min[1]) * .5 * sy, hz = (c.max[2] - c.min[2]) * .5 * sz;
+		const box = {
+			shape: "box",
+			min: [
+				mid[0] - hx,
+				mid[1] - hy,
+				mid[2] - hz
+			],
+			max: [
+				mid[0] + hx,
+				mid[1] + hy,
+				mid[2] + hz
+			]
+		};
+		const turn = yaw + ((_c$yaw = c.yaw) !== null && _c$yaw !== void 0 ? _c$yaw : 0);
+		if (Math.abs(turn) > 1e-9) box.yaw = turn;
+		return box;
+	});
+	const min = [
+		1e400,
+		1e400,
+		1e400
+	];
+	const max = [
+		-1e400,
+		-1e400,
+		-1e400
+	];
+	for (let i = 0; i < 8; i++) {
+		const p = point(i & 1 ? shape.bounds.max[0] : shape.bounds.min[0], i & 2 ? shape.bounds.max[1] : shape.bounds.min[1], i & 4 ? shape.bounds.max[2] : shape.bounds.min[2]);
+		for (let k = 0; k < 3; k++) {
+			if (p[k] < min[k]) min[k] = p[k];
+			if (p[k] > max[k]) max[k] = p[k];
+		}
+	}
+	return {
+		bounds: {
+			min,
+			max
+		},
+		size: [
+			max[0] - min[0],
+			max[1] - min[1],
+			max[2] - min[2]
+		],
+		colliders,
+		partCount: shape.partCount
+	};
+}
+/** The seed every seeded scene kit documents as its default. A kit generated with it is the mesh it always was. */
+const KIT_DEFAULT_SEED_3D = 2026;
+/** The seed to vary a kit by, or `null` for "leave the mesh as it is": no seed, the kit's default seed, or not a number. */
+function resolveKitVariationSeed3D(seed, defaultSeed = KIT_DEFAULT_SEED_3D) {
+	if (seed === void 0 || !Number.isFinite(seed) || (seed | 0) === (defaultSeed | 0)) return null;
+	return seed | 0;
+}
+/**
+* Give the small parts of a kit their own size, turn and place from `seed`, in the triangle lists of a mesh under
+* construction (24 floats per triangle: three corners of position, normal, uv). A part is small when its longest
+* side is under 30% of the kit's and its box under 3% of the kit's box: crates, pots, goods, planks, lanterns. Each
+* small part is scaled 0.88 to 1.14 across and in height about the middle of its base (it stays on what it stands
+* on), turned up to 5 degrees about its own upright axis and moved up to 6% of its width. Middle-sized parts get a
+* third of that. The largest part, and any part three quarters as long as the kit, is left alone, so the kit keeps
+* its place and very nearly its size. The same seed always gives the same mesh.
+*/
+function applyKitSeedVariation3D(groupTris, seed) {
+	const tris = [];
+	for (const group of groupTris) for (const tri of group) tris.push(tri);
+	if (tris.length === 0) return;
+	const { labels, partCount } = labelTriangleParts(tris.length, (t, c, axis) => tris[t][c * 8 + axis]);
+	const mins = new Float64Array(partCount * 3).fill(1e400);
+	const maxs = new Float64Array(partCount * 3).fill(-1e400);
+	const kitMin = [
+		1e400,
+		1e400,
+		1e400
+	], kitMax = [
+		-1e400,
+		-1e400,
+		-1e400
+	];
+	for (let t = 0; t < tris.length; t++) {
+		const tri = tris[t], p = labels[t] * 3;
+		for (let c = 0; c < 3; c++) for (let k = 0; k < 3; k++) {
+			const x = tri[c * 8 + k];
+			if (x < mins[p + k]) mins[p + k] = x;
+			if (x > maxs[p + k]) maxs[p + k] = x;
+			if (x < kitMin[k]) kitMin[k] = x;
+			if (x > kitMax[k]) kitMax[k] = x;
+		}
+	}
+	const kitLongest = Math.max(kitMax[0] - kitMin[0], kitMax[1] - kitMin[1], kitMax[2] - kitMin[2]);
+	const kitVolume = boxVolume(kitMin, kitMax);
+	const draw = (state) => {
+		state.s = state.s + 0x6d2b79f5 | 0;
+		let t = Math.imul(state.s ^ state.s >>> 15, 1 | state.s);
+		t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+		return ((t ^ t >>> 14) >>> 0) / 4294967296;
+	};
+	let body = 0, bodyVolume = -1;
+	const volumes = new Float64Array(partCount);
+	for (let p = 0; p < partCount; p++) {
+		const o = p * 3;
+		volumes[p] = boxVolume([
+			mins[o],
+			mins[o + 1],
+			mins[o + 2]
+		], [
+			maxs[o],
+			maxs[o + 1],
+			maxs[o + 2]
+		]);
+		if (volumes[p] > bodyVolume) {
+			bodyVolume = volumes[p];
+			body = p;
+		}
+	}
+	const xf = new Float64Array(partCount * 9);
+	for (let p = 0; p < partCount; p++) {
+		const o = p * 3;
+		const w = maxs[o] - mins[o], h = maxs[o + 1] - mins[o + 1], d = maxs[o + 2] - mins[o + 2];
+		const longest = Math.max(w, h, d);
+		if (p === body || longest >= .75 * kitLongest) continue;
+		const amount = longest < .3 * kitLongest && volumes[p] < .03 * kitVolume ? 1 : 1 / 3;
+		const bx = (mins[o] + maxs[o]) * .5, by = mins[o + 1], bz = (mins[o + 2] + maxs[o + 2]) * .5;
+		const state = { s: Math.imul(seed | 0, 0x9e3779b1) ^ Math.imul(Math.round(bx * 1e3), 0x85ebca6b) ^ Math.imul(Math.round(by * 1e3), 0xc2b2ae35) ^ Math.imul(Math.round(bz * 1e3), 668265263) | 0 };
+		draw(state);
+		const turn = (draw(state) * 2 - 1) * (5 * Math.PI / 180) * amount;
+		const q = p * 9;
+		xf[q] = 1 + (draw(state) * .26 - .12) * amount;
+		xf[q + 1] = 1 + (draw(state) * .26 - .12) * amount;
+		xf[q + 2] = Math.cos(turn);
+		xf[q + 3] = Math.sin(turn);
+		xf[q + 4] = (draw(state) * 2 - 1) * .06 * w * amount;
+		xf[q + 5] = (draw(state) * 2 - 1) * .06 * d * amount;
+		xf[q + 6] = bx;
+		xf[q + 7] = by;
+		xf[q + 8] = bz;
+	}
+	for (let t = 0; t < tris.length; t++) {
+		const q = labels[t] * 9;
+		const sXZ = xf[q];
+		if (sXZ === 0) continue;
+		const sY = xf[q + 1], cs = xf[q + 2], sn = xf[q + 3];
+		const tri = tris[t];
+		for (let c = 0; c < 3; c++) {
+			const o = c * 8;
+			const lx = (tri[o] - xf[q + 6]) * sXZ, ly = (tri[o + 1] - xf[q + 7]) * sY, lz = (tri[o + 2] - xf[q + 8]) * sXZ;
+			tri[o] = xf[q + 6] + cs * lx + sn * lz + xf[q + 4];
+			tri[o + 1] = xf[q + 7] + ly;
+			tri[o + 2] = xf[q + 8] - sn * lx + cs * lz + xf[q + 5];
+			const nx = tri[o + 3], nz = tri[o + 5];
+			tri[o + 3] = cs * nx + sn * nz;
+			tri[o + 5] = -sn * nx + cs * nz;
+		}
+	}
+}
 // src/pbr3d/procedural/shared.ts
 var DualGroupRockMeshAcc3D = class {
 	constructor() {
 		_defineProperty(this, "groupTris", [[], []]);
+		_defineProperty(
+			this,
+			/** When set, `finish()` first gives the mesh's small parts their own size, turn and place from this seed (`applyKitSeedVariation3D`). */
+			"variationSeed",
+			null
+		);
 	}
 	/**
 	* Emit one triangle into `groupSlot` (`0` = primary rock/matrix, `1` = accent moss/cap/crystal),
@@ -39431,6 +39982,10 @@ var DualGroupRockMeshAcc3D = class {
 		this.addOutwardTri(groupSlot, a, c, d, interiorRef, uvScale);
 	}
 	finish(rockMatIdx, accentMatIdx, buildBvh) {
+		if (this.variationSeed !== null) {
+			applyKitSeedVariation3D(this.groupTris, this.variationSeed);
+			this.variationSeed = null;
+		}
 		const t0 = this.groupTris[0];
 		const t1 = this.groupTris[1];
 		const vertCount = (t0.length + t1.length) * 3;
@@ -42920,6 +43475,7 @@ function createProceduralHarborGeometry3D(options = {}) {
 	const primaryMatIdx = (_options$primaryMater = options.primaryMaterialIndex) !== null && _options$primaryMater !== void 0 ? _options$primaryMater : 0;
 	const accentMatIdx = (_options$accentMateri = options.accentMaterialIndex) !== null && _options$accentMateri !== void 0 ? _options$accentMateri : 1;
 	const acc = new DualGroupRockMeshAcc3D();
+	acc.variationSeed = resolveKitVariationSeed3D(options.seed);
 	if (preset === "wooden-pier") {
 		var _options$width, _options$height6, _options$length, _options$plankCount, _options$radius;
 		const W = Math.max(1.2, (_options$width = options.width) !== null && _options$width !== void 0 ? _options$width : 2.35);
@@ -44410,6 +44966,7 @@ function createProceduralObservatoryGeometry3D(options = {}) {
 	const tiltRad = ((_options$tiltDeg2 = options.tiltDeg) !== null && _options$tiltDeg2 !== void 0 ? _options$tiltDeg2 : 28) * Math.PI / 180;
 	const phaseRad = ((_options$phaseDeg2 = options.phaseDeg) !== null && _options$phaseDeg2 !== void 0 ? _options$phaseDeg2 : 0) * Math.PI / 180;
 	const acc = new DualGroupRockMeshAcc3D();
+	acc.variationSeed = resolveKitVariationSeed3D(options.seed);
 	if (preset === "armillary-sphere") {
 		var _options$radius2, _options$height6, _options$ringCount;
 		const R = Math.max(.45, (_options$radius2 = options.radius) !== null && _options$radius2 !== void 0 ? _options$radius2 : .88);
@@ -45208,6 +45765,7 @@ function createProceduralForgeGeometry3D(options = {}) {
 	const tiltRad = ((_options$tiltDeg2 = options.tiltDeg) !== null && _options$tiltDeg2 !== void 0 ? _options$tiltDeg2 : 20) * Math.PI / 180;
 	const phaseRad = ((_options$phaseDeg = options.phaseDeg) !== null && _options$phaseDeg !== void 0 ? _options$phaseDeg : 0) * Math.PI / 180;
 	const acc = new DualGroupRockMeshAcc3D();
+	acc.variationSeed = resolveKitVariationSeed3D(options.seed);
 	if (preset === "anvil-block") {
 		var _options$radius4, _options$height6;
 		const R = Math.max(.4, (_options$radius4 = options.radius) !== null && _options$radius4 !== void 0 ? _options$radius4 : .74);
@@ -46151,6 +46709,7 @@ function createProceduralSiegeGeometry3D(options = {}) {
 	const accentMatIdx = (_options$accentMateri = options.accentMaterialIndex) !== null && _options$accentMateri !== void 0 ? _options$accentMateri : 1;
 	const phaseRad = ((_options$phaseDeg2 = options.phaseDeg) !== null && _options$phaseDeg2 !== void 0 ? _options$phaseDeg2 : 0) * Math.PI / 180;
 	const acc = new DualGroupRockMeshAcc3D();
+	acc.variationSeed = resolveKitVariationSeed3D(options.seed);
 	if (preset === "ballista-turret") {
 		var _options$radius5, _options$height6, _options$tiltDeg4;
 		const R = Math.max(.45, (_options$radius5 = options.radius) !== null && _options$radius5 !== void 0 ? _options$radius5 : .88);
@@ -47859,6 +48418,7 @@ function createProceduralCampGeometry3D(options = {}) {
 	const primaryMatIdx = (_options$primaryMater = options.primaryMaterialIndex) !== null && _options$primaryMater !== void 0 ? _options$primaryMater : 0;
 	const accentMatIdx = (_options$accentMateri = options.accentMaterialIndex) !== null && _options$accentMateri !== void 0 ? _options$accentMateri : 1;
 	const acc = new DualGroupRockMeshAcc3D();
+	acc.variationSeed = resolveKitVariationSeed3D(options.seed);
 	if (preset === "campfire-tripod") {
 		var _options$radius3, _options$height6;
 		const R = Math.max(.5, (_options$radius3 = options.radius) !== null && _options$radius3 !== void 0 ? _options$radius3 : .82);
@@ -49123,6 +49683,7 @@ function createProceduralMarketGeometry3D(options = {}) {
 	const primaryMatIdx = (_options$primaryMater = options.primaryMaterialIndex) !== null && _options$primaryMater !== void 0 ? _options$primaryMater : 0;
 	const accentMatIdx = (_options$accentMateri = options.accentMaterialIndex) !== null && _options$accentMateri !== void 0 ? _options$accentMateri : 1;
 	const acc = new DualGroupRockMeshAcc3D();
+	acc.variationSeed = resolveKitVariationSeed3D(options.seed);
 	if (preset === "awning-stall") {
 		var _options$radius2, _options$height6;
 		const R = Math.max(.75, (_options$radius2 = options.radius) !== null && _options$radius2 !== void 0 ? _options$radius2 : 1.14);
@@ -50972,6 +51533,7 @@ function createProceduralQuarryGeometry3D(options = {}) {
 	const accentMatIdx = (_options$accentMateri = options.accentMaterialIndex) !== null && _options$accentMateri !== void 0 ? _options$accentMateri : 1;
 	const phaseRad = ((_options$phaseDeg2 = options.phaseDeg) !== null && _options$phaseDeg2 !== void 0 ? _options$phaseDeg2 : 0) * Math.PI / 180;
 	const acc = new DualGroupRockMeshAcc3D();
+	acc.variationSeed = resolveKitVariationSeed3D(options.seed, 1);
 	if (preset === "minecart-ore") {
 		var _options$radius3, _options$height6;
 		const R = Math.max(.55, (_options$radius3 = options.radius) !== null && _options$radius3 !== void 0 ? _options$radius3 : .88);
@@ -61790,6 +62352,1955 @@ function createProceduralRailwayKitGeometry3D(options = {}) {
 	], 0, uvScale);
 	return acc.finish(primaryMatIdx, accentMatIdx, Boolean(options.buildBvh));
 }
+// src/pbr3d/kits/kit-facts.ts
+/**
+* Origin, facing and real size of all 90 scene kit presets at their default parameters. Sizes are width (X) x height
+* (Y) x depth (Z) in metres; the kits are modelled small (a pagoda is 3.85 m tall), so a scene scales the entity.
+* "Base y" is the lowest point (7 presets are a centimetre or more off 0); "centre x, z" is the middle of the
+* footprint (38 presets are a centimetre or more off the origin). `getSceneKitPresetFacts3D(kit, preset)` looks a row up; `describeShape()` on a kit component
+* measures the mesh it has now, with its own parameters.
+*
+* Three presets have a part that turns with `phaseDeg`: `rooftop-helipad-beacon` (windsock), `rescue-helicopter`
+* (rotor) and `toll-booth-barrier` (boom). Their rows are at the generator's own default angle (25, 22 and 18
+* degrees); a kit component starts them at `phaseDeg = 0`, where they are up to 10 cm wider.
+*
+* | Kit | Preset | Size x x y x z | Base y | Centre x, z | Front |
+* |---|---|---|---|---|---|
+* | `airship-port` | `zephyr-gondola` | 3.49 x 1.76 x 1.52 | 0.00 | 0.00, 0.00 | `+x` |
+* | `airship-port` | `mooring-mast` | 1.48 x 3.12 x 1.48 | -0.02 | 0.00, 0.00 | `none` |
+* | `airship-port` | `wind-turbine-tower` | 1.52 x 3.19 x 1.10 | 0.00 | 0.23, -0.05 | `+z` |
+* | `airship-port` | `aether-gasometer` | 2.61 x 1.96 x 2.61 | 0.00 | 0.00, 0.00 | `none` |
+* | `airship-port` | `boarding-gangway` | 2.46 x 1.12 x 1.17 | 0.00 | 0.00, 0.00 | `+x` |
+* | `archive` | `spiral-bookcase` | 2.67 x 2.86 x 2.68 | 0.00 | 0.00, 0.00 | `none` |
+* | `archive` | `lectern-codex` | 1.20 x 1.44 x 0.92 | 0.00 | 0.00, 0.00 | `+z` |
+* | `archive` | `celestial-globe` | 1.49 x 1.68 x 1.49 | 0.00 | 0.00, 0.00 | `none` |
+* | `archive` | `printing-press` | 1.56 x 2.04 x 1.57 | 0.00 | 0.09, 0.15 | `+z` |
+* | `archive` | `chandelier-candelabra` | 1.90 x 1.56 x 1.90 | 0.00 | 0.00, 0.00 | `none` |
+* | `camp` | `campfire-tripod` | 1.38 x 1.49 x 1.39 | 0.00 | 0.02, -0.04 | `none` |
+* | `camp` | `ridge-tent` | 1.94 x 1.56 x 2.11 | 0.00 | 0.00, 0.00 | `+z` |
+* | `camp` | `stone-well` | 1.62 x 2.10 x 1.51 | 0.00 | 0.00, 0.00 | `none` |
+* | `camp` | `work-bench` | 1.69 x 1.16 x 0.94 | 0.00 | 0.00, 0.04 | `+z` |
+* | `camp` | `windmill-tower` | 2.53 x 3.85 x 1.88 | 0.00 | 0.00, 0.00 | `+z` |
+* | `civic` | `fire-hydrant-callbox` | 1.73 x 1.67 x 0.99 | 0.00 | 0.00, 0.00 | `+z` |
+* | `civic` | `newsstand-vending` | 2.92 x 2.23 x 1.53 | 0.00 | 0.00, 0.03 | `+z` |
+* | `civic` | `police-barricade-lightbar` | 2.87 x 1.56 x 0.74 | 0.00 | 0.00, 0.01 | `+z` |
+* | `civic` | `phone-booth-kiosk` | 1.14 x 2.55 x 1.14 | 0.00 | 0.00, 0.00 | `+z` |
+* | `civic` | `rooftop-helipad-beacon` | 4.87 x 1.53 x 5.07 | 0.00 | 0.09, -0.18 | `-z` |
+* | `conservatory` | `glasshouse-pavilion` | 3.92 x 2.85 x 3.92 | 0.00 | 0.00, 0.00 | `none` |
+* | `conservatory` | `alembic-distillery` | 1.44 x 1.65 x 0.96 | 0.00 | 0.00, 0.07 | `+z` |
+* | `conservatory` | `raised-planter` | 2.24 x 1.18 x 1.34 | 0.00 | 0.00, 0.00 | `none` |
+* | `conservatory` | `apothecary-shelf` | 1.81 x 2.05 x 0.63 | 0.00 | 0.00, 0.00 | `+z` |
+* | `conservatory` | `sundial-birdbath` | 1.42 x 1.32 x 1.42 | 0.00 | 0.00, 0.00 | `none` |
+* | `dojo` | `wing-chun-dummy` | 1.55 x 1.79 x 0.88 | 0.00 | 0.00, 0.00 | `+z` |
+* | `dojo` | `weapon-katana-rack` | 1.44 x 1.22 x 0.56 | 0.00 | 0.00, 0.00 | `+z` |
+* | `dojo` | `tatami-ring-platform` | 6.20 x 0.27 x 6.57 | 0.00 | 0.00, 0.18 | `+z` |
+* | `dojo` | `taiko-war-drum` | 1.28 x 1.43 x 1.00 | 0.00 | 0.00, 0.12 | `+z` |
+* | `dojo` | `shoji-screen-wall` | 4.33 x 2.45 x 0.24 | 0.00 | 0.00, 0.00 | `+z` |
+* | `forge` | `anvil-block` | 1.48 x 1.33 x 1.01 | 0.00 | 0.10, 0.00 | `z` |
+* | `forge` | `blast-furnace` | 2.17 x 2.98 x 2.37 | 0.00 | 0.00, 0.10 | `+z` |
+* | `forge` | `bellows-station` | 1.02 x 1.19 x 1.62 | 0.00 | 0.00, 0.18 | `+z` |
+* | `forge` | `crucible-cauldron` | 1.53 x 1.59 x 1.41 | 0.00 | 0.00, 0.00 | `+z` |
+* | `forge` | `waterwheel-mill` | 2.21 x 2.33 x 1.33 | 0.00 | 0.00, 0.00 | `z` |
+* | `harbor` | `wooden-pier` | 2.22 x 1.31 x 4.13 | 0.00 | 0.00, 0.00 | `z` |
+* | `harbor` | `sailboat-hull` | 1.28 x 3.10 x 2.98 | -0.35 | 0.00, 0.06 | `+z` |
+* | `harbor` | `lighthouse-beacon` | 1.66 x 3.60 x 1.66 | 0.00 | 0.00, 0.00 | `none` |
+* | `harbor` | `iron-anchor` | 1.25 x 1.58 x 0.91 | 0.07 | 0.00, 0.00 | `z` |
+* | `harbor` | `mooring-bollard` | 0.84 x 0.71 x 0.50 | 0.00 | 0.00, 0.00 | `z` |
+* | `market` | `awning-stall` | 2.36 x 2.12 x 1.45 | 0.00 | 0.00, 0.03 | `+z` |
+* | `market` | `merchant-cart` | 1.44 x 1.04 x 2.23 | 0.00 | 0.00, 0.16 | `+z` |
+* | `market` | `fountain-basin` | 2.54 x 1.82 x 2.54 | 0.00 | 0.00, 0.00 | `none` |
+* | `market` | `signpost-lantern` | 1.23 x 2.75 x 0.61 | 0.00 | 0.13, 0.03 | `z` |
+* | `market` | `amphora-rack` | 1.52 x 1.36 x 0.64 | 0.00 | 0.00, 0.00 | `z` |
+* | `observatory` | `armillary-sphere` | 1.44 x 2.55 x 1.81 | 0.00 | 0.00, 0.00 | `none` |
+* | `observatory` | `brass-telescope` | 0.99 x 1.83 x 1.33 | -0.01 | 0.16, 0.10 | `+z` |
+* | `observatory` | `orrery-planetarium` | 1.58 x 1.42 x 1.56 | 0.00 | 0.00, 0.00 | `none` |
+* | `observatory` | `sundial-pedestal` | 1.23 x 1.38 x 1.23 | 0.00 | 0.00, 0.00 | `+z` |
+* | `observatory` | `astrolabe-monolith` | 1.93 x 2.85 x 1.04 | 0.00 | 0.00, 0.00 | `z` |
+* | `pagoda` | `tiered-pagoda` | 2.84 x 3.85 x 2.84 | 0.00 | 0.00, 0.00 | `none` |
+* | `pagoda` | `torii-archway` | 3.51 x 3.00 x 0.44 | 0.00 | 0.00, 0.00 | `z` |
+* | `pagoda` | `bell-belfry` | 2.96 x 2.86 x 2.55 | 0.00 | 0.00, 0.00 | `x` |
+* | `pagoda` | `stone-lantern` | 1.28 x 2.12 x 1.11 | 0.00 | 0.00, 0.00 | `none` |
+* | `pagoda` | `koi-bridge` | 4.26 x 1.44 x 1.65 | 0.00 | 0.00, 0.00 | `x` |
+* | `quarry` | `minecart-ore` | 1.80 x 1.16 x 1.05 | -0.02 | 0.00, 0.00 | `x` |
+* | `quarry` | `timber-trestle` | 2.72 x 1.43 x 1.48 | 0.00 | 0.00, 0.00 | `x` |
+* | `quarry` | `crane-derrick` | 2.26 x 2.63 x 1.39 | 0.00 | 0.43, 0.00 | `+x` |
+* | `quarry` | `ore-crusher-hopper` | 1.87 x 1.69 x 1.61 | 0.00 | 0.00, 0.00 | `+z` |
+* | `quarry` | `signal-semaphore` | 0.99 x 2.64 x 0.63 | 0.00 | 0.18, 0.00 | `+z` |
+* | `railway` | `steam-locomotive` | 1.63 x 2.58 x 4.37 | 0.18 | 0.00, 0.12 | `+z` |
+* | `railway` | `passenger-coach` | 1.46 x 2.32 x 4.97 | 0.12 | 0.00, 0.00 | `z` |
+* | `railway` | `station-canopy-clock` | 6.66 x 3.52 x 4.22 | 0.00 | 0.00, 0.04 | `+z` |
+* | `railway` | `lattice-signal-gantry` | 5.84 x 4.55 x 0.77 | 0.00 | 0.00, 0.04 | `+z` |
+* | `railway` | `turntable-roundhouse` | 6.62 x 2.90 x 6.58 | 0.00 | 0.00, -0.12 | `+z` |
+* | `roadside` | `gas-station-canopy` | 6.28 x 3.40 x 4.75 | 0.00 | 0.00, 0.00 | `none` |
+* | `roadside` | `auto-repair-garage` | 4.99 x 3.54 x 4.47 | 0.00 | 0.00, 0.00 | `+z` |
+* | `roadside` | `drive-thru-diner` | 5.24 x 4.00 x 4.10 | 0.00 | 0.03, 0.00 | `+z` |
+* | `roadside` | `billboard-gantry` | 5.49 x 5.25 x 1.21 | 0.00 | 0.00, 0.08 | `+z` |
+* | `roadside` | `car-wash-tunnel` | 2.68 x 3.10 x 4.42 | 0.00 | 0.00, 0.00 | `+z` |
+* | `service-craft` | `rescue-helicopter` | 3.42 x 1.53 x 3.94 | 0.01 | 0.00, -0.26 | `+z` |
+* | `service-craft` | `patrol-cruiser` | 1.43 x 1.04 x 2.88 | 0.00 | 0.00, 0.04 | `+z` |
+* | `service-craft` | `ambulance-van` | 1.63 x 1.66 x 3.16 | 0.00 | 0.00, 0.00 | `+z` |
+* | `service-craft` | `delivery-scooter` | 0.68 x 1.01 x 1.31 | 0.00 | 0.00, 0.00 | `+z` |
+* | `service-craft` | `broadcast-van` | 1.52 x 2.14 x 2.88 | 0.00 | 0.00, 0.05 | `+z` |
+* | `siege` | `ballista-turret` | 1.67 x 1.36 x 1.67 | 0.00 | 0.00, 0.15 | `+z` |
+* | `siege` | `trebuchet-arm` | 1.22 x 2.33 x 1.93 | 0.00 | 0.00, 0.00 | `+z` |
+* | `siege` | `battering-ram` | 1.28 x 1.89 x 2.02 | -0.01 | 0.00, 0.15 | `+z` |
+* | `siege` | `watchtower-brazier` | 1.77 x 3.05 x 1.77 | 0.00 | 0.00, 0.00 | `none` |
+* | `siege` | `palisade-barricade` | 2.16 x 1.42 x 1.05 | 0.00 | 0.00, 0.05 | `+z` |
+* | `transit` | `traffic-gantry` | 3.35 x 3.15 x 0.53 | 0.00 | 0.07, 0.00 | `+z` |
+* | `transit` | `bus-shelter` | 2.84 x 2.22 x 1.37 | 0.00 | 0.00, 0.00 | `+z` |
+* | `transit` | `toll-booth-barrier` | 3.20 x 2.37 x 1.17 | 0.00 | 0.05, 0.00 | `+x` |
+* | `transit` | `overpass-pier` | 3.82 x 3.20 x 2.03 | 0.00 | 0.00, 0.00 | `none` |
+* | `transit` | `subway-entrance` | 2.90 x 2.55 x 1.69 | 0.00 | -0.01, 0.01 | `+x` |
+* | `urban-block` | `cutaway-apartment` | 4.86 x 3.42 x 2.46 | 0.00 | 0.00, 0.00 | `+z` |
+* | `urban-block` | `fire-escape-stair` | 1.96 x 2.77 x 1.11 | 0.00 | -0.03, 0.00 | `+z` |
+* | `urban-block` | `rooftop-hvac-watertank` | 2.33 x 1.76 x 1.09 | 0.00 | 0.00, 0.00 | `none` |
+* | `urban-block` | `neon-storefront` | 2.92 x 2.02 x 1.39 | 0.00 | 0.00, 0.03 | `+z` |
+* | `urban-block` | `streetlamp-kiosk` | 1.74 x 2.68 x 0.81 | 0.00 | -0.04, 0.00 | `none` |
+*/
+const SCENE_KIT_PRESET_FACTS_3D = {
+	"airship-port": {
+		"zephyr-gondola": {
+			min: [
+				-1.746,
+				0,
+				-.758
+			],
+			max: [
+				1.746,
+				1.761,
+				.758
+			],
+			size: [
+				3.492,
+				1.761,
+				1.516
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "+x"
+		},
+		"mooring-mast": {
+			min: [
+				-.739,
+				-.023,
+				-.739
+			],
+			max: [
+				.739,
+				3.1,
+				.739
+			],
+			size: [
+				1.478,
+				3.123,
+				1.478
+			],
+			baseY: -.023,
+			center: [0, 0],
+			front: "none"
+		},
+		"wind-turbine-tower": {
+			min: [
+				-.525,
+				0,
+				-.605
+			],
+			max: [
+				.994,
+				3.195,
+				.497
+			],
+			size: [
+				1.519,
+				3.195,
+				1.102
+			],
+			baseY: 0,
+			center: [.235, -.054],
+			front: "+z"
+		},
+		"aether-gasometer": {
+			min: [
+				-1.306,
+				0,
+				-1.306
+			],
+			max: [
+				1.306,
+				1.96,
+				1.306
+			],
+			size: [
+				2.612,
+				1.96,
+				2.612
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "none"
+		},
+		"boarding-gangway": {
+			min: [
+				-1.229,
+				0,
+				-.584
+			],
+			max: [
+				1.229,
+				1.12,
+				.584
+			],
+			size: [
+				2.458,
+				1.12,
+				1.168
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "+x"
+		}
+	},
+	archive: {
+		"spiral-bookcase": {
+			min: [
+				-1.34,
+				0,
+				-1.337
+			],
+			max: [
+				1.334,
+				2.86,
+				1.342
+			],
+			size: [
+				2.674,
+				2.86,
+				2.679
+			],
+			baseY: 0,
+			center: [-.003, .003],
+			front: "none"
+		},
+		"lectern-codex": {
+			min: [
+				-.6,
+				.004,
+				-.461
+			],
+			max: [
+				.6,
+				1.44,
+				.461
+			],
+			size: [
+				1.2,
+				1.436,
+				.922
+			],
+			baseY: .004,
+			center: [0, 0],
+			front: "+z"
+		},
+		"celestial-globe": {
+			min: [
+				-.743,
+				0,
+				-.743
+			],
+			max: [
+				.743,
+				1.683,
+				.743
+			],
+			size: [
+				1.486,
+				1.683,
+				1.486
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "none"
+		},
+		"printing-press": {
+			min: [
+				-.694,
+				0,
+				-.632
+			],
+			max: [
+				.871,
+				2.04,
+				.938
+			],
+			size: [
+				1.565,
+				2.04,
+				1.57
+			],
+			baseY: 0,
+			center: [.089, .153],
+			front: "+z"
+		},
+		"chandelier-candelabra": {
+			min: [
+				-.951,
+				0,
+				-.951
+			],
+			max: [
+				.951,
+				1.56,
+				.951
+			],
+			size: [
+				1.902,
+				1.56,
+				1.902
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "none"
+		}
+	},
+	camp: {
+		"campfire-tripod": {
+			min: [
+				-.672,
+				0,
+				-.734
+			],
+			max: [
+				.704,
+				1.492,
+				.653
+			],
+			size: [
+				1.376,
+				1.492,
+				1.387
+			],
+			baseY: 0,
+			center: [.016, -.04],
+			front: "none"
+		},
+		"ridge-tent": {
+			min: [
+				-.97,
+				0,
+				-1.053
+			],
+			max: [
+				.97,
+				1.557,
+				1.053
+			],
+			size: [
+				1.94,
+				1.557,
+				2.106
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "+z"
+		},
+		"stone-well": {
+			min: [
+				-.806,
+				0,
+				-.753
+			],
+			max: [
+				.815,
+				2.1,
+				.753
+			],
+			size: [
+				1.621,
+				2.1,
+				1.506
+			],
+			baseY: 0,
+			center: [.004, 0],
+			front: "none"
+		},
+		"work-bench": {
+			min: [
+				-.846,
+				0,
+				-.432
+			],
+			max: [
+				.846,
+				1.16,
+				.51
+			],
+			size: [
+				1.692,
+				1.16,
+				.942
+			],
+			baseY: 0,
+			center: [0, .039],
+			front: "+z"
+		},
+		"windmill-tower": {
+			min: [
+				-1.267,
+				0,
+				-.941
+			],
+			max: [
+				1.267,
+				3.847,
+				.941
+			],
+			size: [
+				2.534,
+				3.847,
+				1.882
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "+z"
+		}
+	},
+	civic: {
+		"fire-hydrant-callbox": {
+			min: [
+				-.865,
+				0,
+				-.497
+			],
+			max: [
+				.865,
+				1.669,
+				.497
+			],
+			size: [
+				1.73,
+				1.669,
+				.994
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "+z"
+		},
+		"newsstand-vending": {
+			min: [
+				-1.459,
+				0,
+				-.741
+			],
+			max: [
+				1.459,
+				2.227,
+				.791
+			],
+			size: [
+				2.918,
+				2.227,
+				1.532
+			],
+			baseY: 0,
+			center: [0, .025],
+			front: "+z"
+		},
+		"police-barricade-lightbar": {
+			min: [
+				-1.436,
+				0,
+				-.36
+			],
+			max: [
+				1.436,
+				1.565,
+				.38
+			],
+			size: [
+				2.872,
+				1.565,
+				.74
+			],
+			baseY: 0,
+			center: [0, .01],
+			front: "+z"
+		},
+		"phone-booth-kiosk": {
+			min: [
+				-.568,
+				0,
+				-.568
+			],
+			max: [
+				.568,
+				2.547,
+				.568
+			],
+			size: [
+				1.136,
+				2.547,
+				1.136
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "+z"
+		},
+		"rooftop-helipad-beacon": {
+			min: [
+				-2.352,
+				0,
+				-2.717
+			],
+			max: [
+				2.522,
+				1.531,
+				2.352
+			],
+			size: [
+				4.874,
+				1.531,
+				5.069
+			],
+			baseY: 0,
+			center: [.085, -.183],
+			front: "-z"
+		}
+	},
+	conservatory: {
+		"glasshouse-pavilion": {
+			min: [
+				-1.961,
+				0,
+				-1.961
+			],
+			max: [
+				1.961,
+				2.85,
+				1.961
+			],
+			size: [
+				3.922,
+				2.85,
+				3.922
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "none"
+		},
+		"alembic-distillery": {
+			min: [
+				-.718,
+				0,
+				-.405
+			],
+			max: [
+				.718,
+				1.646,
+				.554
+			],
+			size: [
+				1.436,
+				1.646,
+				.959
+			],
+			baseY: 0,
+			center: [0, .075],
+			front: "+z"
+		},
+		"raised-planter": {
+			min: [
+				-1.118,
+				0,
+				-.67
+			],
+			max: [
+				1.118,
+				1.18,
+				.67
+			],
+			size: [
+				2.236,
+				1.18,
+				1.34
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "none"
+		},
+		"apothecary-shelf": {
+			min: [
+				-.903,
+				0,
+				-.314
+			],
+			max: [
+				.903,
+				2.05,
+				.314
+			],
+			size: [
+				1.806,
+				2.05,
+				.628
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "+z"
+		},
+		"sundial-birdbath": {
+			min: [
+				-.71,
+				0,
+				-.71
+			],
+			max: [
+				.71,
+				1.32,
+				.71
+			],
+			size: [
+				1.42,
+				1.32,
+				1.42
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "none"
+		}
+	},
+	dojo: {
+		"wing-chun-dummy": {
+			min: [
+				-.773,
+				0,
+				-.44
+			],
+			max: [
+				.773,
+				1.787,
+				.443
+			],
+			size: [
+				1.546,
+				1.787,
+				.883
+			],
+			baseY: 0,
+			center: [0, .002],
+			front: "+z"
+		},
+		"weapon-katana-rack": {
+			min: [
+				-.722,
+				0,
+				-.28
+			],
+			max: [
+				.722,
+				1.224,
+				.28
+			],
+			size: [
+				1.444,
+				1.224,
+				.56
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "+z"
+		},
+		"tatami-ring-platform": {
+			min: [
+				-3.1,
+				0,
+				-3.1
+			],
+			max: [
+				3.1,
+				.271,
+				3.468
+			],
+			size: [
+				6.2,
+				.271,
+				6.568
+			],
+			baseY: 0,
+			center: [0, .184],
+			front: "+z"
+		},
+		"taiko-war-drum": {
+			min: [
+				-.642,
+				0,
+				-.38
+			],
+			max: [
+				.642,
+				1.427,
+				.622
+			],
+			size: [
+				1.284,
+				1.427,
+				1.002
+			],
+			baseY: 0,
+			center: [0, .121],
+			front: "+z"
+		},
+		"shoji-screen-wall": {
+			min: [
+				-2.163,
+				0,
+				-.12
+			],
+			max: [
+				2.163,
+				2.45,
+				.12
+			],
+			size: [
+				4.326,
+				2.45,
+				.24
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "+z"
+		}
+	},
+	forge: {
+		"anvil-block": {
+			min: [
+				-.636,
+				0,
+				-.503
+			],
+			max: [
+				.844,
+				1.327,
+				.503
+			],
+			size: [
+				1.48,
+				1.327,
+				1.006
+			],
+			baseY: 0,
+			center: [.104, 0],
+			front: "z"
+		},
+		"blast-furnace": {
+			min: [
+				-1.084,
+				0,
+				-1.084
+			],
+			max: [
+				1.084,
+				2.98,
+				1.281
+			],
+			size: [
+				2.168,
+				2.98,
+				2.365
+			],
+			baseY: 0,
+			center: [0, .098],
+			front: "+z"
+		},
+		"bellows-station": {
+			min: [
+				-.51,
+				0,
+				-.634
+			],
+			max: [
+				.51,
+				1.189,
+				.986
+			],
+			size: [
+				1.02,
+				1.189,
+				1.62
+			],
+			baseY: 0,
+			center: [0, .176],
+			front: "+z"
+		},
+		"crucible-cauldron": {
+			min: [
+				-.764,
+				0,
+				-.706
+			],
+			max: [
+				.769,
+				1.594,
+				.706
+			],
+			size: [
+				1.533,
+				1.594,
+				1.412
+			],
+			baseY: 0,
+			center: [.003, 0],
+			front: "+z"
+		},
+		"waterwheel-mill": {
+			min: [
+				-1.107,
+				0,
+				-.666
+			],
+			max: [
+				1.107,
+				2.332,
+				.666
+			],
+			size: [
+				2.214,
+				2.332,
+				1.332
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "z"
+		}
+	},
+	harbor: {
+		"wooden-pier": {
+			min: [
+				-1.112,
+				0,
+				-2.067
+			],
+			max: [
+				1.112,
+				1.31,
+				2.067
+			],
+			size: [
+				2.224,
+				1.31,
+				4.134
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "z"
+		},
+		"sailboat-hull": {
+			min: [
+				-.64,
+				-.347,
+				-1.426
+			],
+			max: [
+				.64,
+				2.75,
+				1.55
+			],
+			size: [
+				1.28,
+				3.097,
+				2.976
+			],
+			baseY: -.347,
+			center: [0, .062],
+			front: "+z"
+		},
+		"lighthouse-beacon": {
+			min: [
+				-.831,
+				0,
+				-.831
+			],
+			max: [
+				.831,
+				3.6,
+				.831
+			],
+			size: [
+				1.662,
+				3.6,
+				1.662
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "none"
+		},
+		"iron-anchor": {
+			min: [
+				-.623,
+				.071,
+				-.454
+			],
+			max: [
+				.623,
+				1.65,
+				.454
+			],
+			size: [
+				1.246,
+				1.579,
+				.908
+			],
+			baseY: .071,
+			center: [0, 0],
+			front: "z"
+		},
+		"mooring-bollard": {
+			min: [
+				-.42,
+				0,
+				-.252
+			],
+			max: [
+				.42,
+				.708,
+				.252
+			],
+			size: [
+				.84,
+				.708,
+				.504
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "z"
+		}
+	},
+	market: {
+		"awning-stall": {
+			min: [
+				-1.182,
+				0,
+				-.693
+			],
+			max: [
+				1.182,
+				2.118,
+				.757
+			],
+			size: [
+				2.364,
+				2.118,
+				1.45
+			],
+			baseY: 0,
+			center: [0, .032],
+			front: "+z"
+		},
+		"merchant-cart": {
+			min: [
+				-.722,
+				0,
+				-.957
+			],
+			max: [
+				.722,
+				1.038,
+				1.273
+			],
+			size: [
+				1.444,
+				1.038,
+				2.23
+			],
+			baseY: 0,
+			center: [0, .158],
+			front: "+z"
+		},
+		"fountain-basin": {
+			min: [
+				-1.271,
+				0,
+				-1.271
+			],
+			max: [
+				1.271,
+				1.82,
+				1.271
+			],
+			size: [
+				2.542,
+				1.82,
+				2.542
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "none"
+		},
+		"signpost-lantern": {
+			min: [
+				-.489,
+				0,
+				-.276
+			],
+			max: [
+				.745,
+				2.75,
+				.331
+			],
+			size: [
+				1.234,
+				2.75,
+				.607
+			],
+			baseY: 0,
+			center: [.128, .027],
+			front: "z"
+		},
+		"amphora-rack": {
+			min: [
+				-.761,
+				0,
+				-.319
+			],
+			max: [
+				.761,
+				1.363,
+				.319
+			],
+			size: [
+				1.522,
+				1.363,
+				.638
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "z"
+		}
+	},
+	observatory: {
+		"armillary-sphere": {
+			min: [
+				-.722,
+				0,
+				-.905
+			],
+			max: [
+				.722,
+				2.548,
+				.905
+			],
+			size: [
+				1.444,
+				2.548,
+				1.81
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "none"
+		},
+		"brass-telescope": {
+			min: [
+				-.341,
+				-.013,
+				-.569
+			],
+			max: [
+				.653,
+				1.822,
+				.759
+			],
+			size: [
+				.994,
+				1.835,
+				1.328
+			],
+			baseY: -.013,
+			center: [.156, .095],
+			front: "+z"
+		},
+		"orrery-planetarium": {
+			min: [
+				-.791,
+				0,
+				-.779
+			],
+			max: [
+				.791,
+				1.423,
+				.779
+			],
+			size: [
+				1.582,
+				1.423,
+				1.558
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "none"
+		},
+		"sundial-pedestal": {
+			min: [
+				-.614,
+				0,
+				-.614
+			],
+			max: [
+				.614,
+				1.38,
+				.614
+			],
+			size: [
+				1.228,
+				1.38,
+				1.228
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "+z"
+		},
+		"astrolabe-monolith": {
+			min: [
+				-.966,
+				0,
+				-.521
+			],
+			max: [
+				.966,
+				2.85,
+				.521
+			],
+			size: [
+				1.932,
+				2.85,
+				1.042
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "z"
+		}
+	},
+	pagoda: {
+		"tiered-pagoda": {
+			min: [
+				-1.421,
+				0,
+				-1.421
+			],
+			max: [
+				1.421,
+				3.85,
+				1.421
+			],
+			size: [
+				2.842,
+				3.85,
+				2.842
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "none"
+		},
+		"torii-archway": {
+			min: [
+				-1.756,
+				0,
+				-.22
+			],
+			max: [
+				1.756,
+				3.004,
+				.22
+			],
+			size: [
+				3.512,
+				3.004,
+				.44
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "z"
+		},
+		"bell-belfry": {
+			min: [
+				-1.479,
+				0,
+				-1.276
+			],
+			max: [
+				1.479,
+				2.86,
+				1.276
+			],
+			size: [
+				2.958,
+				2.86,
+				2.552
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "x"
+		},
+		"stone-lantern": {
+			min: [
+				-.638,
+				0,
+				-.553
+			],
+			max: [
+				.638,
+				2.12,
+				.553
+			],
+			size: [
+				1.276,
+				2.12,
+				1.106
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "none"
+		},
+		"koi-bridge": {
+			min: [
+				-2.132,
+				0,
+				-.827
+			],
+			max: [
+				2.132,
+				1.44,
+				.827
+			],
+			size: [
+				4.264,
+				1.44,
+				1.654
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "x"
+		}
+	},
+	quarry: {
+		"minecart-ore": {
+			min: [
+				-.898,
+				-.016,
+				-.526
+			],
+			max: [
+				.898,
+				1.145,
+				.526
+			],
+			size: [
+				1.796,
+				1.161,
+				1.052
+			],
+			baseY: -.016,
+			center: [0, 0],
+			front: "x"
+		},
+		"timber-trestle": {
+			min: [
+				-1.36,
+				0,
+				-.742
+			],
+			max: [
+				1.36,
+				1.434,
+				.742
+			],
+			size: [
+				2.72,
+				1.434,
+				1.484
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "x"
+		},
+		"crane-derrick": {
+			min: [
+				-.694,
+				0,
+				-.694
+			],
+			max: [
+				1.562,
+				2.626,
+				.694
+			],
+			size: [
+				2.256,
+				2.626,
+				1.388
+			],
+			baseY: 0,
+			center: [.434, 0],
+			front: "+x"
+		},
+		"ore-crusher-hopper": {
+			min: [
+				-.933,
+				0,
+				-.806
+			],
+			max: [
+				.933,
+				1.69,
+				.806
+			],
+			size: [
+				1.866,
+				1.69,
+				1.612
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "+z"
+		},
+		"signal-semaphore": {
+			min: [
+				-.317,
+				0,
+				-.317
+			],
+			max: [
+				.675,
+				2.64,
+				.317
+			],
+			size: [
+				.992,
+				2.64,
+				.634
+			],
+			baseY: 0,
+			center: [.179, 0],
+			front: "+z"
+		}
+	},
+	railway: {
+		"steam-locomotive": {
+			min: [
+				-.815,
+				.176,
+				-2.07
+			],
+			max: [
+				.815,
+				2.756,
+				2.302
+			],
+			size: [
+				1.63,
+				2.58,
+				4.372
+			],
+			baseY: .176,
+			center: [0, .116],
+			front: "+z"
+		},
+		"passenger-coach": {
+			min: [
+				-.73,
+				.12,
+				-2.487
+			],
+			max: [
+				.73,
+				2.437,
+				2.487
+			],
+			size: [
+				1.46,
+				2.317,
+				4.974
+			],
+			baseY: .12,
+			center: [0, 0],
+			front: "z"
+		},
+		"station-canopy-clock": {
+			min: [
+				-3.332,
+				0,
+				-2.068
+			],
+			max: [
+				3.332,
+				3.52,
+				2.148
+			],
+			size: [
+				6.664,
+				3.52,
+				4.216
+			],
+			baseY: 0,
+			center: [0, .04],
+			front: "+z"
+		},
+		"lattice-signal-gantry": {
+			min: [
+				-2.92,
+				0,
+				-.34
+			],
+			max: [
+				2.92,
+				4.548,
+				.427
+			],
+			size: [
+				5.84,
+				4.548,
+				.767
+			],
+			baseY: 0,
+			center: [0, .043],
+			front: "+z"
+		},
+		"turntable-roundhouse": {
+			min: [
+				-3.312,
+				0,
+				-3.416
+			],
+			max: [
+				3.312,
+				2.895,
+				3.168
+			],
+			size: [
+				6.624,
+				2.895,
+				6.584
+			],
+			baseY: 0,
+			center: [0, -.124],
+			front: "+z"
+		}
+	},
+	roadside: {
+		"gas-station-canopy": {
+			min: [
+				-3.142,
+				0,
+				-2.374
+			],
+			max: [
+				3.142,
+				3.4,
+				2.374
+			],
+			size: [
+				6.284,
+				3.4,
+				4.748
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "none"
+		},
+		"auto-repair-garage": {
+			min: [
+				-2.496,
+				0,
+				-2.236
+			],
+			max: [
+				2.496,
+				3.544,
+				2.236
+			],
+			size: [
+				4.992,
+				3.544,
+				4.472
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "+z"
+		},
+		"drive-thru-diner": {
+			min: [
+				-2.592,
+				0,
+				-2.052
+			],
+			max: [
+				2.646,
+				4,
+				2.052
+			],
+			size: [
+				5.238,
+				4,
+				4.104
+			],
+			baseY: 0,
+			center: [.027, 0],
+			front: "+z"
+		},
+		"billboard-gantry": {
+			min: [
+				-2.744,
+				0,
+				-.52
+			],
+			max: [
+				2.744,
+				5.252,
+				.688
+			],
+			size: [
+				5.488,
+				5.252,
+				1.208
+			],
+			baseY: 0,
+			center: [0, .084],
+			front: "+z"
+		},
+		"car-wash-tunnel": {
+			min: [
+				-1.34,
+				0,
+				-2.208
+			],
+			max: [
+				1.34,
+				3.1,
+				2.208
+			],
+			size: [
+				2.68,
+				3.1,
+				4.416
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "+z"
+		}
+	},
+	"service-craft": {
+		"rescue-helicopter": {
+			min: [
+				-1.71,
+				.006,
+				-2.228
+			],
+			max: [
+				1.71,
+				1.535,
+				1.71
+			],
+			size: [
+				3.42,
+				1.529,
+				3.938
+			],
+			baseY: .006,
+			center: [0, -.259],
+			front: "+z"
+		},
+		"patrol-cruiser": {
+			min: [
+				-.715,
+				0,
+				-1.398
+			],
+			max: [
+				.715,
+				1.038,
+				1.478
+			],
+			size: [
+				1.43,
+				1.038,
+				2.876
+			],
+			baseY: 0,
+			center: [0, .04],
+			front: "+z"
+		},
+		"ambulance-van": {
+			min: [
+				-.815,
+				0,
+				-1.58
+			],
+			max: [
+				.815,
+				1.664,
+				1.576
+			],
+			size: [
+				1.63,
+				1.664,
+				3.156
+			],
+			baseY: 0,
+			center: [0, -.002],
+			front: "+z"
+		},
+		"delivery-scooter": {
+			min: [
+				-.34,
+				0,
+				-.657
+			],
+			max: [
+				.34,
+				1.01,
+				.65
+			],
+			size: [
+				.68,
+				1.01,
+				1.307
+			],
+			baseY: 0,
+			center: [0, -.004],
+			front: "+z"
+		},
+		"broadcast-van": {
+			min: [
+				-.758,
+				0,
+				-1.388
+			],
+			max: [
+				.758,
+				2.141,
+				1.491
+			],
+			size: [
+				1.516,
+				2.141,
+				2.879
+			],
+			baseY: 0,
+			center: [0, .052],
+			front: "+z"
+		}
+	},
+	siege: {
+		"ballista-turret": {
+			min: [
+				-.835,
+				0,
+				-.686
+			],
+			max: [
+				.835,
+				1.364,
+				.98
+			],
+			size: [
+				1.67,
+				1.364,
+				1.666
+			],
+			baseY: 0,
+			center: [0, .147],
+			front: "+z"
+		},
+		"trebuchet-arm": {
+			min: [
+				-.609,
+				0,
+				-.966
+			],
+			max: [
+				.609,
+				2.327,
+				.966
+			],
+			size: [
+				1.218,
+				2.327,
+				1.932
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "+z"
+		},
+		"battering-ram": {
+			min: [
+				-.642,
+				-.007,
+				-.857
+			],
+			max: [
+				.642,
+				1.88,
+				1.163
+			],
+			size: [
+				1.284,
+				1.887,
+				2.02
+			],
+			baseY: -.007,
+			center: [0, .153],
+			front: "+z"
+		},
+		"watchtower-brazier": {
+			min: [
+				-.883,
+				0,
+				-.883
+			],
+			max: [
+				.883,
+				3.05,
+				.883
+			],
+			size: [
+				1.766,
+				3.05,
+				1.766
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "none"
+		},
+		"palisade-barricade": {
+			min: [
+				-1.08,
+				0,
+				-.475
+			],
+			max: [
+				1.08,
+				1.415,
+				.575
+			],
+			size: [
+				2.16,
+				1.415,
+				1.05
+			],
+			baseY: 0,
+			center: [0, .05],
+			front: "+z"
+		}
+	},
+	transit: {
+		"traffic-gantry": {
+			min: [
+				-1.612,
+				0,
+				-.266
+			],
+			max: [
+				1.741,
+				3.15,
+				.266
+			],
+			size: [
+				3.353,
+				3.15,
+				.532
+			],
+			baseY: 0,
+			center: [.065, 0],
+			front: "+z"
+		},
+		"bus-shelter": {
+			min: [
+				-1.421,
+				0,
+				-.684
+			],
+			max: [
+				1.421,
+				2.224,
+				.684
+			],
+			size: [
+				2.842,
+				2.224,
+				1.368
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "+z"
+		},
+		"toll-booth-barrier": {
+			min: [
+				-1.548,
+				0,
+				-.585
+			],
+			max: [
+				1.65,
+				2.371,
+				.585
+			],
+			size: [
+				3.198,
+				2.371,
+				1.17
+			],
+			baseY: 0,
+			center: [.051, 0],
+			front: "+x"
+		},
+		"overpass-pier": {
+			min: [
+				-1.911,
+				0,
+				-1.014
+			],
+			max: [
+				1.911,
+				3.197,
+				1.014
+			],
+			size: [
+				3.822,
+				3.197,
+				2.028
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "none"
+		},
+		"subway-entrance": {
+			min: [
+				-1.466,
+				0,
+				-.839
+			],
+			max: [
+				1.435,
+				2.549,
+				.853
+			],
+			size: [
+				2.901,
+				2.549,
+				1.692
+			],
+			baseY: 0,
+			center: [-.015, .007],
+			front: "+x"
+		}
+	},
+	"urban-block": {
+		"cutaway-apartment": {
+			min: [
+				-2.43,
+				0,
+				-1.229
+			],
+			max: [
+				2.43,
+				3.417,
+				1.229
+			],
+			size: [
+				4.86,
+				3.417,
+				2.458
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "+z"
+		},
+		"fire-escape-stair": {
+			min: [
+				-1.014,
+				0,
+				-.554
+			],
+			max: [
+				.95,
+				2.765,
+				.56
+			],
+			size: [
+				1.964,
+				2.765,
+				1.114
+			],
+			baseY: 0,
+			center: [-.032, .003],
+			front: "+z"
+		},
+		"rooftop-hvac-watertank": {
+			min: [
+				-1.166,
+				0,
+				-.546
+			],
+			max: [
+				1.166,
+				1.76,
+				.546
+			],
+			size: [
+				2.332,
+				1.76,
+				1.092
+			],
+			baseY: 0,
+			center: [0, 0],
+			front: "none"
+		},
+		"neon-storefront": {
+			min: [
+				-1.459,
+				0,
+				-.669
+			],
+			max: [
+				1.459,
+				2.019,
+				.724
+			],
+			size: [
+				2.918,
+				2.019,
+				1.393
+			],
+			baseY: 0,
+			center: [0, .027],
+			front: "+z"
+		},
+		"streetlamp-kiosk": {
+			min: [
+				-.91,
+				0,
+				-.404
+			],
+			max: [
+				.827,
+				2.68,
+				.404
+			],
+			size: [
+				1.737,
+				2.68,
+				.808
+			],
+			baseY: 0,
+			center: [-.042, 0],
+			front: "none"
+		}
+	}
+};
+/** The row of `SCENE_KIT_PRESET_FACTS_3D` for a kit and preset, or `null` when there is none by that name. */
+function getSceneKitPresetFacts3D(kit, preset) {
+	var _ref;
+	const byPreset = SCENE_KIT_PRESET_FACTS_3D[kit];
+	return (_ref = byPreset && Object.hasOwn(byPreset, preset) ? byPreset[preset] : null) !== null && _ref !== void 0 ? _ref : null;
+}
 // src/pbr3d/kits/dojo.ts
 /**
 * Compute the canonical local-space focal point (Mook-Jong upper chest strike pad, upper katana display tier,
@@ -65721,6 +68232,10 @@ function createWebGl2PbrRenderer(options = {}) {
 		softwareFallbackActive: false,
 		webgl2Active: true
 	};
+	/** Side of the shadow maps currently allocated (`scene.shadows.mapSize`, resolved each frame). */
+	let shadowMapSizeGl2 = WEBGL2_SHADOW_MAP_SIZE_3D;
+	let shadowMapAllocSize = 0;
+	let shadowFarMapAllocSize = 0;
 	function ensureShadowResources(needFarCascade = false) {
 		if (!shadowProg) {
 			shadowProg = compileWebGl2Program3D(gl, buildWebGl2ShadowVs3D(maxGpuJoints), WEBGL2_SHADOW_FS_3D, "shadow-depth");
@@ -65748,7 +68263,8 @@ function createWebGl2PbrRenderer(options = {}) {
 		if (!shadowFbo || !shadowDepthTex) {
 			var _gl$NONE, _gl$NONE2;
 			shadowDepthTex = gl.createTexture();
-			allocDepth24TexAttachmentGl2(shadowDepthTex, WEBGL2_SHADOW_MAP_SIZE_3D, WEBGL2_SHADOW_MAP_SIZE_3D);
+			allocDepth24TexAttachmentGl2(shadowDepthTex, shadowMapSizeGl2, shadowMapSizeGl2);
+			shadowMapAllocSize = shadowMapSizeGl2;
 			shadowFbo = gl.createFramebuffer();
 			gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo);
 			gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, shadowDepthTex, 0);
@@ -65759,13 +68275,22 @@ function createWebGl2PbrRenderer(options = {}) {
 		if (needFarCascade && (!shadowFarFbo || !shadowFarDepthTex)) {
 			var _gl$NONE3, _gl$NONE4;
 			shadowFarDepthTex = gl.createTexture();
-			allocDepth24TexAttachmentGl2(shadowFarDepthTex, WEBGL2_SHADOW_MAP_SIZE_3D, WEBGL2_SHADOW_MAP_SIZE_3D);
+			allocDepth24TexAttachmentGl2(shadowFarDepthTex, shadowMapSizeGl2, shadowMapSizeGl2);
+			shadowFarMapAllocSize = shadowMapSizeGl2;
 			shadowFarFbo = gl.createFramebuffer();
 			gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFarFbo);
 			gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, shadowFarDepthTex, 0);
 			if (typeof gl.drawBuffers === "function") gl.drawBuffers([(_gl$NONE3 = gl.NONE) !== null && _gl$NONE3 !== void 0 ? _gl$NONE3 : 0]);
 			if (typeof gl.readBuffer === "function") gl.readBuffer((_gl$NONE4 = gl.NONE) !== null && _gl$NONE4 !== void 0 ? _gl$NONE4 : 0);
 			gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+		}
+		if (shadowDepthTex && shadowMapAllocSize !== shadowMapSizeGl2) {
+			allocDepth24TexAttachmentGl2(shadowDepthTex, shadowMapSizeGl2, shadowMapSizeGl2);
+			shadowMapAllocSize = shadowMapSizeGl2;
+		}
+		if (needFarCascade && shadowFarDepthTex && shadowFarMapAllocSize !== shadowMapSizeGl2) {
+			allocDepth24TexAttachmentGl2(shadowFarDepthTex, shadowMapSizeGl2, shadowMapSizeGl2);
+			shadowFarMapAllocSize = shadowMapSizeGl2;
 		}
 	}
 	function ensureOpaqueGrabTexture(vpW, vpH, needFbo = false) {
@@ -66342,7 +68867,7 @@ function createWebGl2PbrRenderer(options = {}) {
 			const ux = ly * rz - lz * ry;
 			const uy = lz * rx - lx * rz;
 			const uz = lx * ry - ly * rx;
-			const worldPerTexel = 2 * fSize / WEBGL2_SHADOW_MAP_SIZE_3D;
+			const worldPerTexel = 2 * fSize / shadowMapSizeGl2;
 			const uSnap = Math.round((cx * rx + cy * ry + cz * rz) / worldPerTexel) * worldPerTexel;
 			const vSnap = Math.round((cx * ux + cy * uy + cz * uz) / worldPerTexel) * worldPerTexel;
 			const wSnap = Math.round((cx * lx + cy * ly + cz * lz) / worldPerTexel) * worldPerTexel;
@@ -66741,7 +69266,7 @@ function createWebGl2PbrRenderer(options = {}) {
 		return entry;
 	}
 	function renderSceneToBoundFramebuffer(scene, camera, vpW, vpH, targetFbo = null) {
-		var _scene$shadows, _scene$shadows$cascad, _scene$shadows2, _scene$shadows$cascad2, _scene$shadows3, _scene$shadows$bias, _scene$shadows4, _scene$shadows$darkne, _scene$shadows5, _scene$postProcessing, _aeOpts$centerWeight, _scene$exposure, _ref4, _scene$postProcessing2, _scene$postProcessing3, _scene$postProcessing4, _scene$postProcessing5, _scene$postProcessing6, _scene$postProcessing7, _scene$postProcessing8, _scene$background, _scene$horizonColor, _scene$sky, _scene$sky2, _ref5, _scene$sky$sunDirecti, _scene$sky3, _scene$timeSec2, _bloomOpts$intensity, _intensity, _bloomOpts$threshold, _bloomOpts$knee, _bloomOpts$radius, _bloomOpts$anamorphic, _bloomOpts$tint, _scene$postProcessing9, _cg$contrast, _cg$saturation, _cg$temperature, _cg$tint, _cg$gamma, _scene$postProcessing10, _caOpts$intensity, _caOpts$radialPower, _scene$postProcessing11, _fgOpts$intensity, _scene$postProcessing12, _ssaoOpts$intensity, _ssaoOpts$multiBounce, _intensity2, _ssaoOpts$radius, _ssaoOpts$bias, _scene$shadows$contac, _scene$shadows11, _scene$postProcessing13, _csOpts$intensity, _intensity3, _csOpts$maxDistance, _csOpts$thickness, _csOpts$steps, _scene$postProcessing14, _grOpts$sunDirection, _grOpts$intensity, _intensity4, _grOpts$decay, _grOpts$skyThreshold, _grOpts$steps, _scene$postProcessing15, _ssrOpts$intensity, _intensity5, _ssrOpts$maxDistance, _ssrOpts$thickness, _ssrOpts$steps, _ssrOpts$fresnelExpon, _ssrOpts$roughnessBlu, _scene$postProcessing16, _dofOpts$maxBlur, _dofOpts$focusRange, _dofOpts$inFocusDeadb, _dofOpts$highlightGai, _cg$lutIntensity, _resolvedLut$size, _scene$postProcessing17, _stOpts$intensity, _stOpts$balance, _stOpts$shadowColor, _stOpts$highlightColo, _scene$postProcessing18, _sharpOpts$intensity, _sharpOpts$clampLimit, _scene$postProcessing19, _scene$sky$turbidity, _scene$sky4, _scene$sky$rayleigh, _scene$sky5, _scene$sky6, _scene$sky$clouds$cov, _scene$sky7, _scene$sky$clouds$den, _scene$sky8, _scene$sky$clouds$spe, _scene$sky9, _scene$floor$baseColo, _scene$floor, _scene$floor$gridColo, _scene$floor2, _scene$floor3, _scene$floor$y, _scene$floor4, _scene$floor$gridSpac, _scene$floor5, _scene$floor$gridOpac, _scene$floor6, _scene$environmentInt, _scene$environmentRot, _scene$environmentBac, _scene$ambientShInten, _fogOpts$mode, _fogOpts$density, _scene$fogDensity, _fogOpts$near, _fogOpts$near2, _fogOpts$far, _fogOpts$heightFallof, _fogOpts$baseHeight, _scene$postProcessing20, _cel$bands, _cel$rimIntensity, _cel$blend, _scene$sky12;
+		var _scene$shadows, _scene$shadows$cascad, _scene$shadows2, _scene$shadows$cascad2, _scene$shadows3, _scene$shadows$bias, _scene$shadows4, _scene$shadows$darkne, _scene$shadows5, _scene$shadows6, _scene$postProcessing, _aeOpts$centerWeight, _scene$exposure, _ref4, _scene$postProcessing2, _scene$postProcessing3, _scene$postProcessing4, _scene$postProcessing5, _scene$postProcessing6, _scene$postProcessing7, _scene$postProcessing8, _scene$background, _scene$horizonColor, _scene$sky, _scene$sky2, _ref5, _scene$sky$sunDirecti, _scene$sky3, _scene$timeSec2, _bloomOpts$intensity, _intensity, _bloomOpts$threshold, _bloomOpts$knee, _bloomOpts$radius, _bloomOpts$anamorphic, _bloomOpts$tint, _scene$postProcessing9, _cg$contrast, _cg$saturation, _cg$temperature, _cg$tint, _cg$gamma, _scene$postProcessing10, _caOpts$intensity, _caOpts$radialPower, _scene$postProcessing11, _fgOpts$intensity, _scene$postProcessing12, _ssaoOpts$intensity, _ssaoOpts$multiBounce, _intensity2, _ssaoOpts$radius, _ssaoOpts$bias, _scene$shadows$contac, _scene$shadows12, _scene$postProcessing13, _csOpts$intensity, _intensity3, _csOpts$maxDistance, _csOpts$thickness, _csOpts$steps, _scene$postProcessing14, _grOpts$sunDirection, _grOpts$intensity, _intensity4, _grOpts$decay, _grOpts$skyThreshold, _grOpts$steps, _scene$postProcessing15, _ssrOpts$intensity, _intensity5, _ssrOpts$maxDistance, _ssrOpts$thickness, _ssrOpts$steps, _ssrOpts$fresnelExpon, _ssrOpts$roughnessBlu, _scene$postProcessing16, _dofOpts$maxBlur, _dofOpts$focusRange, _dofOpts$inFocusDeadb, _dofOpts$highlightGai, _cg$lutIntensity, _resolvedLut$size, _scene$postProcessing17, _stOpts$intensity, _stOpts$balance, _stOpts$shadowColor, _stOpts$highlightColo, _scene$postProcessing18, _sharpOpts$intensity, _sharpOpts$clampLimit, _scene$postProcessing19, _scene$sky$turbidity, _scene$sky4, _scene$sky$rayleigh, _scene$sky5, _scene$sky6, _scene$sky$clouds$cov, _scene$sky7, _scene$sky$clouds$den, _scene$sky8, _scene$sky$clouds$spe, _scene$sky9, _scene$floor$baseColo, _scene$floor, _scene$floor$gridColo, _scene$floor2, _scene$floor3, _scene$floor$y, _scene$floor4, _scene$floor$gridSpac, _scene$floor5, _scene$floor$gridOpac, _scene$floor6, _scene$environmentInt, _scene$environmentRot, _scene$environmentBac, _scene$ambientShInten, _fogOpts$mode, _fogOpts$density, _scene$fogDensity, _fogOpts$near, _fogOpts$near2, _fogOpts$far, _fogOpts$heightFallof, _fogOpts$baseHeight, _scene$postProcessing20, _cel$bands, _cel$rimIntensity, _cel$blend, _scene$sky12;
 		frameSeq++;
 		scene.updateWorldMatrix();
 		for (let u = 0; u < boundTexUnits.length; u++) boundTexUnits[u] = null;
@@ -66929,16 +69454,17 @@ function createWebGl2PbrRenderer(options = {}) {
 		const shadowBias = Math.max(2e-4, (_scene$shadows$bias = (_scene$shadows4 = scene.shadows) === null || _scene$shadows4 === void 0 ? void 0 : _scene$shadows4.bias) !== null && _scene$shadows$bias !== void 0 ? _scene$shadows$bias : .0032);
 		const shadowNormalBias = shadowBias * 8;
 		const shadowDarkness = Math.max(0, Math.min(.96, (_scene$shadows$darkne = (_scene$shadows5 = scene.shadows) === null || _scene$shadows5 === void 0 ? void 0 : _scene$shadows5.darkness) !== null && _scene$shadows$darkne !== void 0 ? _scene$shadows$darkne : .72));
+		shadowMapSizeGl2 = resolveShadowMapSize3D((_scene$shadows6 = scene.shadows) === null || _scene$shadows6 === void 0 ? void 0 : _scene$shadows6.mapSize);
 		if (shadowsEnabled && keyL) {
-			var _scene$shadows$near, _scene$shadows6, _scene$shadows$far, _scene$shadows7, _scene$shadows$frustu, _scene$shadows8, _scene$shadows$focusT, _scene$shadows9, _scene$shadows10;
+			var _scene$shadows$near, _scene$shadows7, _scene$shadows$far, _scene$shadows8, _scene$shadows$frustu, _scene$shadows9, _scene$shadows$focusT, _scene$shadows10, _scene$shadows11;
 			const ld = keyL.direction;
 			const ll = Math.hypot(ld[0], ld[1], ld[2]) || 1;
 			const lx = ld[0] / ll, ly = ld[1] / ll, lz = ld[2] / ll;
-			const sNear = Math.max(.05, (_scene$shadows$near = (_scene$shadows6 = scene.shadows) === null || _scene$shadows6 === void 0 ? void 0 : _scene$shadows6.near) !== null && _scene$shadows$near !== void 0 ? _scene$shadows$near : .5);
-			const sFar = Math.max(sNear + 1, (_scene$shadows$far = (_scene$shadows7 = scene.shadows) === null || _scene$shadows7 === void 0 ? void 0 : _scene$shadows7.far) !== null && _scene$shadows$far !== void 0 ? _scene$shadows$far : 32);
-			const fSize = Math.max(.5, (_scene$shadows$frustu = (_scene$shadows8 = scene.shadows) === null || _scene$shadows8 === void 0 ? void 0 : _scene$shadows8.frustumSize) !== null && _scene$shadows$frustu !== void 0 ? _scene$shadows$frustu : 7.5);
-			const focus = (_scene$shadows$focusT = (_scene$shadows9 = scene.shadows) === null || _scene$shadows9 === void 0 ? void 0 : _scene$shadows9.focusTarget) !== null && _scene$shadows$focusT !== void 0 ? _scene$shadows$focusT : camera.target;
-			const snap = ((_scene$shadows10 = scene.shadows) === null || _scene$shadows10 === void 0 ? void 0 : _scene$shadows10.snapToTexels) !== false;
+			const sNear = Math.max(.05, (_scene$shadows$near = (_scene$shadows7 = scene.shadows) === null || _scene$shadows7 === void 0 ? void 0 : _scene$shadows7.near) !== null && _scene$shadows$near !== void 0 ? _scene$shadows$near : .5);
+			const sFar = Math.max(sNear + 1, (_scene$shadows$far = (_scene$shadows8 = scene.shadows) === null || _scene$shadows8 === void 0 ? void 0 : _scene$shadows8.far) !== null && _scene$shadows$far !== void 0 ? _scene$shadows$far : 32);
+			const fSize = Math.max(.5, (_scene$shadows$frustu = (_scene$shadows9 = scene.shadows) === null || _scene$shadows9 === void 0 ? void 0 : _scene$shadows9.frustumSize) !== null && _scene$shadows$frustu !== void 0 ? _scene$shadows$frustu : 7.5);
+			const focus = (_scene$shadows$focusT = (_scene$shadows10 = scene.shadows) === null || _scene$shadows10 === void 0 ? void 0 : _scene$shadows10.focusTarget) !== null && _scene$shadows$focusT !== void 0 ? _scene$shadows$focusT : camera.target;
+			const snap = ((_scene$shadows11 = scene.shadows) === null || _scene$shadows11 === void 0 ? void 0 : _scene$shadows11.snapToTexels) !== false;
 			computeSnappedOrthoLightVpGl2(lightVpMat, shadowFrustumPlanes, lx, ly, lz, sNear, sFar, fSize, focus, snap);
 			if (shadowCascadesReq === 2) {
 				const fSizeFar = fSize * cascadeSplitRatio;
@@ -67266,7 +69792,7 @@ function createWebGl2PbrRenderer(options = {}) {
 		if (shadowPassActive) {
 			var _scene$timeSec;
 			ensureShadowResources(shadowCascadesReq === 2);
-			gl.viewport(0, 0, WEBGL2_SHADOW_MAP_SIZE_3D, WEBGL2_SHADOW_MAP_SIZE_3D);
+			gl.viewport(0, 0, shadowMapSizeGl2, shadowMapSizeGl2);
 			gl.enable(gl.DEPTH_TEST);
 			gl.depthFunc(gl.LEQUAL);
 			gl.depthMask(true);
@@ -67408,7 +69934,7 @@ function createWebGl2PbrRenderer(options = {}) {
 		const activeShadowTex = nearShadowActive && shadowDepthTex ? shadowDepthTex : fallbackWhiteTex;
 		const activeShadowFarTex = farShadowActive && shadowFarDepthTex ? shadowFarDepthTex : fallbackWhiteTex;
 		const hasFarShadowFlag = farShadowActive ? 1 : 0;
-		const invShadowSize = 1 / WEBGL2_SHADOW_MAP_SIZE_3D;
+		const invShadowSize = 1 / shadowMapSizeGl2;
 		const aeOpts = (_scene$postProcessing = scene.postProcessing) === null || _scene$postProcessing === void 0 ? void 0 : _scene$postProcessing.autoExposure;
 		const aeMult = (aeOpts === null || aeOpts === void 0 ? void 0 : aeOpts.enabled) ? computeTargetAutoExposure3D(aeOpts.sceneLuminanceOverride != null && Number.isFinite(aeOpts.sceneLuminanceOverride) && aeOpts.sceneLuminanceOverride > 0 ? aeOpts.sceneLuminanceOverride : evaluateSceneMeteredLuminance3D(scene, camera, (_aeOpts$centerWeight = aeOpts.centerWeight) !== null && _aeOpts$centerWeight !== void 0 ? _aeOpts$centerWeight : .75), aeOpts) : 1;
 		const exposure = Math.max(.05, ((_scene$exposure = scene.exposure) !== null && _scene$exposure !== void 0 ? _scene$exposure : 1.12) * aeMult);
@@ -67452,7 +69978,7 @@ function createWebGl2PbrRenderer(options = {}) {
 		const ssaoInt = ssaoActive ? Math.max(0, (_intensity2 = ssaoOpts.intensity) !== null && _intensity2 !== void 0 ? _intensity2 : .85) : 0;
 		const ssaoRad = Math.max(.05, (_ssaoOpts$radius = ssaoOpts === null || ssaoOpts === void 0 ? void 0 : ssaoOpts.radius) !== null && _ssaoOpts$radius !== void 0 ? _ssaoOpts$radius : .45);
 		const ssaoBias = Math.max(.002, (_ssaoOpts$bias = ssaoOpts === null || ssaoOpts === void 0 ? void 0 : ssaoOpts.bias) !== null && _ssaoOpts$bias !== void 0 ? _ssaoOpts$bias : .025);
-		const csOpts = (_scene$shadows$contac = (_scene$shadows11 = scene.shadows) === null || _scene$shadows11 === void 0 ? void 0 : _scene$shadows11.contactShadows) !== null && _scene$shadows$contac !== void 0 ? _scene$shadows$contac : (_scene$postProcessing13 = scene.postProcessing) === null || _scene$postProcessing13 === void 0 ? void 0 : _scene$postProcessing13.contactShadows;
+		const csOpts = (_scene$shadows$contac = (_scene$shadows12 = scene.shadows) === null || _scene$shadows12 === void 0 ? void 0 : _scene$shadows12.contactShadows) !== null && _scene$shadows$contac !== void 0 ? _scene$shadows$contac : (_scene$postProcessing13 = scene.postProcessing) === null || _scene$postProcessing13 === void 0 ? void 0 : _scene$postProcessing13.contactShadows;
 		const contactShadowsActive = Boolean((csOpts === null || csOpts === void 0 ? void 0 : csOpts.enabled) && ((_csOpts$intensity = csOpts.intensity) !== null && _csOpts$intensity !== void 0 ? _csOpts$intensity : .75) > .001 && (dirCount > 0 || physSky === 1));
 		const csInt = contactShadowsActive ? Math.max(0, Math.min(1, (_intensity3 = csOpts.intensity) !== null && _intensity3 !== void 0 ? _intensity3 : .75)) : 0;
 		const csMaxDist = Math.max(.04, (_csOpts$maxDistance = csOpts === null || csOpts === void 0 ? void 0 : csOpts.maxDistance) !== null && _csOpts$maxDistance !== void 0 ? _csOpts$maxDistance : .42);
@@ -68787,4 +71313,4 @@ function createWebGl2PbrRenderer(options = {}) {
 	};
 	return handle;
 }
-export { BACKEND_CAPABILITIES_3D, BatchedMesh3D, CHIBI_BLUSH_STYLES_3D, CHIBI_BROW_STYLES_3D, CHIBI_EYE_STYLES_3D, CHIBI_MOUTH_STYLES_3D, CUBEMAP_FACE_DIRECTIONS_3D, CatmullRomCurve3D, CubicBezierCurve3D, DEFAULT_OCEAN_WAVES_3D, DEFAULT_PORTRAIT_DEFORM_TUNE_25D, InstancedMesh3D, LineSegments3D, MATCAP_PRESETS_3D, MAX_BATCHED_INSTANCES_3D, MAX_BATCHED_POOL_VERTICES_3D, MAX_CROWD_CLIPS_3D, MAX_GPU_MORPH_TARGETS_3D, MAX_PUNCTUAL_LIGHTS_3D, MAX_RECT_AREA_LIGHTS_3D, Mesh3D, Node3D, OneEuroFilter25D, OrthographicCamera3D, PORTRAIT_DEFORM_TUNE_KEYS_25D, POSTFX_ENABLE_CONVENTION_3D, PerspectiveCamera3D, PhysicalMaterial3D, SCENE_OPTION_KEYS_3D, SH_BAND_COUNT_3D, SH_FLOAT_COUNT_3D, Scene3D, ShaderMaterial3D, SkinnedMesh3D, TOON_RAMP_PRESETS_3D, addDirectionalLightToSh3D, addGeometryGroup3D, angularVectorToQuat3D, applyMorphTargets3D, backendSupports3D, bakeEquirectHdrFromCubemapFaces3D, bakeNormalMapFromHeight3D, bakeSkinnedCrowd3D, buildMeshBvh3D, buildTrailGeometry3D, captureMocapNeutralCalibration25D, clearGeometryGroups3D, clearMeshBvh3D, clearProjectiles3D, clipGeometryByPlane3D, colorToLinearRgb, composeChibiFaceTextureRgba3D, computeAerodynamicFlightQuat3D, computeAirshipPortFocalPointLocal3D, computeAnamorphicBloomStepUv3D, computeArchiveFocalPointLocal3D, computeAtmosphericFogFactor3D, computeAtmosphericSkyColor3D, computeBoxParallaxDirection3D, computeBrownConradyAutoScale3D, computeCampFocalPointLocal3D, computeCanonicalGaitPhases3D, computeCatenaryAttachmentPointsLocal3D, computeCivicFocalPointLocal3D, computeConservatoryFocalPointLocal3D, computeDojoKitFocalPointLocal3D, computeFloraApexPointLocal3D, computeFootSlopeAlignmentQuat3D, computeForgeHearthPointLocal3D, computeGeometryBounds3D, computeHaltonJitter2D, computeHarborAnchorPointLocal3D, computeHitImpulseTorqueAxis3D, computeLensFlareElements3D, computeManifoldBasis3D, computeMarketFocalPointLocal3D, computeMechanismHandlePointLocal3D, computeNormalMat3Cols, computeObservatoryFocalPointLocal3D, computePagodaFocalPointLocal3D, computeParallelTransportFrames3D, computeQuarryFocalPointLocal3D, computeRailwayFocalPointLocal3D, computeRectAreaLight3D, computeReflectionCamera3D, computeReprojectedMotionVector3D, computeRoadsideFocalPointLocal3D, computeServiceCraftFocalPointLocal3D, computeSiegeMuzzlePointLocal3D, computeSignedMeshVolume3D, computeSpatialHudAnchor3D, computeSpotLightBoundingSphere3D, computeSunScreenProjection3D, computeTargetAutoExposure3D, computeThinLensCoc3D, computeTransitFocalPointLocal3D, computeTubeLight3D, computeUrbanBlockFocalPointLocal3D, computeVertexNormals, createActuatorMotionSample3D, createArcLengthSplineTable3D, createBeaconStakeRig3D, createBicycleDriftState3D, createBillboardMaterial3D, createBillboardQuadGeometry3D, createBladeClashOutcome3D, createBogieChordTrackSample3D, createBoidAgentGeometry3D, createBoidsFlock3D, createBoxGeometry, createBraidedRopeGeometry, createCapsuleGeometry, createCatenaryCableGeometry3D, createCinemaLut3D, createClothGeometry3D, createClothSimulation3D, createCombatMaaiDecision3D, createComputeKernel3D, createConeGeometry, createCylinderGeometry, createExplorerRig3D, createExtrudeSplineGeometry, createFatLineGeometry3D, createFatLineMaterial3D, createFoliageMaterial3D, createGeodesicCageLines, createGpuIndirectCuller3D, createGrassBladeGeometry3D, createHelicopterFlightState3D, createIcosphereGeometry, createIsoSurfaceScratch3D, createLatheGeometry, createLensFlareGeometry3D, createLensFlareMaterial3D, createLive2DMocapFilterBank25D, createMeshSurfaceSampler3D, createMetaballGeometry3D, createModularBuildingGeometry3D, createOceanMaterial3D, createParametricSurfaceGeometry, createPlaneGeometry, createPortraitCompositeGeometry25D, createPortraitRigState25D, createPostProcessPass3D, createProceduralAirshipPortGeometry3D, createProceduralArchiveGeometry3D, createProceduralBillboardAtlas3D, createProceduralCampGeometry3D, createProceduralCivicKitGeometry3D, createProceduralConservatoryGeometry3D, createProceduralDojoKitGeometry3D, createProceduralFloraGeometry3D, createProceduralForgeGeometry3D, createProceduralHarborGeometry3D, createProceduralMarketGeometry3D, createProceduralMatcapTexture3D, createProceduralMechanismGeometry3D, createProceduralObservatoryGeometry3D, createProceduralPagodaGeometry3D, createProceduralPortraitBundle25D, createProceduralPropGeometry3D, createProceduralQuarryGeometry3D, createProceduralRailwayKitGeometry3D, createProceduralRoadsideKitGeometry3D, createProceduralRockGeometry3D, createProceduralServiceCraftGeometry3D, createProceduralSiegeGeometry3D, createProceduralStudioHdr3D, createProceduralTerrainAtlas3D, createProceduralToonRampTexture3D, createProceduralTransitGeometry3D, createProceduralTreeGeometry3D, createProceduralTriplanarTextures3D, createProceduralUrbanBlockGeometry3D, createProfileSweepGeometry3D, createProjectileGeometry3D, createProjectilePool3D, createRainLensDropletSample3D, createRenderTarget3D, createRingGeometry, createRoadTrackGeometry3D, createRopeCoilGeometry, createSdfTextTexture3D, createSoftwareFallbackGpuDeviceShim3D, createSolvedLive2DMocapPose25D, createSphereGeometry, createSphericalHarmonics3D, createStaircaseGeometry3D, createStorageBuffer3D, createStructuralPropagationScratch3D, createSurfaceCarrierSample3D, createTerrainGeometry3D, createTerrainMaterial3D, createText3DGeometry, createTorusGeometry, createTorusKnotGeometry, createTrafficSignalCycleSample3D, createTrailMaterial3D, createTriplanarMaterial3D, createTriplanarShaderHook3D, createTubeGeometry, createVolumetricSpotConeGeometry3D, createVolumetricSpotConeMaterial3D, createWaterMaterial3D, createWeatherGeometry3D, createWeatherMaterial3D, createWebGl2PbrRenderer, createWebGpuPbrRenderer, createWireBoxLines3D, csgBoolean3D, csgIntersect3D, csgSubtract3D, csgUnion3D, decodeBillboardTileOpacity3D, decodeBloomTintPacked3D, decodeCrowdAnimParam3D, deformGeometryByImpact3D, deformGeometryByRopeContact, deserializeCraftPortraitBundle25D, encodeBillboardTileOpacity3D, encodeBloomTintPacked3D, encodeCrowdAnimParam3D, encodeCubeLut3D, encodeHdrRgbe, evToExposureLinear3D, evalCatmullRom3D, evalCatmullRomTangent3D, evalCubicBezier3D, evalCubicBezierTangent3D, evalGerstnerOcean3D, evalHandOverHandHeave, evaluateActuatorMotion3D, evaluateArmReachIk3D, evaluateBayer8x8Threshold3D, evaluateBicycleDriftStep3D, evaluateBladeClashOutcome3D, evaluateBogieChordTrack3D, evaluateBrownConradyUv3D, evaluateCamLifter3D, evaluateCasSharpenCPU3D, evaluateCatenaryPoint3D, evaluateCelShadeBand3D, evaluateCelShadeCPU3D, evaluateColorBlindnessCPU3D, evaluateColorLut3D, evaluateCombatMaaiDecision3D, evaluateConstrainedLookAtQuat3D, evaluateCrosshatchDensity3D, evaluateCrosshatchInkCPU3D, evaluateCrowdVertexSampleCPU3D, evaluateDuotonePrintCPU3D, evaluateFilmHalationCPU3D, evaluateFootGroundIk3D, evaluateForceFieldVector3D, evaluateGaitPhaseFootTarget3D, evaluateGearTrainAngle3D, evaluateGerstnerWave3D, evaluateGpuSkinVertexCPU3D, evaluateGroundEffectGain3D, evaluateHalftoneDotCoverage3D, evaluateHalftoneScreenCPU3D, evaluateHeatHazeCPU3D, evaluateHeatHazeOffset3D, evaluateHelicopterFlightStep3D, evaluateIdmCarFollowing3D, evaluateIgnTriangularDither3D, evaluateJointVolumeCompensationScale3D, evaluateKuwaharaSectorWeights3D, evaluateMatcapUv3D, evaluateMetaballField3D, evaluateMultiBounceAo3D, evaluateMultiPontoonBuoyancy3D, evaluateOrderedDitherCPU3D, evaluatePendulumEscapement3D, evaluatePursuitInterceptSteering3D, evaluateRainLensCPU3D, evaluateRainLensDroplet3D, evaluateRetroCrtCPU3D, evaluateSceneForceFields3D, evaluateSceneMeteredLuminance3D, evaluateSceneSurfaceCarriers3D, evaluateScreenSpaceGiBounce3D, evaluateShBasis3D, evaluateShIrradiance3D, evaluateSliderCrank3D, evaluateSocialForceSteering3D, evaluateSpeedLinesCPU3D, evaluateSpeedLinesPattern3D, evaluateSphericalCapSubmergence3D, evaluateSplineFrenetFrame3D, evaluateStainedGlassCPU3D, evaluateStructuralLoadPropagation3D, evaluateSunSkyBalance3D, evaluateSurfaceCarrierMotion3D, evaluateSyntheticMocapPerformance25D, evaluateTaaYCoCgClampCPU3D, evaluateTacticalVisionCPU3D, evaluateTerrainSplatWeights3D, evaluateTiltShiftFactor3D, evaluateToneMappingCPU3D, evaluateToonShading3D, evaluateTrafficSignalCycle3D, evaluateVisemeWeightsFromSpeech25D, evaluateVitalityWave3D, evaluateVoronoiFacet3D, evaluateWeatherParticlePosition3D, evaluateWetSurfaceCPU3D, evaluateWetSurfaceRipple3D, evaluateWoodblockPrintCPU3D, evaluateWoodblockQuantize3D, extractFrustumPlanes3D, extractHeadEulerFromTransformMatrix25D, extractIsoSurfaceGeometry3D, filterLive2DMocapPose25D, fireProjectile3D, fractureGeometry3D, generateAutoLodChain3D, isKnownOptionKey3D, isRgbaFrameBlank3D, isSoftwareWebGpuAdapter3D, isSphereOccluded3D, isSphereOccludedByBox3D, lerpSh3D, mat4ComposeBasis, mat4ComposeEulerXYZ, mat4ComposeQuaternionTRS, mat4Identity, mat4Invert3D, mat4LookAt, mat4Multiply, mat4OrthoZO, mat4PerspectiveZO, measureVectorText3D, mergeStaticMeshes3D, mergeSubMeshGeometries3D, meterRgbaLuminance3D, packL1ProbeExitanceCorners3D, packLutToHaldRgba8_3D, parseCubeLut3D, parseHdrRgbe, parsePortraitDeformTune25D, projectAtmosphericSkyToSh3D, projectDecalGeometry3D, projectHdrToSh3D, projectWorldToScreen3D, radicalInverseVdC3D, raycastAllBatchedMesh3D, raycastAllInstancedMesh3D, raycastBatchedMesh3D, raycastGeometry3D, raycastInstancedMesh3D, raycastMesh3D, raycastMeshBvh3D, raycastTerrain3D, renderPbrSceneToMp4, renderScene3DFallbackCanvas2D, renderScene3DFallbackRgba, resetDeformedGeometry3D, resetLive2DMocapFilterBank25D, resetPortraitRigState25D, resolvePortraitDeformTune25D, rgbToYCoCg3D, sampleMatcapTextureLinear3D, sampleTerrainHeight3D, sampleTerrainNormal3D, sampleToonRampLinear3D, scaleSh3D, scatterTerrainFoliage3D, screenToRay3D, serializeCraftPortraitBundleJson25D, simplifyGeometry3D, simplifyGeometryWithStats3D, solveArkitBlendshapesToLive2D25D, solveBallisticLaunchVelocity3D, solveFabrikChain3D, stepAutoExposureEv3D, stepBoidsFlock3D, stepClothSimulation3D, stepDampedAngularSpring3D, stepPortraitPhysics25D, stepProjectiles3D, structuralFailureCodeToReason3D, testSphereFrustum3D, transformBoundingSphere3D, tubeLightToAreaLight3D, updateBillboardMaterial3D, updateFatLineMaterial3D, updateFoliageTrample3D, updateGerstnerOceanGeometry, updateLensFlareMaterial3D, updatePortraitCompositeGeometry25D, updateTerrainGeometry3D, updateTrailMaterial3D, updateTriplanarMaterial3D, updateVolumetricSpotConeMaterial3D, updateWaterMaterial3D, updateWeatherMaterial3D, writeBoidsFlockToInstancedMesh3D, writeProjectilesToInstancedMesh3D, yCoCgToRgb3D };
+export { BACKEND_CAPABILITIES_3D, BatchedMesh3D, CHIBI_BLUSH_STYLES_3D, CHIBI_BROW_STYLES_3D, CHIBI_EYE_STYLES_3D, CHIBI_MOUTH_STYLES_3D, CUBEMAP_FACE_DIRECTIONS_3D, CatmullRomCurve3D, CubicBezierCurve3D, DEFAULT_OCEAN_WAVES_3D, DEFAULT_PORTRAIT_DEFORM_TUNE_25D, DEFAULT_SHADOW_MAP_SIZE_3D, InstancedMesh3D, KIT_DEFAULT_SEED_3D, LineSegments3D, MATCAP_PRESETS_3D, MAX_BATCHED_INSTANCES_3D, MAX_BATCHED_POOL_VERTICES_3D, MAX_CROWD_CLIPS_3D, MAX_GPU_MORPH_TARGETS_3D, MAX_PUNCTUAL_LIGHTS_3D, MAX_RECT_AREA_LIGHTS_3D, Mesh3D, Node3D, OneEuroFilter25D, OrthographicCamera3D, PORTRAIT_DEFORM_TUNE_KEYS_25D, POSTFX_ENABLE_CONVENTION_3D, PerspectiveCamera3D, PhysicalMaterial3D, SCENE_KIT_PRESET_FACTS_3D, SCENE_OPTION_KEYS_3D, SH_BAND_COUNT_3D, SH_FLOAT_COUNT_3D, Scene3D, ShaderMaterial3D, SkinnedMesh3D, TOON_RAMP_PRESETS_3D, addDirectionalLightToSh3D, addGeometryGroup3D, angularVectorToQuat3D, applyKitSeedVariation3D, applyMorphTargets3D, backendSupports3D, bakeEquirectHdrFromCubemapFaces3D, bakeNormalMapFromHeight3D, bakeSkinnedCrowd3D, buildMeshBvh3D, buildTrailGeometry3D, captureMocapNeutralCalibration25D, clearGeometryGroups3D, clearMeshBvh3D, clearProjectiles3D, clipGeometryByPlane3D, colorToLinearRgb, composeChibiFaceTextureRgba3D, computeAerodynamicFlightQuat3D, computeAirshipPortFocalPointLocal3D, computeAnamorphicBloomStepUv3D, computeArchiveFocalPointLocal3D, computeAtmosphericFogFactor3D, computeAtmosphericSkyColor3D, computeBoxParallaxDirection3D, computeBrownConradyAutoScale3D, computeCampFocalPointLocal3D, computeCanonicalGaitPhases3D, computeCatenaryAttachmentPointsLocal3D, computeCivicFocalPointLocal3D, computeConservatoryFocalPointLocal3D, computeDojoKitFocalPointLocal3D, computeFloraApexPointLocal3D, computeFootSlopeAlignmentQuat3D, computeForgeHearthPointLocal3D, computeGeometryBounds3D, computeHaltonJitter2D, computeHarborAnchorPointLocal3D, computeHitImpulseTorqueAxis3D, computeKitShape3D, computeLensFlareElements3D, computeManifoldBasis3D, computeMarketFocalPointLocal3D, computeMechanismHandlePointLocal3D, computeNormalMat3Cols, computeObservatoryFocalPointLocal3D, computePagodaFocalPointLocal3D, computeParallelTransportFrames3D, computeQuarryFocalPointLocal3D, computeRailwayFocalPointLocal3D, computeRectAreaLight3D, computeReflectionCamera3D, computeReprojectedMotionVector3D, computeRoadsideFocalPointLocal3D, computeServiceCraftFocalPointLocal3D, computeSiegeMuzzlePointLocal3D, computeSignedMeshVolume3D, computeSpatialHudAnchor3D, computeSpotLightBoundingSphere3D, computeSunScreenProjection3D, computeTargetAutoExposure3D, computeThinLensCoc3D, computeTransitFocalPointLocal3D, computeTubeLight3D, computeUrbanBlockFocalPointLocal3D, computeVertexNormals, createActuatorMotionSample3D, createArcLengthSplineTable3D, createBeaconStakeRig3D, createBicycleDriftState3D, createBillboardMaterial3D, createBillboardQuadGeometry3D, createBladeClashOutcome3D, createBogieChordTrackSample3D, createBoidAgentGeometry3D, createBoidsFlock3D, createBoxGeometry, createBraidedRopeGeometry, createCapsuleGeometry, createCatenaryCableGeometry3D, createCinemaLut3D, createClothGeometry3D, createClothSimulation3D, createCombatMaaiDecision3D, createComputeKernel3D, createConeGeometry, createCylinderGeometry, createExplorerRig3D, createExtrudeSplineGeometry, createFatLineGeometry3D, createFatLineMaterial3D, createFoliageMaterial3D, createGeodesicCageLines, createGpuIndirectCuller3D, createGrassBladeGeometry3D, createHelicopterFlightState3D, createIcosphereGeometry, createIsoSurfaceScratch3D, createLatheGeometry, createLensFlareGeometry3D, createLensFlareMaterial3D, createLive2DMocapFilterBank25D, createMeshSurfaceSampler3D, createMetaballGeometry3D, createModularBuildingGeometry3D, createOceanMaterial3D, createParametricSurfaceGeometry, createPlaneGeometry, createPortraitCompositeGeometry25D, createPortraitRigState25D, createPostProcessPass3D, createProceduralAirshipPortGeometry3D, createProceduralArchiveGeometry3D, createProceduralBillboardAtlas3D, createProceduralCampGeometry3D, createProceduralCivicKitGeometry3D, createProceduralConservatoryGeometry3D, createProceduralDojoKitGeometry3D, createProceduralFloraGeometry3D, createProceduralForgeGeometry3D, createProceduralHarborGeometry3D, createProceduralMarketGeometry3D, createProceduralMatcapTexture3D, createProceduralMechanismGeometry3D, createProceduralObservatoryGeometry3D, createProceduralPagodaGeometry3D, createProceduralPortraitBundle25D, createProceduralPropGeometry3D, createProceduralQuarryGeometry3D, createProceduralRailwayKitGeometry3D, createProceduralRoadsideKitGeometry3D, createProceduralRockGeometry3D, createProceduralServiceCraftGeometry3D, createProceduralSiegeGeometry3D, createProceduralStudioHdr3D, createProceduralTerrainAtlas3D, createProceduralToonRampTexture3D, createProceduralTransitGeometry3D, createProceduralTreeGeometry3D, createProceduralTriplanarTextures3D, createProceduralUrbanBlockGeometry3D, createProfileSweepGeometry3D, createProjectileGeometry3D, createProjectilePool3D, createRainLensDropletSample3D, createRenderTarget3D, createRingGeometry, createRoadTrackGeometry3D, createRopeCoilGeometry, createSdfTextTexture3D, createSoftwareFallbackGpuDeviceShim3D, createSolvedLive2DMocapPose25D, createSphereGeometry, createSphericalHarmonics3D, createStaircaseGeometry3D, createStorageBuffer3D, createStructuralPropagationScratch3D, createSurfaceCarrierSample3D, createTerrainGeometry3D, createTerrainMaterial3D, createText3DGeometry, createTorusGeometry, createTorusKnotGeometry, createTrafficSignalCycleSample3D, createTrailMaterial3D, createTriplanarMaterial3D, createTriplanarShaderHook3D, createTubeGeometry, createVolumetricSpotConeGeometry3D, createVolumetricSpotConeMaterial3D, createWaterMaterial3D, createWeatherGeometry3D, createWeatherMaterial3D, createWebGl2PbrRenderer, createWebGpuPbrRenderer, createWireBoxLines3D, csgBoolean3D, csgIntersect3D, csgSubtract3D, csgUnion3D, decodeBillboardTileOpacity3D, decodeBloomTintPacked3D, decodeCrowdAnimParam3D, deformGeometryByImpact3D, deformGeometryByRopeContact, deserializeCraftPortraitBundle25D, encodeBillboardTileOpacity3D, encodeBloomTintPacked3D, encodeCrowdAnimParam3D, encodeCubeLut3D, encodeHdrRgbe, evToExposureLinear3D, evalCatmullRom3D, evalCatmullRomTangent3D, evalCubicBezier3D, evalCubicBezierTangent3D, evalGerstnerOcean3D, evalHandOverHandHeave, evaluateActuatorMotion3D, evaluateArmReachIk3D, evaluateBayer8x8Threshold3D, evaluateBicycleDriftStep3D, evaluateBladeClashOutcome3D, evaluateBogieChordTrack3D, evaluateBrownConradyUv3D, evaluateCamLifter3D, evaluateCasSharpenCPU3D, evaluateCatenaryPoint3D, evaluateCelShadeBand3D, evaluateCelShadeCPU3D, evaluateColorBlindnessCPU3D, evaluateColorLut3D, evaluateCombatMaaiDecision3D, evaluateConstrainedLookAtQuat3D, evaluateCrosshatchDensity3D, evaluateCrosshatchInkCPU3D, evaluateCrowdVertexSampleCPU3D, evaluateDuotonePrintCPU3D, evaluateFilmHalationCPU3D, evaluateFootGroundIk3D, evaluateForceFieldVector3D, evaluateGaitPhaseFootTarget3D, evaluateGearTrainAngle3D, evaluateGerstnerWave3D, evaluateGpuSkinVertexCPU3D, evaluateGroundEffectGain3D, evaluateHalftoneDotCoverage3D, evaluateHalftoneScreenCPU3D, evaluateHeatHazeCPU3D, evaluateHeatHazeOffset3D, evaluateHelicopterFlightStep3D, evaluateIdmCarFollowing3D, evaluateIgnTriangularDither3D, evaluateJointVolumeCompensationScale3D, evaluateKuwaharaSectorWeights3D, evaluateMatcapUv3D, evaluateMetaballField3D, evaluateMultiBounceAo3D, evaluateMultiPontoonBuoyancy3D, evaluateOrderedDitherCPU3D, evaluatePendulumEscapement3D, evaluatePursuitInterceptSteering3D, evaluateRainLensCPU3D, evaluateRainLensDroplet3D, evaluateRetroCrtCPU3D, evaluateSceneForceFields3D, evaluateSceneMeteredLuminance3D, evaluateSceneSurfaceCarriers3D, evaluateScreenSpaceGiBounce3D, evaluateShBasis3D, evaluateShIrradiance3D, evaluateSliderCrank3D, evaluateSocialForceSteering3D, evaluateSpeedLinesCPU3D, evaluateSpeedLinesPattern3D, evaluateSphericalCapSubmergence3D, evaluateSplineFrenetFrame3D, evaluateStainedGlassCPU3D, evaluateStructuralLoadPropagation3D, evaluateSunSkyBalance3D, evaluateSurfaceCarrierMotion3D, evaluateSyntheticMocapPerformance25D, evaluateTaaYCoCgClampCPU3D, evaluateTacticalVisionCPU3D, evaluateTerrainSplatWeights3D, evaluateTiltShiftFactor3D, evaluateToneMappingCPU3D, evaluateToonShading3D, evaluateTrafficSignalCycle3D, evaluateVisemeWeightsFromSpeech25D, evaluateVitalityWave3D, evaluateVoronoiFacet3D, evaluateWeatherParticlePosition3D, evaluateWetSurfaceCPU3D, evaluateWetSurfaceRipple3D, evaluateWoodblockPrintCPU3D, evaluateWoodblockQuantize3D, extractFrustumPlanes3D, extractHeadEulerFromTransformMatrix25D, extractIsoSurfaceGeometry3D, filterLive2DMocapPose25D, fireProjectile3D, fractureGeometry3D, generateAutoLodChain3D, getSceneKitPresetFacts3D, isKnownOptionKey3D, isRgbaFrameBlank3D, isSoftwareWebGpuAdapter3D, isSphereOccluded3D, isSphereOccludedByBox3D, lerpSh3D, mat4ComposeBasis, mat4ComposeEulerXYZ, mat4ComposeQuaternionTRS, mat4Identity, mat4Invert3D, mat4LookAt, mat4Multiply, mat4OrthoZO, mat4PerspectiveZO, measureVectorText3D, mergeStaticMeshes3D, mergeSubMeshGeometries3D, meterRgbaLuminance3D, packL1ProbeExitanceCorners3D, packLutToHaldRgba8_3D, parseCubeLut3D, parseHdrRgbe, parsePortraitDeformTune25D, projectAtmosphericSkyToSh3D, projectDecalGeometry3D, projectHdrToSh3D, projectWorldToScreen3D, radicalInverseVdC3D, raycastAllBatchedMesh3D, raycastAllInstancedMesh3D, raycastBatchedMesh3D, raycastGeometry3D, raycastInstancedMesh3D, raycastMesh3D, raycastMeshBvh3D, raycastTerrain3D, renderPbrSceneToMp4, renderScene3DFallbackCanvas2D, renderScene3DFallbackRgba, resetDeformedGeometry3D, resetLive2DMocapFilterBank25D, resetPortraitRigState25D, resolveKitVariationSeed3D, resolvePortraitDeformTune25D, resolveShadowMapSize3D, rgbToYCoCg3D, sampleMatcapTextureLinear3D, sampleTerrainHeight3D, sampleTerrainNormal3D, sampleToonRampLinear3D, scaleSh3D, scatterTerrainFoliage3D, screenToRay3D, serializeCraftPortraitBundleJson25D, simplifyGeometry3D, simplifyGeometryWithStats3D, solveArkitBlendshapesToLive2D25D, solveBallisticLaunchVelocity3D, solveFabrikChain3D, stepAutoExposureEv3D, stepBoidsFlock3D, stepClothSimulation3D, stepDampedAngularSpring3D, stepPortraitPhysics25D, stepProjectiles3D, structuralFailureCodeToReason3D, testSphereFrustum3D, transformBoundingSphere3D, transformKitShape3D, tubeLightToAreaLight3D, updateBillboardMaterial3D, updateFatLineMaterial3D, updateFoliageTrample3D, updateGerstnerOceanGeometry, updateLensFlareMaterial3D, updatePortraitCompositeGeometry25D, updateTerrainGeometry3D, updateTrailMaterial3D, updateTriplanarMaterial3D, updateVolumetricSpotConeMaterial3D, updateWaterMaterial3D, updateWeatherMaterial3D, writeBoidsFlockToInstancedMesh3D, writeProjectilesToInstancedMesh3D, yCoCgToRgb3D };

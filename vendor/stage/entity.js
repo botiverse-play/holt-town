@@ -1,4 +1,4 @@
-import { BACKEND_CAPABILITIES_3D, BatchedMesh3D, CHIBI_BLUSH_STYLES_3D, CHIBI_BROW_STYLES_3D, CHIBI_EYE_STYLES_3D, CHIBI_MOUTH_STYLES_3D, CUBEMAP_FACE_DIRECTIONS_3D, CatmullRomCurve3D, CubicBezierCurve3D, DEFAULT_PORTRAIT_DEFORM_TUNE_25D, InstancedMesh3D, LineSegments3D, MATCAP_PRESETS_3D, MAX_BATCHED_INSTANCES_3D, MAX_BATCHED_POOL_VERTICES_3D, MAX_GPU_MORPH_TARGETS_3D, MAX_PUNCTUAL_LIGHTS_3D, MAX_RECT_AREA_LIGHTS_3D, Mesh3D, OneEuroFilter25D, OrthographicCamera3D, PORTRAIT_DEFORM_TUNE_KEYS_25D, POSTFX_ENABLE_CONVENTION_3D, PerspectiveCamera3D, PhysicalMaterial3D, SCENE_OPTION_KEYS_3D, SH_BAND_COUNT_3D, SH_FLOAT_COUNT_3D, Scene3D, ShaderMaterial3D, SkinnedMesh3D, TOON_RAMP_PRESETS_3D, addDirectionalLightToSh3D, addGeometryGroup3D, angularVectorToQuat3D, applyMorphTargets3D, backendSupports3D, bakeEquirectHdrFromCubemapFaces3D, bakeNormalMapFromHeight3D, bakeSkinnedCrowd3D, buildMeshBvh3D, buildTrailGeometry3D, captureMocapNeutralCalibration25D, clearGeometryGroups3D, clearMeshBvh3D, clearProjectiles3D, clipGeometryByPlane3D, colorToLinearRgb, composeChibiFaceTextureRgba3D, computeAerodynamicFlightQuat3D, computeAirshipPortFocalPointLocal3D, computeAnamorphicBloomStepUv3D, computeArchiveFocalPointLocal3D, computeAtmosphericFogFactor3D, computeAtmosphericSkyColor3D, computeBoxParallaxDirection3D, computeBrownConradyAutoScale3D, computeCampFocalPointLocal3D, computeCanonicalGaitPhases3D, computeCatenaryAttachmentPointsLocal3D, computeCivicFocalPointLocal3D, computeConservatoryFocalPointLocal3D, computeDojoKitFocalPointLocal3D, computeFloraApexPointLocal3D, computeFootSlopeAlignmentQuat3D, computeForgeHearthPointLocal3D, computeGeometryBounds3D, computeHaltonJitter2D, computeHarborAnchorPointLocal3D, computeHitImpulseTorqueAxis3D, computeLensFlareElements3D, computeManifoldBasis3D, computeMarketFocalPointLocal3D, computeMechanismHandlePointLocal3D, computeObservatoryFocalPointLocal3D, computePagodaFocalPointLocal3D, computeParallelTransportFrames3D, computeQuarryFocalPointLocal3D, computeRailwayFocalPointLocal3D, computeRectAreaLight3D, computeReflectionCamera3D, computeReprojectedMotionVector3D, computeRoadsideFocalPointLocal3D, computeServiceCraftFocalPointLocal3D, computeSiegeMuzzlePointLocal3D, computeSignedMeshVolume3D, computeSpatialHudAnchor3D, computeSpotLightBoundingSphere3D, computeSunScreenProjection3D, computeTargetAutoExposure3D, computeThinLensCoc3D, computeTransitFocalPointLocal3D, computeTubeLight3D, computeUrbanBlockFocalPointLocal3D, createActuatorMotionSample3D, createArcLengthSplineTable3D, createBicycleDriftState3D, createBillboardMaterial3D, createBillboardQuadGeometry3D, createBladeClashOutcome3D, createBogieChordTrackSample3D, createBoidAgentGeometry3D, createBoidsFlock3D, createBoxGeometry, createCapsuleGeometry, createCatenaryCableGeometry3D, createCinemaLut3D, createClothGeometry3D, createClothSimulation3D, createCombatMaaiDecision3D, createComputeKernel3D, createConeGeometry, createCylinderGeometry, createExtrudeSplineGeometry, createFatLineGeometry3D, createFatLineMaterial3D, createFoliageMaterial3D, createGpuIndirectCuller3D, createGrassBladeGeometry3D, createHelicopterFlightState3D, createIcosphereGeometry, createIsoSurfaceScratch3D, createLatheGeometry, createLensFlareGeometry3D, createLensFlareMaterial3D, createLive2DMocapFilterBank25D, createMeshSurfaceSampler3D, createMetaballGeometry3D, createModularBuildingGeometry3D, createParametricSurfaceGeometry, createPlaneGeometry, createPortraitCompositeGeometry25D, createPortraitRigState25D, createPostProcessPass3D, createProceduralAirshipPortGeometry3D, createProceduralArchiveGeometry3D, createProceduralBillboardAtlas3D, createProceduralCampGeometry3D, createProceduralCivicKitGeometry3D, createProceduralConservatoryGeometry3D, createProceduralDojoKitGeometry3D, createProceduralFloraGeometry3D, createProceduralForgeGeometry3D, createProceduralHarborGeometry3D, createProceduralMarketGeometry3D, createProceduralMatcapTexture3D, createProceduralMechanismGeometry3D, createProceduralObservatoryGeometry3D, createProceduralPagodaGeometry3D, createProceduralPortraitBundle25D, createProceduralPropGeometry3D, createProceduralQuarryGeometry3D, createProceduralRailwayKitGeometry3D, createProceduralRoadsideKitGeometry3D, createProceduralRockGeometry3D, createProceduralServiceCraftGeometry3D, createProceduralSiegeGeometry3D, createProceduralStudioHdr3D, createProceduralTerrainAtlas3D, createProceduralToonRampTexture3D, createProceduralTransitGeometry3D, createProceduralTreeGeometry3D, createProceduralTriplanarTextures3D, createProceduralUrbanBlockGeometry3D, createProfileSweepGeometry3D, createProjectileGeometry3D, createProjectilePool3D, createRainLensDropletSample3D, createRenderTarget3D, createRingGeometry, createRoadTrackGeometry3D, createSdfTextTexture3D, createSoftwareFallbackGpuDeviceShim3D, createSolvedLive2DMocapPose25D, createSphereGeometry, createSphericalHarmonics3D, createStaircaseGeometry3D, createStorageBuffer3D, createStructuralPropagationScratch3D, createSurfaceCarrierSample3D, createTerrainGeometry3D, createTerrainMaterial3D, createText3DGeometry, createTorusGeometry, createTorusKnotGeometry, createTrafficSignalCycleSample3D, createTrailMaterial3D, createTriplanarMaterial3D, createTriplanarShaderHook3D, createTubeGeometry, createVolumetricSpotConeGeometry3D, createVolumetricSpotConeMaterial3D, createWaterMaterial3D, createWeatherGeometry3D, createWeatherMaterial3D, createWebGl2PbrRenderer, createWebGpuPbrRenderer, csgBoolean3D, csgIntersect3D, csgSubtract3D, csgUnion3D, decodeBillboardTileOpacity3D, decodeBloomTintPacked3D, decodeCrowdAnimParam3D, deserializeCraftPortraitBundle25D, encodeBillboardTileOpacity3D, encodeBloomTintPacked3D, encodeCrowdAnimParam3D, encodeCubeLut3D, encodeHdrRgbe, evToExposureLinear3D, evalCatmullRom3D, evalCatmullRomTangent3D, evalCubicBezier3D, evalCubicBezierTangent3D, evaluateActuatorMotion3D, evaluateArmReachIk3D, evaluateBayer8x8Threshold3D, evaluateBicycleDriftStep3D, evaluateBladeClashOutcome3D, evaluateBogieChordTrack3D, evaluateBrownConradyUv3D, evaluateCamLifter3D, evaluateCasSharpenCPU3D, evaluateCatenaryPoint3D, evaluateCelShadeBand3D, evaluateCelShadeCPU3D, evaluateColorBlindnessCPU3D, evaluateColorLut3D, evaluateCombatMaaiDecision3D, evaluateConstrainedLookAtQuat3D, evaluateCrosshatchDensity3D, evaluateCrosshatchInkCPU3D, evaluateCrowdVertexSampleCPU3D, evaluateDuotonePrintCPU3D, evaluateFilmHalationCPU3D, evaluateFootGroundIk3D, evaluateForceFieldVector3D, evaluateGaitPhaseFootTarget3D, evaluateGearTrainAngle3D, evaluateGerstnerWave3D, evaluateGpuSkinVertexCPU3D, evaluateGroundEffectGain3D, evaluateHalftoneDotCoverage3D, evaluateHalftoneScreenCPU3D, evaluateHeatHazeCPU3D, evaluateHeatHazeOffset3D, evaluateHelicopterFlightStep3D, evaluateIdmCarFollowing3D, evaluateIgnTriangularDither3D, evaluateJointVolumeCompensationScale3D, evaluateKuwaharaSectorWeights3D, evaluateMatcapUv3D, evaluateMetaballField3D, evaluateMultiBounceAo3D, evaluateMultiPontoonBuoyancy3D, evaluateOrderedDitherCPU3D, evaluatePendulumEscapement3D, evaluatePursuitInterceptSteering3D, evaluateRainLensCPU3D, evaluateRainLensDroplet3D, evaluateRetroCrtCPU3D, evaluateSceneForceFields3D, evaluateSceneMeteredLuminance3D, evaluateSceneSurfaceCarriers3D, evaluateScreenSpaceGiBounce3D, evaluateShBasis3D, evaluateShIrradiance3D, evaluateSliderCrank3D, evaluateSocialForceSteering3D, evaluateSpeedLinesCPU3D, evaluateSpeedLinesPattern3D, evaluateSphericalCapSubmergence3D, evaluateSplineFrenetFrame3D, evaluateStainedGlassCPU3D, evaluateStructuralLoadPropagation3D, evaluateSunSkyBalance3D, evaluateSurfaceCarrierMotion3D, evaluateSyntheticMocapPerformance25D, evaluateTaaYCoCgClampCPU3D, evaluateTacticalVisionCPU3D, evaluateTerrainSplatWeights3D, evaluateTiltShiftFactor3D, evaluateToneMappingCPU3D, evaluateToonShading3D, evaluateTrafficSignalCycle3D, evaluateVisemeWeightsFromSpeech25D, evaluateVitalityWave3D, evaluateVoronoiFacet3D, evaluateWeatherParticlePosition3D, evaluateWetSurfaceCPU3D, evaluateWetSurfaceRipple3D, evaluateWoodblockPrintCPU3D, evaluateWoodblockQuantize3D, extractHeadEulerFromTransformMatrix25D, extractIsoSurfaceGeometry3D, filterLive2DMocapPose25D, fireProjectile3D, fractureGeometry3D, generateAutoLodChain3D, isKnownOptionKey3D, isRgbaFrameBlank3D, isSoftwareWebGpuAdapter3D, isSphereOccluded3D, isSphereOccludedByBox3D, lerpSh3D, mat4ComposeBasis, mat4ComposeQuaternionTRS, mat4Identity, mat4Invert3D, mat4LookAt, mat4Multiply, mat4OrthoZO, mat4PerspectiveZO, measureVectorText3D, mergeSubMeshGeometries3D, meterRgbaLuminance3D, packL1ProbeExitanceCorners3D, packLutToHaldRgba8_3D, parseCubeLut3D, parseHdrRgbe, parsePortraitDeformTune25D, projectAtmosphericSkyToSh3D, projectDecalGeometry3D, projectHdrToSh3D, projectWorldToScreen3D, radicalInverseVdC3D, raycastAllBatchedMesh3D, raycastAllInstancedMesh3D, raycastBatchedMesh3D, raycastGeometry3D, raycastInstancedMesh3D, raycastMesh3D, raycastMeshBvh3D, raycastTerrain3D, renderPbrSceneToMp4, renderScene3DFallbackCanvas2D, renderScene3DFallbackRgba, resetLive2DMocapFilterBank25D, resetPortraitRigState25D, resolvePortraitDeformTune25D, rgbToYCoCg3D, sampleMatcapTextureLinear3D, sampleTerrainHeight3D, sampleTerrainNormal3D, sampleToonRampLinear3D, scaleSh3D, scatterTerrainFoliage3D, screenToRay3D, serializeCraftPortraitBundleJson25D, simplifyGeometry3D, simplifyGeometryWithStats3D, solveArkitBlendshapesToLive2D25D, solveBallisticLaunchVelocity3D, solveFabrikChain3D, stepAutoExposureEv3D, stepBoidsFlock3D, stepClothSimulation3D, stepDampedAngularSpring3D, stepPortraitPhysics25D, stepProjectiles3D, structuralFailureCodeToReason3D, transformBoundingSphere3D, tubeLightToAreaLight3D, updateBillboardMaterial3D, updateFatLineMaterial3D, updateFoliageTrample3D, updateLensFlareMaterial3D, updatePortraitCompositeGeometry25D, updateTerrainGeometry3D, updateTrailMaterial3D, updateTriplanarMaterial3D, updateVolumetricSpotConeMaterial3D, updateWaterMaterial3D, updateWeatherMaterial3D, writeBoidsFlockToInstancedMesh3D, writeProjectilesToInstancedMesh3D, yCoCgToRgb3D } from "./pbr3d.js";
+import { BACKEND_CAPABILITIES_3D, BatchedMesh3D, CHIBI_BLUSH_STYLES_3D, CHIBI_BROW_STYLES_3D, CHIBI_EYE_STYLES_3D, CHIBI_MOUTH_STYLES_3D, CUBEMAP_FACE_DIRECTIONS_3D, CatmullRomCurve3D, CubicBezierCurve3D, DEFAULT_PORTRAIT_DEFORM_TUNE_25D, DEFAULT_SHADOW_MAP_SIZE_3D, InstancedMesh3D, KIT_DEFAULT_SEED_3D, LineSegments3D, MATCAP_PRESETS_3D, MAX_BATCHED_INSTANCES_3D, MAX_BATCHED_POOL_VERTICES_3D, MAX_GPU_MORPH_TARGETS_3D, MAX_PUNCTUAL_LIGHTS_3D, MAX_RECT_AREA_LIGHTS_3D, Mesh3D, OneEuroFilter25D, OrthographicCamera3D, PORTRAIT_DEFORM_TUNE_KEYS_25D, POSTFX_ENABLE_CONVENTION_3D, PerspectiveCamera3D, PhysicalMaterial3D, SCENE_KIT_PRESET_FACTS_3D, SCENE_OPTION_KEYS_3D, SH_BAND_COUNT_3D, SH_FLOAT_COUNT_3D, Scene3D, ShaderMaterial3D, SkinnedMesh3D, TOON_RAMP_PRESETS_3D, addDirectionalLightToSh3D, addGeometryGroup3D, angularVectorToQuat3D, applyKitSeedVariation3D, applyMorphTargets3D, backendSupports3D, bakeEquirectHdrFromCubemapFaces3D, bakeNormalMapFromHeight3D, bakeSkinnedCrowd3D, buildMeshBvh3D, buildTrailGeometry3D, captureMocapNeutralCalibration25D, clearGeometryGroups3D, clearMeshBvh3D, clearProjectiles3D, clipGeometryByPlane3D, colorToLinearRgb, composeChibiFaceTextureRgba3D, computeAerodynamicFlightQuat3D, computeAirshipPortFocalPointLocal3D, computeAnamorphicBloomStepUv3D, computeArchiveFocalPointLocal3D, computeAtmosphericFogFactor3D, computeAtmosphericSkyColor3D, computeBoxParallaxDirection3D, computeBrownConradyAutoScale3D, computeCampFocalPointLocal3D, computeCanonicalGaitPhases3D, computeCatenaryAttachmentPointsLocal3D, computeCivicFocalPointLocal3D, computeConservatoryFocalPointLocal3D, computeDojoKitFocalPointLocal3D, computeFloraApexPointLocal3D, computeFootSlopeAlignmentQuat3D, computeForgeHearthPointLocal3D, computeGeometryBounds3D, computeHaltonJitter2D, computeHarborAnchorPointLocal3D, computeHitImpulseTorqueAxis3D, computeKitShape3D, computeLensFlareElements3D, computeManifoldBasis3D, computeMarketFocalPointLocal3D, computeMechanismHandlePointLocal3D, computeObservatoryFocalPointLocal3D, computePagodaFocalPointLocal3D, computeParallelTransportFrames3D, computeQuarryFocalPointLocal3D, computeRailwayFocalPointLocal3D, computeRectAreaLight3D, computeReflectionCamera3D, computeReprojectedMotionVector3D, computeRoadsideFocalPointLocal3D, computeServiceCraftFocalPointLocal3D, computeSiegeMuzzlePointLocal3D, computeSignedMeshVolume3D, computeSpatialHudAnchor3D, computeSpotLightBoundingSphere3D, computeSunScreenProjection3D, computeTargetAutoExposure3D, computeThinLensCoc3D, computeTransitFocalPointLocal3D, computeTubeLight3D, computeUrbanBlockFocalPointLocal3D, createActuatorMotionSample3D, createArcLengthSplineTable3D, createBicycleDriftState3D, createBillboardMaterial3D, createBillboardQuadGeometry3D, createBladeClashOutcome3D, createBogieChordTrackSample3D, createBoidAgentGeometry3D, createBoidsFlock3D, createBoxGeometry, createCapsuleGeometry, createCatenaryCableGeometry3D, createCinemaLut3D, createClothGeometry3D, createClothSimulation3D, createCombatMaaiDecision3D, createComputeKernel3D, createConeGeometry, createCylinderGeometry, createExtrudeSplineGeometry, createFatLineGeometry3D, createFatLineMaterial3D, createFoliageMaterial3D, createGpuIndirectCuller3D, createGrassBladeGeometry3D, createHelicopterFlightState3D, createIcosphereGeometry, createIsoSurfaceScratch3D, createLatheGeometry, createLensFlareGeometry3D, createLensFlareMaterial3D, createLive2DMocapFilterBank25D, createMeshSurfaceSampler3D, createMetaballGeometry3D, createModularBuildingGeometry3D, createParametricSurfaceGeometry, createPlaneGeometry, createPortraitCompositeGeometry25D, createPortraitRigState25D, createPostProcessPass3D, createProceduralAirshipPortGeometry3D, createProceduralArchiveGeometry3D, createProceduralBillboardAtlas3D, createProceduralCampGeometry3D, createProceduralCivicKitGeometry3D, createProceduralConservatoryGeometry3D, createProceduralDojoKitGeometry3D, createProceduralFloraGeometry3D, createProceduralForgeGeometry3D, createProceduralHarborGeometry3D, createProceduralMarketGeometry3D, createProceduralMatcapTexture3D, createProceduralMechanismGeometry3D, createProceduralObservatoryGeometry3D, createProceduralPagodaGeometry3D, createProceduralPortraitBundle25D, createProceduralPropGeometry3D, createProceduralQuarryGeometry3D, createProceduralRailwayKitGeometry3D, createProceduralRoadsideKitGeometry3D, createProceduralRockGeometry3D, createProceduralServiceCraftGeometry3D, createProceduralSiegeGeometry3D, createProceduralStudioHdr3D, createProceduralTerrainAtlas3D, createProceduralToonRampTexture3D, createProceduralTransitGeometry3D, createProceduralTreeGeometry3D, createProceduralTriplanarTextures3D, createProceduralUrbanBlockGeometry3D, createProfileSweepGeometry3D, createProjectileGeometry3D, createProjectilePool3D, createRainLensDropletSample3D, createRenderTarget3D, createRingGeometry, createRoadTrackGeometry3D, createSdfTextTexture3D, createSoftwareFallbackGpuDeviceShim3D, createSolvedLive2DMocapPose25D, createSphereGeometry, createSphericalHarmonics3D, createStaircaseGeometry3D, createStorageBuffer3D, createStructuralPropagationScratch3D, createSurfaceCarrierSample3D, createTerrainGeometry3D, createTerrainMaterial3D, createText3DGeometry, createTorusGeometry, createTorusKnotGeometry, createTrafficSignalCycleSample3D, createTrailMaterial3D, createTriplanarMaterial3D, createTriplanarShaderHook3D, createTubeGeometry, createVolumetricSpotConeGeometry3D, createVolumetricSpotConeMaterial3D, createWaterMaterial3D, createWeatherGeometry3D, createWeatherMaterial3D, createWebGl2PbrRenderer, createWebGpuPbrRenderer, csgBoolean3D, csgIntersect3D, csgSubtract3D, csgUnion3D, decodeBillboardTileOpacity3D, decodeBloomTintPacked3D, decodeCrowdAnimParam3D, deserializeCraftPortraitBundle25D, encodeBillboardTileOpacity3D, encodeBloomTintPacked3D, encodeCrowdAnimParam3D, encodeCubeLut3D, encodeHdrRgbe, evToExposureLinear3D, evalCatmullRom3D, evalCatmullRomTangent3D, evalCubicBezier3D, evalCubicBezierTangent3D, evaluateActuatorMotion3D, evaluateArmReachIk3D, evaluateBayer8x8Threshold3D, evaluateBicycleDriftStep3D, evaluateBladeClashOutcome3D, evaluateBogieChordTrack3D, evaluateBrownConradyUv3D, evaluateCamLifter3D, evaluateCasSharpenCPU3D, evaluateCatenaryPoint3D, evaluateCelShadeBand3D, evaluateCelShadeCPU3D, evaluateColorBlindnessCPU3D, evaluateColorLut3D, evaluateCombatMaaiDecision3D, evaluateConstrainedLookAtQuat3D, evaluateCrosshatchDensity3D, evaluateCrosshatchInkCPU3D, evaluateCrowdVertexSampleCPU3D, evaluateDuotonePrintCPU3D, evaluateFilmHalationCPU3D, evaluateFootGroundIk3D, evaluateForceFieldVector3D, evaluateGaitPhaseFootTarget3D, evaluateGearTrainAngle3D, evaluateGerstnerWave3D, evaluateGpuSkinVertexCPU3D, evaluateGroundEffectGain3D, evaluateHalftoneDotCoverage3D, evaluateHalftoneScreenCPU3D, evaluateHeatHazeCPU3D, evaluateHeatHazeOffset3D, evaluateHelicopterFlightStep3D, evaluateIdmCarFollowing3D, evaluateIgnTriangularDither3D, evaluateJointVolumeCompensationScale3D, evaluateKuwaharaSectorWeights3D, evaluateMatcapUv3D, evaluateMetaballField3D, evaluateMultiBounceAo3D, evaluateMultiPontoonBuoyancy3D, evaluateOrderedDitherCPU3D, evaluatePendulumEscapement3D, evaluatePursuitInterceptSteering3D, evaluateRainLensCPU3D, evaluateRainLensDroplet3D, evaluateRetroCrtCPU3D, evaluateSceneForceFields3D, evaluateSceneMeteredLuminance3D, evaluateSceneSurfaceCarriers3D, evaluateScreenSpaceGiBounce3D, evaluateShBasis3D, evaluateShIrradiance3D, evaluateSliderCrank3D, evaluateSocialForceSteering3D, evaluateSpeedLinesCPU3D, evaluateSpeedLinesPattern3D, evaluateSphericalCapSubmergence3D, evaluateSplineFrenetFrame3D, evaluateStainedGlassCPU3D, evaluateStructuralLoadPropagation3D, evaluateSunSkyBalance3D, evaluateSurfaceCarrierMotion3D, evaluateSyntheticMocapPerformance25D, evaluateTaaYCoCgClampCPU3D, evaluateTacticalVisionCPU3D, evaluateTerrainSplatWeights3D, evaluateTiltShiftFactor3D, evaluateToneMappingCPU3D, evaluateToonShading3D, evaluateTrafficSignalCycle3D, evaluateVisemeWeightsFromSpeech25D, evaluateVitalityWave3D, evaluateVoronoiFacet3D, evaluateWeatherParticlePosition3D, evaluateWetSurfaceCPU3D, evaluateWetSurfaceRipple3D, evaluateWoodblockPrintCPU3D, evaluateWoodblockQuantize3D, extractHeadEulerFromTransformMatrix25D, extractIsoSurfaceGeometry3D, filterLive2DMocapPose25D, fireProjectile3D, fractureGeometry3D, generateAutoLodChain3D, getSceneKitPresetFacts3D, isKnownOptionKey3D, isRgbaFrameBlank3D, isSoftwareWebGpuAdapter3D, isSphereOccluded3D, isSphereOccludedByBox3D, lerpSh3D, mat4ComposeBasis, mat4ComposeQuaternionTRS, mat4Identity, mat4Invert3D, mat4LookAt, mat4Multiply, mat4OrthoZO, mat4PerspectiveZO, measureVectorText3D, mergeSubMeshGeometries3D, meterRgbaLuminance3D, packL1ProbeExitanceCorners3D, packLutToHaldRgba8_3D, parseCubeLut3D, parseHdrRgbe, parsePortraitDeformTune25D, projectAtmosphericSkyToSh3D, projectDecalGeometry3D, projectHdrToSh3D, projectWorldToScreen3D, radicalInverseVdC3D, raycastAllBatchedMesh3D, raycastAllInstancedMesh3D, raycastBatchedMesh3D, raycastGeometry3D, raycastInstancedMesh3D, raycastMesh3D, raycastMeshBvh3D, raycastTerrain3D, renderPbrSceneToMp4, renderScene3DFallbackCanvas2D, renderScene3DFallbackRgba, resetLive2DMocapFilterBank25D, resetPortraitRigState25D, resolveKitVariationSeed3D, resolvePortraitDeformTune25D, resolveShadowMapSize3D, rgbToYCoCg3D, sampleMatcapTextureLinear3D, sampleTerrainHeight3D, sampleTerrainNormal3D, sampleToonRampLinear3D, scaleSh3D, scatterTerrainFoliage3D, screenToRay3D, serializeCraftPortraitBundleJson25D, simplifyGeometry3D, simplifyGeometryWithStats3D, solveArkitBlendshapesToLive2D25D, solveBallisticLaunchVelocity3D, solveFabrikChain3D, stepAutoExposureEv3D, stepBoidsFlock3D, stepClothSimulation3D, stepDampedAngularSpring3D, stepPortraitPhysics25D, stepProjectiles3D, structuralFailureCodeToReason3D, transformBoundingSphere3D, transformKitShape3D, tubeLightToAreaLight3D, updateBillboardMaterial3D, updateFatLineMaterial3D, updateFoliageTrample3D, updateLensFlareMaterial3D, updatePortraitCompositeGeometry25D, updateTerrainGeometry3D, updateTrailMaterial3D, updateTriplanarMaterial3D, updateVolumetricSpotConeMaterial3D, updateWaterMaterial3D, updateWeatherMaterial3D, writeBoidsFlockToInstancedMesh3D, writeProjectilesToInstancedMesh3D, yCoCgToRgb3D } from "./pbr3d.js";
 import { SPEED_OF_SOUND_3D, SpatialAudioMixer3D, computeSpatialAudio3D, encodeStereoWavPcm16, renderSpatialAudioClip3D } from "./audio.js";
 import { t as _defineProperty } from "./defineProperty-V_h3eZNW.js";
 import { g as parseColor } from "./types-ByQrZXka.js";
@@ -8741,6 +8741,95 @@ var ProceduralFloraRenderer3D = class ProceduralFloraRenderer3D extends Componen
 		c.enabled = this.enabled;
 	}
 };
+// src/entity/kits/kit-shape.ts
+const shapeCache = /* @__PURE__ */ new WeakMap();
+function copyShape(shape) {
+	return {
+		bounds: {
+			min: [
+				shape.bounds.min[0],
+				shape.bounds.min[1],
+				shape.bounds.min[2]
+			],
+			max: [
+				shape.bounds.max[0],
+				shape.bounds.max[1],
+				shape.bounds.max[2]
+			]
+		},
+		size: [
+			shape.size[0],
+			shape.size[1],
+			shape.size[2]
+		],
+		colliders: shape.colliders.map((c) => c.shape === "cylinder" ? {
+			shape: "cylinder",
+			center: [
+				c.center[0],
+				c.center[1],
+				c.center[2]
+			],
+			radius: c.radius,
+			height: c.height
+		} : {
+			shape: "box",
+			min: [
+				c.min[0],
+				c.min[1],
+				c.min[2]
+			],
+			max: [
+				c.max[0],
+				c.max[1],
+				c.max[2]
+			],
+			...c.yaw !== void 0 ? { yaw: c.yaw } : {}
+		}),
+		partCount: shape.partCount
+	};
+}
+/**
+* The one implementation behind `describeShape()` of every scene kit component: the bounds and the box / cylinder
+* colliders of what the kit generates now (it rebuilds first when a parameter changed). The measurement is kept per
+* component until its mesh or the options change, so asking every frame costs a copy.
+*/
+function describeKitComponentShape3D(kit, options = {}) {
+	var _options$scale, _options$clearance, _options$gap, _options$maxColliders, _geometry$version;
+	const geometry = kit.getGeometry();
+	const wm = kit.transform.worldMatrix;
+	const scale = (_options$scale = options.scale) !== null && _options$scale !== void 0 ? _options$scale : [
+		Math.hypot(wm[0], wm[1], wm[2]),
+		Math.hypot(wm[4], wm[5], wm[6]),
+		Math.hypot(wm[8], wm[9], wm[10])
+	];
+	const key = `${(_options$clearance = options.clearance) !== null && _options$clearance !== void 0 ? _options$clearance : ""}|${(_options$gap = options.gap) !== null && _options$gap !== void 0 ? _options$gap : ""}|${(_options$maxColliders = options.maxColliders) !== null && _options$maxColliders !== void 0 ? _options$maxColliders : ""}|${typeof scale === "number" ? scale : `${scale[0]},${scale[1]},${scale[2]}`}`;
+	let cached = shapeCache.get(kit);
+	const version = (_geometry$version = geometry.version) !== null && _geometry$version !== void 0 ? _geometry$version : 0;
+	if (!cached || cached.geometry !== geometry || cached.version !== version || cached.key !== key) {
+		cached = {
+			geometry,
+			version,
+			key,
+			shape: computeKitShape3D(geometry, {
+				...options,
+				scale
+			})
+		};
+		shapeCache.set(kit, cached);
+	}
+	return options.space === "world" ? transformKitShape3D(cached.shape, wm) : copyShape(cached.shape);
+}
+/**
+* `true` when a kit's current geometry parameters differ from the ones its mesh was built with, which is how a
+* field set directly (`kit.radius = 2`) is noticed without `markDirty()`.
+*/
+function kitGeometryOptionsChanged3D(built, current) {
+	if (!built) return true;
+	const a = built;
+	const b = current;
+	for (const k in b) if (a[k] !== b[k]) return true;
+	return false;
+}
 // src/entity/kits/harbor.ts
 /**
 * Parameterized 1-VBO 2-Material 3D Nautical & Dockside Harbor Renderer (`@holtjs/stage/entity`).
@@ -8788,6 +8877,7 @@ var ProceduralHarborRenderer3D = class ProceduralHarborRenderer3D extends Compon
 		_defineProperty(this, "_geometry", null);
 		_defineProperty(this, "_meshNode", null);
 		_defineProperty(this, "_dirty", true);
+		_defineProperty(this, "_builtOptions", null);
 	}
 	configure(opts = {}) {
 		if (opts.preset !== void 0) this.preset = opts.preset;
@@ -8848,14 +8938,26 @@ var ProceduralHarborRenderer3D = class ProceduralHarborRenderer3D extends Compon
 			wm[2] * lp[0] + wm[6] * lp[1] + wm[10] * lp[2] + wm[14]
 		];
 	}
+	/**
+	* Bounds and box / cylinder colliders of what this kit generates now, in its own space or, with `space: 'world'`,
+	* where it stands in the scene. Every scene kit has this method with the same result type.
+	*/
+	describeShape(options) {
+		return describeKitComponentShape3D(this, options);
+	}
+	/** Origin, facing and real size of the current preset at its default parameters (a row of `SCENE_KIT_PRESET_FACTS_3D`). */
+	getPresetFacts() {
+		return getSceneKitPresetFacts3D("harbor", this.preset);
+	}
 	rebuild(patch) {
 		if (patch) this.configure(patch);
 		this._geometry = createProceduralHarborGeometry3D(this._currentGeomOptions());
 		this._dirty = false;
+		this._builtOptions = this._currentGeomOptions();
 		return this._geometry;
 	}
 	getGeometry() {
-		if (!this._geometry || this._dirty) return this.rebuild();
+		if (!this._geometry || this._dirty || kitGeometryOptionsChanged3D(this._builtOptions, this._currentGeomOptions())) return this.rebuild();
 		return this._geometry;
 	}
 	/** @internal */
@@ -8917,6 +9019,7 @@ var ProceduralHarborRenderer3D = class ProceduralHarborRenderer3D extends Compon
 		c.enabled = this.enabled;
 	}
 };
+_defineProperty(ProceduralHarborRenderer3D, "kitName", "harbor");
 // src/entity/kits/observatory.ts
 /**
 * Parameterized 1-VBO 2-Material 3D Celestial Observatory & Astral Apparatus Renderer (`@holtjs/stage/entity`).
@@ -8963,6 +9066,7 @@ var ProceduralObservatoryRenderer3D = class ProceduralObservatoryRenderer3D exte
 		_defineProperty(this, "_geometry", null);
 		_defineProperty(this, "_meshNode", null);
 		_defineProperty(this, "_dirty", true);
+		_defineProperty(this, "_builtOptions", null);
 	}
 	configure(opts = {}) {
 		if (opts.preset !== void 0) this.preset = opts.preset;
@@ -9021,14 +9125,26 @@ var ProceduralObservatoryRenderer3D = class ProceduralObservatoryRenderer3D exte
 			wm[2] * lp[0] + wm[6] * lp[1] + wm[10] * lp[2] + wm[14]
 		];
 	}
+	/**
+	* Bounds and box / cylinder colliders of what this kit generates now, in its own space or, with `space: 'world'`,
+	* where it stands in the scene. Every scene kit has this method with the same result type.
+	*/
+	describeShape(options) {
+		return describeKitComponentShape3D(this, options);
+	}
+	/** Origin, facing and real size of the current preset at its default parameters (a row of `SCENE_KIT_PRESET_FACTS_3D`). */
+	getPresetFacts() {
+		return getSceneKitPresetFacts3D("observatory", this.preset);
+	}
 	rebuild(patch) {
 		if (patch) this.configure(patch);
 		this._geometry = createProceduralObservatoryGeometry3D(this._currentGeomOptions());
 		this._dirty = false;
+		this._builtOptions = this._currentGeomOptions();
 		return this._geometry;
 	}
 	getGeometry() {
-		if (!this._geometry || this._dirty) return this.rebuild();
+		if (!this._geometry || this._dirty || kitGeometryOptionsChanged3D(this._builtOptions, this._currentGeomOptions())) return this.rebuild();
 		return this._geometry;
 	}
 	/** @internal */
@@ -9089,6 +9205,7 @@ var ProceduralObservatoryRenderer3D = class ProceduralObservatoryRenderer3D exte
 		c.enabled = this.enabled;
 	}
 };
+_defineProperty(ProceduralObservatoryRenderer3D, "kitName", "observatory");
 // src/entity/kits/forge.ts
 /**
 * Parameterized 1-VBO 2-Material 3D Steampunk Foundry, Forge & Industrial Alchemy Renderer (`@holtjs/stage/entity`).
@@ -9135,6 +9252,7 @@ var ProceduralForgeRenderer3D = class ProceduralForgeRenderer3D extends Componen
 		_defineProperty(this, "_geometry", null);
 		_defineProperty(this, "_meshNode", null);
 		_defineProperty(this, "_dirty", true);
+		_defineProperty(this, "_builtOptions", null);
 	}
 	configure(opts = {}) {
 		if (opts.preset !== void 0) this.preset = opts.preset;
@@ -9193,14 +9311,26 @@ var ProceduralForgeRenderer3D = class ProceduralForgeRenderer3D extends Componen
 			wm[2] * lp[0] + wm[6] * lp[1] + wm[10] * lp[2] + wm[14]
 		];
 	}
+	/**
+	* Bounds and box / cylinder colliders of what this kit generates now, in its own space or, with `space: 'world'`,
+	* where it stands in the scene. Every scene kit has this method with the same result type.
+	*/
+	describeShape(options) {
+		return describeKitComponentShape3D(this, options);
+	}
+	/** Origin, facing and real size of the current preset at its default parameters (a row of `SCENE_KIT_PRESET_FACTS_3D`). */
+	getPresetFacts() {
+		return getSceneKitPresetFacts3D("forge", this.preset);
+	}
 	rebuild(patch) {
 		if (patch) this.configure(patch);
 		this._geometry = createProceduralForgeGeometry3D(this._currentGeomOptions());
 		this._dirty = false;
+		this._builtOptions = this._currentGeomOptions();
 		return this._geometry;
 	}
 	getGeometry() {
-		if (!this._geometry || this._dirty) return this.rebuild();
+		if (!this._geometry || this._dirty || kitGeometryOptionsChanged3D(this._builtOptions, this._currentGeomOptions())) return this.rebuild();
 		return this._geometry;
 	}
 	/** @internal */
@@ -9261,6 +9391,7 @@ var ProceduralForgeRenderer3D = class ProceduralForgeRenderer3D extends Componen
 		c.enabled = this.enabled;
 	}
 };
+_defineProperty(ProceduralForgeRenderer3D, "kitName", "forge");
 // src/entity/kits/siege.ts
 /**
 * Parameterized 1-VBO 2-Material 3D Medieval Siege, Castle Defense & Battlefield Renderer (`@holtjs/stage/entity`).
@@ -9307,6 +9438,7 @@ var ProceduralSiegeRenderer3D = class ProceduralSiegeRenderer3D extends Componen
 		_defineProperty(this, "_geometry", null);
 		_defineProperty(this, "_meshNode", null);
 		_defineProperty(this, "_dirty", true);
+		_defineProperty(this, "_builtOptions", null);
 	}
 	configure(opts = {}) {
 		if (opts.preset !== void 0) this.preset = opts.preset;
@@ -9365,14 +9497,26 @@ var ProceduralSiegeRenderer3D = class ProceduralSiegeRenderer3D extends Componen
 			wm[2] * lp[0] + wm[6] * lp[1] + wm[10] * lp[2] + wm[14]
 		];
 	}
+	/**
+	* Bounds and box / cylinder colliders of what this kit generates now, in its own space or, with `space: 'world'`,
+	* where it stands in the scene. Every scene kit has this method with the same result type.
+	*/
+	describeShape(options) {
+		return describeKitComponentShape3D(this, options);
+	}
+	/** Origin, facing and real size of the current preset at its default parameters (a row of `SCENE_KIT_PRESET_FACTS_3D`). */
+	getPresetFacts() {
+		return getSceneKitPresetFacts3D("siege", this.preset);
+	}
 	rebuild(patch) {
 		if (patch) this.configure(patch);
 		this._geometry = createProceduralSiegeGeometry3D(this._currentGeomOptions());
 		this._dirty = false;
+		this._builtOptions = this._currentGeomOptions();
 		return this._geometry;
 	}
 	getGeometry() {
-		if (!this._geometry || this._dirty) return this.rebuild();
+		if (!this._geometry || this._dirty || kitGeometryOptionsChanged3D(this._builtOptions, this._currentGeomOptions())) return this.rebuild();
 		return this._geometry;
 	}
 	/** @internal */
@@ -9433,6 +9577,7 @@ var ProceduralSiegeRenderer3D = class ProceduralSiegeRenderer3D extends Componen
 		c.enabled = this.enabled;
 	}
 };
+_defineProperty(ProceduralSiegeRenderer3D, "kitName", "siege");
 // src/entity/kits/camp.ts
 /**
 * Parameterized 1-VBO 2-Material 3D Homestead, Survival Camp & Village Resource Renderer (`@holtjs/stage/entity`).
@@ -9477,6 +9622,7 @@ var ProceduralCampRenderer3D = class ProceduralCampRenderer3D extends Component 
 		_defineProperty(this, "_geometry", null);
 		_defineProperty(this, "_meshNode", null);
 		_defineProperty(this, "_dirty", true);
+		_defineProperty(this, "_builtOptions", null);
 	}
 	configure(opts = {}) {
 		if (opts.preset !== void 0) this.preset = opts.preset;
@@ -9531,14 +9677,26 @@ var ProceduralCampRenderer3D = class ProceduralCampRenderer3D extends Component 
 			wm[2] * lp[0] + wm[6] * lp[1] + wm[10] * lp[2] + wm[14]
 		];
 	}
+	/**
+	* Bounds and box / cylinder colliders of what this kit generates now, in its own space or, with `space: 'world'`,
+	* where it stands in the scene. Every scene kit has this method with the same result type.
+	*/
+	describeShape(options) {
+		return describeKitComponentShape3D(this, options);
+	}
+	/** Origin, facing and real size of the current preset at its default parameters (a row of `SCENE_KIT_PRESET_FACTS_3D`). */
+	getPresetFacts() {
+		return getSceneKitPresetFacts3D("camp", this.preset);
+	}
 	rebuild(patch) {
 		if (patch) this.configure(patch);
 		this._geometry = createProceduralCampGeometry3D(this._currentGeomOptions());
 		this._dirty = false;
+		this._builtOptions = this._currentGeomOptions();
 		return this._geometry;
 	}
 	getGeometry() {
-		if (!this._geometry || this._dirty) return this.rebuild();
+		if (!this._geometry || this._dirty || kitGeometryOptionsChanged3D(this._builtOptions, this._currentGeomOptions())) return this.rebuild();
 		return this._geometry;
 	}
 	/** @internal */
@@ -9597,6 +9755,7 @@ var ProceduralCampRenderer3D = class ProceduralCampRenderer3D extends Component 
 		c.enabled = this.enabled;
 	}
 };
+_defineProperty(ProceduralCampRenderer3D, "kitName", "camp");
 // src/entity/catenary.ts
 /**
 * 1-VBO 2-Material Analytical Hyperbolic Catenary Cable, Suspension-Rope & Strung-Lantern Renderer (`@holtjs/stage/entity`).
@@ -9921,6 +10080,7 @@ var ProceduralMarketRenderer3D = class ProceduralMarketRenderer3D extends Compon
 		_defineProperty(this, "_geometry", null);
 		_defineProperty(this, "_meshNode", null);
 		_defineProperty(this, "_dirty", true);
+		_defineProperty(this, "_builtOptions", null);
 	}
 	configure(opts = {}) {
 		if (opts.preset !== void 0) this.preset = opts.preset;
@@ -9975,14 +10135,26 @@ var ProceduralMarketRenderer3D = class ProceduralMarketRenderer3D extends Compon
 			wm[2] * lp[0] + wm[6] * lp[1] + wm[10] * lp[2] + wm[14]
 		];
 	}
+	/**
+	* Bounds and box / cylinder colliders of what this kit generates now, in its own space or, with `space: 'world'`,
+	* where it stands in the scene. Every scene kit has this method with the same result type.
+	*/
+	describeShape(options) {
+		return describeKitComponentShape3D(this, options);
+	}
+	/** Origin, facing and real size of the current preset at its default parameters (a row of `SCENE_KIT_PRESET_FACTS_3D`). */
+	getPresetFacts() {
+		return getSceneKitPresetFacts3D("market", this.preset);
+	}
 	rebuild(patch) {
 		if (patch) this.configure(patch);
 		this._geometry = createProceduralMarketGeometry3D(this._currentGeomOptions());
 		this._dirty = false;
+		this._builtOptions = this._currentGeomOptions();
 		return this._geometry;
 	}
 	getGeometry() {
-		if (!this._geometry || this._dirty) return this.rebuild();
+		if (!this._geometry || this._dirty || kitGeometryOptionsChanged3D(this._builtOptions, this._currentGeomOptions())) return this.rebuild();
 		return this._geometry;
 	}
 	/** @internal */
@@ -10041,6 +10213,7 @@ var ProceduralMarketRenderer3D = class ProceduralMarketRenderer3D extends Compon
 		c.enabled = this.enabled;
 	}
 };
+_defineProperty(ProceduralMarketRenderer3D, "kitName", "market");
 // src/entity/kits/quarry.ts
 /**
 * Parameterized 1-VBO 2-material 3D Quarry, Minecart Railway & Industrial Derrick `Component` (`@holtjs/stage/entity`).
@@ -10083,6 +10256,7 @@ var ProceduralQuarryRenderer3D = class ProceduralQuarryRenderer3D extends Compon
 		_defineProperty(this, "_geometry", null);
 		_defineProperty(this, "_meshNode", null);
 		_defineProperty(this, "_dirty", true);
+		_defineProperty(this, "_builtOptions", null);
 	}
 	configure(options = {}) {
 		if (options.preset !== void 0) {
@@ -10158,14 +10332,26 @@ var ProceduralQuarryRenderer3D = class ProceduralQuarryRenderer3D extends Compon
 			wm[2] * lp[0] + wm[6] * lp[1] + wm[10] * lp[2] + wm[14]
 		];
 	}
+	/**
+	* Bounds and box / cylinder colliders of what this kit generates now, in its own space or, with `space: 'world'`,
+	* where it stands in the scene. Every scene kit has this method with the same result type.
+	*/
+	describeShape(options) {
+		return describeKitComponentShape3D(this, options);
+	}
+	/** Origin, facing and real size of the current preset at its default parameters (a row of `SCENE_KIT_PRESET_FACTS_3D`). */
+	getPresetFacts() {
+		return getSceneKitPresetFacts3D("quarry", this.preset);
+	}
 	rebuild(patch) {
 		if (patch) this.configure(patch);
 		this._geometry = createProceduralQuarryGeometry3D(this._currentGeomOptions());
 		this._dirty = false;
+		this._builtOptions = this._currentGeomOptions();
 		return this._geometry;
 	}
 	getGeometry() {
-		if (!this._geometry || this._dirty) return this.rebuild();
+		if (!this._geometry || this._dirty || kitGeometryOptionsChanged3D(this._builtOptions, this._currentGeomOptions())) return this.rebuild();
 		return this._geometry;
 	}
 	/** @internal */
@@ -10224,6 +10410,7 @@ var ProceduralQuarryRenderer3D = class ProceduralQuarryRenderer3D extends Compon
 		c.enabled = this.enabled;
 	}
 };
+_defineProperty(ProceduralQuarryRenderer3D, "kitName", "quarry");
 // src/entity/kits/conservatory.ts
 /**
 * Parameterized 1-VBO 2-material 3D Botanical Conservatory & Apothecary `Component` (`@holtjs/stage/entity`).
@@ -10265,6 +10452,7 @@ var ProceduralConservatoryRenderer3D = class ProceduralConservatoryRenderer3D ex
 		_defineProperty(this, "_geometry", null);
 		_defineProperty(this, "_meshNode", null);
 		_defineProperty(this, "_dirty", true);
+		_defineProperty(this, "_builtOptions", null);
 	}
 	configure(options = {}) {
 		if (options.preset !== void 0) {
@@ -10335,14 +10523,26 @@ var ProceduralConservatoryRenderer3D = class ProceduralConservatoryRenderer3D ex
 			wm[2] * lp[0] + wm[6] * lp[1] + wm[10] * lp[2] + wm[14]
 		];
 	}
+	/**
+	* Bounds and box / cylinder colliders of what this kit generates now, in its own space or, with `space: 'world'`,
+	* where it stands in the scene. Every scene kit has this method with the same result type.
+	*/
+	describeShape(options) {
+		return describeKitComponentShape3D(this, options);
+	}
+	/** Origin, facing and real size of the current preset at its default parameters (a row of `SCENE_KIT_PRESET_FACTS_3D`). */
+	getPresetFacts() {
+		return getSceneKitPresetFacts3D("conservatory", this.preset);
+	}
 	rebuild(patch) {
 		if (patch) this.configure(patch);
 		this._geometry = createProceduralConservatoryGeometry3D(this._currentGeomOptions());
 		this._dirty = false;
+		this._builtOptions = this._currentGeomOptions();
 		return this._geometry;
 	}
 	getGeometry() {
-		if (!this._geometry || this._dirty) return this.rebuild();
+		if (!this._geometry || this._dirty || kitGeometryOptionsChanged3D(this._builtOptions, this._currentGeomOptions())) return this.rebuild();
 		return this._geometry;
 	}
 	/** @internal */
@@ -10400,6 +10600,7 @@ var ProceduralConservatoryRenderer3D = class ProceduralConservatoryRenderer3D ex
 		c.enabled = this.enabled;
 	}
 };
+_defineProperty(ProceduralConservatoryRenderer3D, "kitName", "conservatory");
 // src/entity/kits/airship-port.ts
 /**
 * Parameterized 1-VBO 2-material 3D Sky-Port, Airship Gondola & Mooring Mast `Component` (`@holtjs/stage/entity`).
@@ -10441,6 +10642,7 @@ var ProceduralAirshipPortRenderer3D = class ProceduralAirshipPortRenderer3D exte
 		_defineProperty(this, "_geometry", null);
 		_defineProperty(this, "_meshNode", null);
 		_defineProperty(this, "_dirty", true);
+		_defineProperty(this, "_builtOptions", null);
 	}
 	configure(options = {}) {
 		if (options.preset !== void 0) {
@@ -10511,14 +10713,26 @@ var ProceduralAirshipPortRenderer3D = class ProceduralAirshipPortRenderer3D exte
 			wm[2] * lp[0] + wm[6] * lp[1] + wm[10] * lp[2] + wm[14]
 		];
 	}
+	/**
+	* Bounds and box / cylinder colliders of what this kit generates now, in its own space or, with `space: 'world'`,
+	* where it stands in the scene. Every scene kit has this method with the same result type.
+	*/
+	describeShape(options) {
+		return describeKitComponentShape3D(this, options);
+	}
+	/** Origin, facing and real size of the current preset at its default parameters (a row of `SCENE_KIT_PRESET_FACTS_3D`). */
+	getPresetFacts() {
+		return getSceneKitPresetFacts3D("airship-port", this.preset);
+	}
 	rebuild(patch) {
 		if (patch) this.configure(patch);
 		this._geometry = createProceduralAirshipPortGeometry3D(this._currentGeomOptions());
 		this._dirty = false;
+		this._builtOptions = this._currentGeomOptions();
 		return this._geometry;
 	}
 	getGeometry() {
-		if (!this._geometry || this._dirty) return this.rebuild();
+		if (!this._geometry || this._dirty || kitGeometryOptionsChanged3D(this._builtOptions, this._currentGeomOptions())) return this.rebuild();
 		return this._geometry;
 	}
 	/** @internal */
@@ -10576,6 +10790,7 @@ var ProceduralAirshipPortRenderer3D = class ProceduralAirshipPortRenderer3D exte
 		c.enabled = this.enabled;
 	}
 };
+_defineProperty(ProceduralAirshipPortRenderer3D, "kitName", "airship-port");
 // src/entity/kits/archive.ts
 /**
 * Parameterized 1-VBO 2-material 3D Clockwork Library, Scriptorium & Grand Archive `Component` (`@holtjs/stage/entity`).
@@ -10617,6 +10832,7 @@ var ProceduralArchiveRenderer3D = class ProceduralArchiveRenderer3D extends Comp
 		_defineProperty(this, "_geometry", null);
 		_defineProperty(this, "_meshNode", null);
 		_defineProperty(this, "_dirty", true);
+		_defineProperty(this, "_builtOptions", null);
 	}
 	configure(options = {}) {
 		if (options.preset !== void 0) {
@@ -10687,14 +10903,26 @@ var ProceduralArchiveRenderer3D = class ProceduralArchiveRenderer3D extends Comp
 			wm[2] * lp[0] + wm[6] * lp[1] + wm[10] * lp[2] + wm[14]
 		];
 	}
+	/**
+	* Bounds and box / cylinder colliders of what this kit generates now, in its own space or, with `space: 'world'`,
+	* where it stands in the scene. Every scene kit has this method with the same result type.
+	*/
+	describeShape(options) {
+		return describeKitComponentShape3D(this, options);
+	}
+	/** Origin, facing and real size of the current preset at its default parameters (a row of `SCENE_KIT_PRESET_FACTS_3D`). */
+	getPresetFacts() {
+		return getSceneKitPresetFacts3D("archive", this.preset);
+	}
 	rebuild(patch) {
 		if (patch) this.configure(patch);
 		this._geometry = createProceduralArchiveGeometry3D(this._currentGeomOptions());
 		this._dirty = false;
+		this._builtOptions = this._currentGeomOptions();
 		return this._geometry;
 	}
 	getGeometry() {
-		if (!this._geometry || this._dirty) return this.rebuild();
+		if (!this._geometry || this._dirty || kitGeometryOptionsChanged3D(this._builtOptions, this._currentGeomOptions())) return this.rebuild();
 		return this._geometry;
 	}
 	/** @internal */
@@ -10752,6 +10980,7 @@ var ProceduralArchiveRenderer3D = class ProceduralArchiveRenderer3D extends Comp
 		c.enabled = this.enabled;
 	}
 };
+_defineProperty(ProceduralArchiveRenderer3D, "kitName", "archive");
 // src/entity/kits/urban-block.ts
 /**
 * Parameterized 1-VBO 2-material 3D Nighttime Cross-Section Apartment, Fire-Escape & Neon Urban Block `Component` (`@holtjs/stage/entity`).
@@ -10798,6 +11027,7 @@ var ProceduralUrbanBlockRenderer3D = class ProceduralUrbanBlockRenderer3D extend
 		_defineProperty(this, "_geometry", null);
 		_defineProperty(this, "_meshNode", null);
 		_defineProperty(this, "_dirty", true);
+		_defineProperty(this, "_builtOptions", null);
 	}
 	configure(options = {}) {
 		if (options.preset !== void 0) {
@@ -10868,14 +11098,26 @@ var ProceduralUrbanBlockRenderer3D = class ProceduralUrbanBlockRenderer3D extend
 			wm[2] * lp[0] + wm[6] * lp[1] + wm[10] * lp[2] + wm[14]
 		];
 	}
+	/**
+	* Bounds and box / cylinder colliders of what this kit generates now, in its own space or, with `space: 'world'`,
+	* where it stands in the scene. Every scene kit has this method with the same result type.
+	*/
+	describeShape(options) {
+		return describeKitComponentShape3D(this, options);
+	}
+	/** Origin, facing and real size of the current preset at its default parameters (a row of `SCENE_KIT_PRESET_FACTS_3D`). */
+	getPresetFacts() {
+		return getSceneKitPresetFacts3D("urban-block", this.preset);
+	}
 	rebuild(patch) {
 		if (patch) this.configure(patch);
 		this._geometry = reuseOrSwapProceduralGeometry3D(this._geometry, createProceduralUrbanBlockGeometry3D(this._currentGeomOptions()));
 		this._dirty = false;
+		this._builtOptions = this._currentGeomOptions();
 		return this._geometry;
 	}
 	getGeometry() {
-		if (!this._geometry || this._dirty) return this.rebuild();
+		if (!this._geometry || this._dirty || kitGeometryOptionsChanged3D(this._builtOptions, this._currentGeomOptions())) return this.rebuild();
 		return this._geometry;
 	}
 	/** @internal */
@@ -10933,6 +11175,7 @@ var ProceduralUrbanBlockRenderer3D = class ProceduralUrbanBlockRenderer3D extend
 		c.enabled = this.enabled;
 	}
 };
+_defineProperty(ProceduralUrbanBlockRenderer3D, "kitName", "urban-block");
 // src/entity/kits/pagoda.ts
 /**
 * Parameterized 1-VBO 2-material 3D East Asian Pagoda, Torii & Courtyard Sanctuary `Component` (`@holtjs/stage/entity`).
@@ -10974,6 +11217,7 @@ var ProceduralPagodaRenderer3D = class ProceduralPagodaRenderer3D extends Compon
 		_defineProperty(this, "_geometry", null);
 		_defineProperty(this, "_meshNode", null);
 		_defineProperty(this, "_dirty", true);
+		_defineProperty(this, "_builtOptions", null);
 	}
 	configure(options = {}) {
 		if (options.preset !== void 0) {
@@ -11044,14 +11288,26 @@ var ProceduralPagodaRenderer3D = class ProceduralPagodaRenderer3D extends Compon
 			wm[2] * lp[0] + wm[6] * lp[1] + wm[10] * lp[2] + wm[14]
 		];
 	}
+	/**
+	* Bounds and box / cylinder colliders of what this kit generates now, in its own space or, with `space: 'world'`,
+	* where it stands in the scene. Every scene kit has this method with the same result type.
+	*/
+	describeShape(options) {
+		return describeKitComponentShape3D(this, options);
+	}
+	/** Origin, facing and real size of the current preset at its default parameters (a row of `SCENE_KIT_PRESET_FACTS_3D`). */
+	getPresetFacts() {
+		return getSceneKitPresetFacts3D("pagoda", this.preset);
+	}
 	rebuild(patch) {
 		if (patch) this.configure(patch);
 		this._geometry = reuseOrSwapProceduralGeometry3D(this._geometry, createProceduralPagodaGeometry3D(this._currentGeomOptions()));
 		this._dirty = false;
+		this._builtOptions = this._currentGeomOptions();
 		return this._geometry;
 	}
 	getGeometry() {
-		if (!this._geometry || this._dirty) return this.rebuild();
+		if (!this._geometry || this._dirty || kitGeometryOptionsChanged3D(this._builtOptions, this._currentGeomOptions())) return this.rebuild();
 		return this._geometry;
 	}
 	/** @internal */
@@ -11109,6 +11365,7 @@ var ProceduralPagodaRenderer3D = class ProceduralPagodaRenderer3D extends Compon
 		c.enabled = this.enabled;
 	}
 };
+_defineProperty(ProceduralPagodaRenderer3D, "kitName", "pagoda");
 // src/entity/kits/transit.ts
 /**
 * Parameterized 1-VBO 2-material 3D Metro Highway, Overpass & Transit Intersection `Component` (`@holtjs/stage/entity`).
@@ -11155,6 +11412,7 @@ var ProceduralTransitRenderer3D = class ProceduralTransitRenderer3D extends Comp
 		_defineProperty(this, "_geometry", null);
 		_defineProperty(this, "_meshNode", null);
 		_defineProperty(this, "_dirty", true);
+		_defineProperty(this, "_builtOptions", null);
 	}
 	configure(options = {}) {
 		if (options.preset !== void 0) {
@@ -11225,14 +11483,26 @@ var ProceduralTransitRenderer3D = class ProceduralTransitRenderer3D extends Comp
 			wm[2] * lp[0] + wm[6] * lp[1] + wm[10] * lp[2] + wm[14]
 		];
 	}
+	/**
+	* Bounds and box / cylinder colliders of what this kit generates now, in its own space or, with `space: 'world'`,
+	* where it stands in the scene. Every scene kit has this method with the same result type.
+	*/
+	describeShape(options) {
+		return describeKitComponentShape3D(this, options);
+	}
+	/** Origin, facing and real size of the current preset at its default parameters (a row of `SCENE_KIT_PRESET_FACTS_3D`). */
+	getPresetFacts() {
+		return getSceneKitPresetFacts3D("transit", this.preset);
+	}
 	rebuild(patch) {
 		if (patch) this.configure(patch);
 		this._geometry = reuseOrSwapProceduralGeometry3D(this._geometry, createProceduralTransitGeometry3D(this._currentGeomOptions()));
 		this._dirty = false;
+		this._builtOptions = this._currentGeomOptions();
 		return this._geometry;
 	}
 	getGeometry() {
-		if (!this._geometry || this._dirty) return this.rebuild();
+		if (!this._geometry || this._dirty || kitGeometryOptionsChanged3D(this._builtOptions, this._currentGeomOptions())) return this.rebuild();
 		return this._geometry;
 	}
 	/** @internal */
@@ -11290,6 +11560,7 @@ var ProceduralTransitRenderer3D = class ProceduralTransitRenderer3D extends Comp
 		c.enabled = this.enabled;
 	}
 };
+_defineProperty(ProceduralTransitRenderer3D, "kitName", "transit");
 // src/entity/kits/civic.ts
 /**
 * Parameterized 1-VBO 2-material 3D Civic Street Furniture & Rooftop Helipad `Component` (`@holtjs/stage/entity`).
@@ -11336,6 +11607,7 @@ var ProceduralCivicKitRenderer3D = class ProceduralCivicKitRenderer3D extends Co
 		_defineProperty(this, "_geometry", null);
 		_defineProperty(this, "_meshNode", null);
 		_defineProperty(this, "_dirty", true);
+		_defineProperty(this, "_builtOptions", null);
 	}
 	configure(options = {}) {
 		if (options.preset !== void 0) {
@@ -11406,14 +11678,26 @@ var ProceduralCivicKitRenderer3D = class ProceduralCivicKitRenderer3D extends Co
 			wm[2] * lp[0] + wm[6] * lp[1] + wm[10] * lp[2] + wm[14]
 		];
 	}
+	/**
+	* Bounds and box / cylinder colliders of what this kit generates now, in its own space or, with `space: 'world'`,
+	* where it stands in the scene. Every scene kit has this method with the same result type.
+	*/
+	describeShape(options) {
+		return describeKitComponentShape3D(this, options);
+	}
+	/** Origin, facing and real size of the current preset at its default parameters (a row of `SCENE_KIT_PRESET_FACTS_3D`). */
+	getPresetFacts() {
+		return getSceneKitPresetFacts3D("civic", this.preset);
+	}
 	rebuild(patch) {
 		if (patch) this.configure(patch);
 		this._geometry = reuseOrSwapProceduralGeometry3D(this._geometry, createProceduralCivicKitGeometry3D(this._currentGeomOptions()));
 		this._dirty = false;
+		this._builtOptions = this._currentGeomOptions();
 		return this._geometry;
 	}
 	getGeometry() {
-		if (!this._geometry || this._dirty) return this.rebuild();
+		if (!this._geometry || this._dirty || kitGeometryOptionsChanged3D(this._builtOptions, this._currentGeomOptions())) return this.rebuild();
 		return this._geometry;
 	}
 	/** @internal */
@@ -11471,6 +11755,7 @@ var ProceduralCivicKitRenderer3D = class ProceduralCivicKitRenderer3D extends Co
 		c.enabled = this.enabled;
 	}
 };
+_defineProperty(ProceduralCivicKitRenderer3D, "kitName", "civic");
 // src/entity/kits/service-craft.ts
 /**
 * Parameterized 1-VBO 2-material 3D Urban Aviation & Emergency Service Fleet `Component` (`@holtjs/stage/entity`).
@@ -11517,6 +11802,7 @@ var ProceduralServiceCraftRenderer3D = class ProceduralServiceCraftRenderer3D ex
 		_defineProperty(this, "_geometry", null);
 		_defineProperty(this, "_meshNode", null);
 		_defineProperty(this, "_dirty", true);
+		_defineProperty(this, "_builtOptions", null);
 	}
 	configure(options = {}) {
 		if (options.preset !== void 0) {
@@ -11587,14 +11873,26 @@ var ProceduralServiceCraftRenderer3D = class ProceduralServiceCraftRenderer3D ex
 			wm[2] * lp[0] + wm[6] * lp[1] + wm[10] * lp[2] + wm[14]
 		];
 	}
+	/**
+	* Bounds and box / cylinder colliders of what this kit generates now, in its own space or, with `space: 'world'`,
+	* where it stands in the scene. Every scene kit has this method with the same result type.
+	*/
+	describeShape(options) {
+		return describeKitComponentShape3D(this, options);
+	}
+	/** Origin, facing and real size of the current preset at its default parameters (a row of `SCENE_KIT_PRESET_FACTS_3D`). */
+	getPresetFacts() {
+		return getSceneKitPresetFacts3D("service-craft", this.preset);
+	}
 	rebuild(patch) {
 		if (patch) this.configure(patch);
 		this._geometry = reuseOrSwapProceduralGeometry3D(this._geometry, createProceduralServiceCraftGeometry3D(this._currentGeomOptions()));
 		this._dirty = false;
+		this._builtOptions = this._currentGeomOptions();
 		return this._geometry;
 	}
 	getGeometry() {
-		if (!this._geometry || this._dirty) return this.rebuild();
+		if (!this._geometry || this._dirty || kitGeometryOptionsChanged3D(this._builtOptions, this._currentGeomOptions())) return this.rebuild();
 		return this._geometry;
 	}
 	/** @internal */
@@ -11652,6 +11950,7 @@ var ProceduralServiceCraftRenderer3D = class ProceduralServiceCraftRenderer3D ex
 		c.enabled = this.enabled;
 	}
 };
+_defineProperty(ProceduralServiceCraftRenderer3D, "kitName", "service-craft");
 // src/entity/kits/roadside.ts
 /**
 * Parameterized 1-VBO 2-material 3D Service Station, Garage, Drive-Thru Diner & Highway Roadside Kit `Component` (`@holtjs/stage/entity`).
@@ -11698,6 +11997,7 @@ var ProceduralRoadsideKitRenderer3D = class ProceduralRoadsideKitRenderer3D exte
 		_defineProperty(this, "_geometry", null);
 		_defineProperty(this, "_meshNode", null);
 		_defineProperty(this, "_dirty", true);
+		_defineProperty(this, "_builtOptions", null);
 	}
 	configure(options = {}) {
 		if (options.preset !== void 0) {
@@ -11768,14 +12068,26 @@ var ProceduralRoadsideKitRenderer3D = class ProceduralRoadsideKitRenderer3D exte
 			wm[2] * lp[0] + wm[6] * lp[1] + wm[10] * lp[2] + wm[14]
 		];
 	}
+	/**
+	* Bounds and box / cylinder colliders of what this kit generates now, in its own space or, with `space: 'world'`,
+	* where it stands in the scene. Every scene kit has this method with the same result type.
+	*/
+	describeShape(options) {
+		return describeKitComponentShape3D(this, options);
+	}
+	/** Origin, facing and real size of the current preset at its default parameters (a row of `SCENE_KIT_PRESET_FACTS_3D`). */
+	getPresetFacts() {
+		return getSceneKitPresetFacts3D("roadside", this.preset);
+	}
 	rebuild(patch) {
 		if (patch) this.configure(patch);
 		this._geometry = reuseOrSwapProceduralGeometry3D(this._geometry, createProceduralRoadsideKitGeometry3D(this._currentGeomOptions()));
 		this._dirty = false;
+		this._builtOptions = this._currentGeomOptions();
 		return this._geometry;
 	}
 	getGeometry() {
-		if (!this._geometry || this._dirty) return this.rebuild();
+		if (!this._geometry || this._dirty || kitGeometryOptionsChanged3D(this._builtOptions, this._currentGeomOptions())) return this.rebuild();
 		return this._geometry;
 	}
 	/** @internal */
@@ -11833,6 +12145,7 @@ var ProceduralRoadsideKitRenderer3D = class ProceduralRoadsideKitRenderer3D exte
 		c.enabled = this.enabled;
 	}
 };
+_defineProperty(ProceduralRoadsideKitRenderer3D, "kitName", "roadside");
 // src/entity/portrait25d.ts
 var PortraitRigRenderer25D = class PortraitRigRenderer25D extends Script {
 	constructor(..._args) {
@@ -12413,6 +12726,7 @@ var ProceduralRailwayKitRenderer3D = class ProceduralRailwayKitRenderer3D extend
 		_defineProperty(this, "_geometry", null);
 		_defineProperty(this, "_meshNode", null);
 		_defineProperty(this, "_dirty", true);
+		_defineProperty(this, "_builtOptions", null);
 	}
 	configure(options = {}) {
 		if (options.preset !== void 0) {
@@ -12481,14 +12795,26 @@ var ProceduralRailwayKitRenderer3D = class ProceduralRailwayKitRenderer3D extend
 			wm[2] * lp[0] + wm[6] * lp[1] + wm[10] * lp[2] + wm[14]
 		];
 	}
+	/**
+	* Bounds and box / cylinder colliders of what this kit generates now, in its own space or, with `space: 'world'`,
+	* where it stands in the scene. Every scene kit has this method with the same result type.
+	*/
+	describeShape(options) {
+		return describeKitComponentShape3D(this, options);
+	}
+	/** Origin, facing and real size of the current preset at its default parameters (a row of `SCENE_KIT_PRESET_FACTS_3D`). */
+	getPresetFacts() {
+		return getSceneKitPresetFacts3D("railway", this.preset);
+	}
 	rebuild(patch) {
 		if (patch) this.configure(patch);
 		this._geometry = reuseOrSwapProceduralGeometry3D(this._geometry, createProceduralRailwayKitGeometry3D(this._currentGeomOptions()));
 		this._dirty = false;
+		this._builtOptions = this._currentGeomOptions();
 		return this._geometry;
 	}
 	getGeometry() {
-		if (!this._geometry || this._dirty) return this.rebuild();
+		if (!this._geometry || this._dirty || kitGeometryOptionsChanged3D(this._builtOptions, this._currentGeomOptions())) return this.rebuild();
 		return this._geometry;
 	}
 	/** @internal */
@@ -12546,6 +12872,7 @@ var ProceduralRailwayKitRenderer3D = class ProceduralRailwayKitRenderer3D extend
 		c.enabled = this.enabled;
 	}
 };
+_defineProperty(ProceduralRailwayKitRenderer3D, "kitName", "railway");
 // src/entity/kits/dojo.ts
 /**
 * Parameterized 1-VBO 2-material 3D martial-arts dojo, wooden Mook-Jong dummy & tournament ring component (`@holtjs/stage/entity`).
@@ -12579,6 +12906,7 @@ var ProceduralDojoKitRenderer3D = class ProceduralDojoKitRenderer3D extends Comp
 		_defineProperty(this, "_geometry", null);
 		_defineProperty(this, "_meshNode", null);
 		_defineProperty(this, "_dirty", true);
+		_defineProperty(this, "_builtOptions", null);
 	}
 	configure(options = {}) {
 		if (options.preset !== void 0) {
@@ -12647,14 +12975,26 @@ var ProceduralDojoKitRenderer3D = class ProceduralDojoKitRenderer3D extends Comp
 			wm[2] * lp[0] + wm[6] * lp[1] + wm[10] * lp[2] + wm[14]
 		];
 	}
+	/**
+	* Bounds and box / cylinder colliders of what this kit generates now, in its own space or, with `space: 'world'`,
+	* where it stands in the scene. Every scene kit has this method with the same result type.
+	*/
+	describeShape(options) {
+		return describeKitComponentShape3D(this, options);
+	}
+	/** Origin, facing and real size of the current preset at its default parameters (a row of `SCENE_KIT_PRESET_FACTS_3D`). */
+	getPresetFacts() {
+		return getSceneKitPresetFacts3D("dojo", this.preset);
+	}
 	rebuild(patch) {
 		if (patch) this.configure(patch);
 		this._geometry = reuseOrSwapProceduralGeometry3D(this._geometry, createProceduralDojoKitGeometry3D(this._currentGeomOptions()));
 		this._dirty = false;
+		this._builtOptions = this._currentGeomOptions();
 		return this._geometry;
 	}
 	getGeometry() {
-		if (!this._geometry || this._dirty) return this.rebuild();
+		if (!this._geometry || this._dirty || kitGeometryOptionsChanged3D(this._builtOptions, this._currentGeomOptions())) return this.rebuild();
 		return this._geometry;
 	}
 	/** @internal */
@@ -12710,6 +13050,7 @@ var ProceduralDojoKitRenderer3D = class ProceduralDojoKitRenderer3D extends Comp
 		});
 	}
 };
+_defineProperty(ProceduralDojoKitRenderer3D, "kitName", "dojo");
 // src/entity/scene.ts
 var Scene = class {
 	/** Effective simulation & shader clock in seconds (`timeSec` override if set, otherwise `max(_elapsedTimeSec, engine.time.totalTime)`). */
@@ -12752,6 +13093,17 @@ var Scene = class {
 				cascades: 1,
 				cascadeSplitRatio: 4
 			}
+		);
+		_defineProperty(
+			this,
+			/**
+			* What the shadow box is centred on when `shadows.focusTarget` is `null` (an explicit `focusTarget` always wins).
+			* `null` (default) keeps the point the camera looks at. An `Entity` centres the box on its world position each
+			* frame (a player, a vehicle). `'camera'` centres it half a `shadows.frustumSize` in front of the eye, for a
+			* first-person or free camera with no look-at point.
+			*/
+			"shadowFollow",
+			null
 		);
 		_defineProperty(
 			this,
@@ -12888,6 +13240,24 @@ var Scene = class {
 					intensity: .55
 				}
 			]
+		);
+		_defineProperty(
+			this,
+			/**
+			* The second directional light the scene adds by itself when it holds exactly one `DirectLight` (a cool light from
+			* behind the key, so the shadow side is not black). Set `null` to turn it off, for example when a sky (`ambientSh`)
+			* already lights the shadow side; or change its fields. It is not added when two or more `DirectLight`s exist.
+			*/
+			"autoFillLight",
+			{
+				direction: [
+					-.62,
+					.45,
+					-.64
+				],
+				color: 0xdbeafe,
+				intensity: .85
+			}
 		);
 		_defineProperty(
 			this,
@@ -14879,7 +15249,8 @@ var Scene = class {
 				this.shadows.focusTarget[0],
 				this.shadows.focusTarget[1],
 				this.shadows.focusTarget[2]
-			] : null
+			] : null,
+			mapSize: this.shadows.mapSize
 		};
 		s3.bloom = {
 			...s3.bloom,
@@ -14898,6 +15269,20 @@ var Scene = class {
 		s3.children.length = 0;
 		const cm = this.componentsManager;
 		const cam3d = cameraOverride !== null && cameraOverride !== void 0 ? cameraOverride : this._resolveActiveCamera3D();
+		const follow = this.shadowFollow;
+		if (follow && !s3.shadows.focusTarget) {
+			if (follow === "camera") {
+				const fx = cam3d.target[0] - cam3d.position[0];
+				const fy = cam3d.target[1] - cam3d.position[1];
+				const fz = cam3d.target[2] - cam3d.position[2];
+				const ahead = .5 * Math.max(.5, s3.shadows.frustumSize) / (Math.hypot(fx, fy, fz) || 1);
+				s3.shadows.focusTarget = [
+					cam3d.position[0] + fx * ahead,
+					cam3d.position[1] + fy * ahead,
+					cam3d.position[2] + fz * ahead
+				];
+			} else if (!follow.isDestroyed) s3.shadows.focusTarget = follow.transform.getWorldPosition();
+		}
 		if (cm.lodGroups.length > 0) {
 			cm.lodGroups.forEach((lod) => {
 				if (lod._activeAndEnabled && !lod.isDestroyed) lod.evaluateForCameraPos(cam3d.position);
@@ -14937,15 +15322,18 @@ var Scene = class {
 				intensity: dl.intensity
 			}));
 			if (!dirLights[0].castShadow) s3.shadows.enabled = false;
-			if (s3.lights.length === 1) s3.lights.push({
-				direction: [
-					-.62,
-					.45,
-					-.64
-				],
-				color: 0xdbeafe,
-				intensity: .85
-			});
+			if (s3.lights.length === 1 && this.autoFillLight) {
+				const fill = this.autoFillLight;
+				s3.lights.push({
+					direction: [
+						fill.direction[0],
+						fill.direction[1],
+						fill.direction[2]
+					],
+					color: fill.color,
+					intensity: fill.intensity
+				});
+			}
 		} else s3.lights = this.ambientFillLights.slice(0, 3);
 		s3.pointLights = ptLights;
 		s3.spotLights = spLights;
@@ -15489,6 +15877,228 @@ var Scene = class {
 		this._resetTooltipState();
 	}
 };
+// src/entity/scene-presets.ts
+/**
+* Every default a new `Scene`, `Camera` and `DirectLight` starts with, in one place. The values are those of a
+* tabletop studio a few metres across; `applyOutdoorScenePreset3D` replaces the ones that do not suit a town.
+* A test compares this table with freshly constructed objects, so it cannot drift from the code.
+*
+* | Setting | Default | What it means for a large scene |
+* |---|---|---|
+* | `scene.background` / `scene.horizonColor` | `0x091324` / `0x16294a` | dark blue studio backdrop |
+* | `scene.fog` | `null` | no fog object: the legacy `scene.fogDensity` below applies |
+* | `scene.fogDensity` | `0.025` | blends into the backdrop with distance: 99% at 100 m on WebGPU, 92% on WebGL2 (`0` turns it off) |
+* | `scene.fog = {}` field defaults | `mode 'exp2'`, `density 0.038`, `near 4`, `far 42`, `maxOpacity 1`, `sunScatterIntensity 0.28`, `sunScatterExponent 8` (WebGL2 falls back to `mode 'exp'`, `density 0.025`, `near 8`, `far 48` instead) | still a room-sized fog: set `mode` and `near` / `far` or `density` yourself |
+* | `scene.exposure` | `1.12` | |
+* | `scene.environmentIntensity` | `1.0` | |
+* | `scene.ambientSh` / `scene.ambientShIntensity` | `null` / `1.0` | |
+* | `scene.postProcessing` | `{}` | tone mapping is `'aces'` when not set |
+* | `scene.floor` | `enabled true`, `y 0`, `baseColor 0x182742`, `gridColor 0x3662a1`, `gridSpacing 1`, `gridOpacity 0.45` | an endless dark grid at `y = 0`, drawn unless `enabled: false` |
+* | `scene.shadows.enabled` | `true` | |
+* | `scene.shadows.frustumSize` | `7.5` | the shadow box reaches 7.5 m each way from its centre |
+* | `scene.shadows.near` / `far` | `0.5` / `32` | depth of the shadow box along the light |
+* | `scene.shadows.bias` / `darkness` | `0.0032` / `0.72` | `bias` is a fraction of `far - near` |
+* | `scene.shadows.cascades` / `cascadeSplitRatio` | `1` / `4.0` | one box; `2` adds a second one `cascadeSplitRatio` times as wide |
+* | `scene.shadows.snapToTexels` | `true` | |
+* | `scene.shadows.focusTarget` | `null` | the box is centred on `scene.shadowFollow`, else on the point the camera looks at |
+* | `scene.shadows.mapSize` | unset = `1024` | texels per side of each shadow map |
+* | `scene.shadowFollow` | `null` | `Entity`, `'camera'` or `null` |
+* | `scene.autoFillLight` | `direction [-0.62, 0.45, -0.64]`, `color 0xdbeafe`, `intensity 0.85` | added when the scene holds exactly one `DirectLight`; `null` turns it off |
+* | `scene.ambientFillLights` | three lights of intensity `2.6`, `1.15`, `0.55` | used only when the scene holds no `DirectLight` |
+* | `scene.bloom` | `enabled false`, `threshold 1.1`, `knee 0.5`, `intensity 0.38`, `radius 1.6`, `anamorphic 0`, `tint 0xffffff` | |
+* | `scene.sky` | `mode 'gradient'`, `sunGlow 0`, `sunCosineRadius 0.9992` | |
+* | `camera.fovDeg` | `35` | vertical, degrees |
+* | `camera.near` / `camera.far` | `0.1` / `120` | nothing beyond 120 m is drawn |
+* | `camera.projectionMode` / `orthoSize` / `priority` | `'perspective'` / `4.0` / `0` | |
+* | `directLight.color` / `intensity` / `castShadow` | `0xfffcf5` / `2.8` / `true` | |
+*/
+const SCENE_DEFAULTS_3D = Object.freeze({
+	scene: Object.freeze({
+		background: 594724,
+		horizonColor: 1452362,
+		fog: null,
+		fogDensity: .025,
+		exposure: 1.12,
+		environmentIntensity: 1,
+		ambientSh: null,
+		ambientShIntensity: 1,
+		floor: Object.freeze({
+			enabled: true,
+			y: 0,
+			baseColor: 1582914,
+			gridColor: 3564193,
+			gridSpacing: 1,
+			gridOpacity: .45
+		}),
+		shadows: Object.freeze({
+			enabled: true,
+			frustumSize: 7.5,
+			near: .5,
+			far: 32,
+			bias: .0032,
+			darkness: .72,
+			snapToTexels: true,
+			focusTarget: null,
+			cascades: 1,
+			cascadeSplitRatio: 4,
+			/** `scene.shadows.mapSize` is unset on a new scene; this is the size the renderers then use. */
+			mapSize: 1024
+		}),
+		shadowFollow: null,
+		autoFillLight: Object.freeze({
+			direction: Object.freeze([
+				-.62,
+				.45,
+				-.64
+			]),
+			color: 0xdbeafe,
+			intensity: .85
+		}),
+		ambientFillLights: Object.freeze([
+			Object.freeze({
+				direction: Object.freeze([
+					.48,
+					.78,
+					.42
+				]),
+				color: 0xfffcf5,
+				intensity: 2.6
+			}),
+			Object.freeze({
+				direction: Object.freeze([
+					-.68,
+					.42,
+					-.58
+				]),
+				color: 0xdbeafe,
+				intensity: 1.15
+			}),
+			Object.freeze({
+				direction: Object.freeze([
+					.18,
+					-.72,
+					.66
+				]),
+				color: 0xe2e8f0,
+				intensity: .55
+			})
+		]),
+		bloom: Object.freeze({
+			enabled: false,
+			threshold: 1.1,
+			knee: .5,
+			intensity: .38,
+			radius: 1.6,
+			anamorphic: 0,
+			tint: 0xffffff
+		}),
+		sky: Object.freeze({
+			mode: "gradient",
+			sunGlow: 0,
+			sunCosineRadius: .9992
+		})
+	}),
+	/** What the fields of a `scene.fog` object fall back to when it is set without them (WebGPU and `computeAtmosphericFogFactor3D`; WebGL2 uses `'exp'`, `0.025`, `8`, `48`). */
+	fog: Object.freeze({
+		mode: "exp2",
+		density: .038,
+		near: 4,
+		far: 42,
+		baseHeight: 0,
+		maxOpacity: 1,
+		sunScatterIntensity: .28,
+		sunScatterExponent: 8
+	}),
+	camera: Object.freeze({
+		fovDeg: 35,
+		near: .1,
+		far: 120,
+		projectionMode: "perspective",
+		orthoSize: 4,
+		priority: 0
+	}),
+	directLight: Object.freeze({
+		color: 0xfffcf5,
+		intensity: 2.8,
+		castShadow: true
+	}),
+	/** `postProcessing.toneMapping` when not set. */
+	toneMapping: "aces"
+});
+/** The fog colour `applyOutdoorScenePreset3D` uses under a physical sky when no `fogColor` is given. */
+const OUTDOOR_DAYLIGHT_HAZE_COLOR_3D = 0xcfe4f2;
+/**
+* The settings of an outdoor scene 100 to 300 m across (a town, a park, a harbour), as plain data. With the default
+* `extent` of 200: fog is linear from 90 m to 330 m (4% at 100 m, 46% at 200 m, where the default is 99% at 100 m),
+* the far plane is 700 m (default 120), and shadows are two cascades reaching 20 m and 80 m from the followed point
+* on 2048 maps, 2 cm and 8 cm per texel (default: one 7.5 m box on a 1024 map). `applyOutdoorScenePreset3D` writes
+* them to a scene; use this function to read or adjust them first.
+*/
+function createOutdoorScenePreset3D(options = {}) {
+	var _options$extent, _options$shadowRange, _options$shadowMapSiz;
+	const extentIn = (_options$extent = options.extent) !== null && _options$extent !== void 0 ? _options$extent : 200;
+	const extent = Math.max(50, Math.min(2e3, Number.isFinite(extentIn) ? extentIn : 200));
+	const rangeIn = (_options$shadowRange = options.shadowRange) !== null && _options$shadowRange !== void 0 ? _options$shadowRange : 80;
+	const frustumSize = Math.max(8, Number.isFinite(rangeIn) ? rangeIn : 80) / 4;
+	return {
+		fog: {
+			enabled: true,
+			mode: "linear",
+			near: .45 * extent,
+			far: 1.65 * extent,
+			...options.fogColor !== void 0 ? { color: options.fogColor } : {}
+		},
+		cameraFar: 3.5 * extent,
+		shadows: {
+			enabled: true,
+			cascades: 2,
+			frustumSize,
+			cascadeSplitRatio: 4,
+			near: .5,
+			far: 7 * frustumSize,
+			bias: .0018,
+			snapToTexels: true,
+			mapSize: (_options$shadowMapSiz = options.shadowMapSize) !== null && _options$shadowMapSiz !== void 0 ? _options$shadowMapSiz : 2048
+		},
+		shadowFollow: options.follow === void 0 ? "camera" : options.follow,
+		autoFillLight: options.fillLight ? void 0 : null,
+		floorEnabled: options.floor ? void 0 : false
+	};
+}
+/**
+* Switch a scene from the studio defaults to ones that suit an outdoor place 100 to 300 m across: distance fog you
+* can see through, a far plane beyond it, two shadow cascades on larger maps that follow the camera (or `follow`),
+* no hidden fill light and no grid floor. Opt-in: a scene that does not call this looks exactly as before.
+* Call it after setting `scene.sky`: under a physical sky the fog gets a pale daylight colour unless you pass `fogColor`.
+* Sun, sky, exposure, `shadows.darkness` and `shadows.focusTarget` are not touched (an explicit `focusTarget`
+* still wins over `follow`: set it to `null` to follow). Returns what it applied.
+*
+* ```ts
+* applyOutdoorScenePreset3D(scene, { follow: playerEntity });          // a town about 200 m across
+* applyOutdoorScenePreset3D(scene, { extent: 300, shadowRange: 120 }); // larger, longer shadows
+* ```
+*
+* See `SCENE_DEFAULTS_3D` for what every setting is before this runs.
+*/
+function applyOutdoorScenePreset3D(scene, options = {}) {
+	const preset = createOutdoorScenePreset3D(options);
+	scene.fog = { ...preset.fog };
+	if (options.fogColor === void 0 && scene.sky.mode === "physical") scene.fog.color = OUTDOOR_DAYLIGHT_HAZE_COLOR_3D;
+	scene.shadows = {
+		...scene.shadows,
+		...preset.shadows,
+		focusTarget: scene.shadows.focusTarget
+	};
+	scene.shadowFollow = preset.shadowFollow;
+	if (preset.autoFillLight !== void 0) scene.autoFillLight = preset.autoFillLight;
+	if (preset.floorEnabled !== void 0) scene.floor = {
+		...scene.floor,
+		enabled: preset.floorEnabled
+	};
+	const camera = options.camera === void 0 ? scene.getActiveCamera() : options.camera;
+	if (camera) camera.far = preset.cameraFar;
+	return preset;
+}
 // src/entity/attach.ts
 function isCanvasElement(value) {
 	var _tagName;
@@ -34510,4 +35120,4 @@ var FacialDecalComposer3D = class extends Script {
 *
 * Zero static Node imports: runs identically in Browsers, Bun, and Node 24+.
 */
-export { Animator, AudioListener3D, AudioSource3D, AxesHelper3D, BACKEND_CAPABILITIES_3D, BatchedMesh3D, BatchedMeshRenderer3D, BillboardBatchRenderer3D, BoxHelper3D, BuoyancyRig3D, CHIBI_BLUSH_STYLES_3D, CHIBI_BROW_STYLES_3D, CHIBI_EYE_STYLES_3D, CHIBI_MOUTH_STYLES_3D, CUBEMAP_FACE_DIRECTIONS_3D, Camera, CameraDirector3D, CameraHelper3D, CatenaryCableRenderer3D, CatmullRomCurve3D, ChainIk3D, ClothRenderer3D, CombatSpacingAgent3D, Component, ComponentsManager, CubicBezierCurve3D, DEBRIS_REST_HEIGHT_FACTOR, DEFAULT_PORTRAIT_DEFORM_TUNE_25D, DebrisShardScript, DecalProjector3D, DestructibleMesh3D, DirectLight, DirectionalLightHelper3D, DisorderedArray, Engine, Entity, FacialDecalComposer3D, FatLineRenderer3D, FlockController3D, FoliageRenderer3D, FootGroundIk3D, ForceField3D, ForceFieldReceiver3D, GridHelper3D, HUMANOID_BONES_3D, HandReachIk3D, HelicopterFlight3D, HitReaction3D, InstancedCrowdRenderer3D, InstancedMesh3D, InstancedMeshRenderer, JointVolumeCompensator3D, LODGroup, LensFlare3D, LightProbe3D, LightProbeVolume3D, LineBuilder3D, LineRenderer, LookAtIk3D, MATCAP_PRESETS_3D, MAX_BATCHED_INSTANCES_3D, MAX_BATCHED_POOL_VERTICES_3D, MAX_GPU_MORPH_TARGETS_3D, MAX_PUNCTUAL_LIGHTS_3D, MAX_RECT_AREA_LIGHTS_3D, MarchingCubesRenderer3D, MechanicalLinkage3D, MeshRenderer, ModularBuildingRenderer3D, NavMeshHelper3D, Occluder3D, OneEuroFilter25D, OrbitControls3D, OrthographicCamera3D, PORTRAIT_DEFORM_TUNE_KEYS_25D, ParticleSystem3D, PedestrianAgent3D, PedestrianCrowd3D, PerspectiveCamera3D, PhysicalMaterial3D, PlanarReflector3D, PointLight, PortraitRigRenderer25D, ProceduralAirshipPortRenderer3D, ProceduralArchiveRenderer3D, ProceduralCampRenderer3D, ProceduralCivicKitRenderer3D, ProceduralConservatoryRenderer3D, ProceduralDojoKitRenderer3D, ProceduralFloraRenderer3D, ProceduralForgeRenderer3D, ProceduralGait3D, ProceduralHarborRenderer3D, ProceduralMarketRenderer3D, ProceduralMechanismRenderer3D, ProceduralObservatoryRenderer3D, ProceduralPagodaRenderer3D, ProceduralPropRenderer3D, ProceduralQuarryRenderer3D, ProceduralRailwayKitRenderer3D, ProceduralRoadsideKitRenderer3D, ProceduralRockRenderer3D, ProceduralServiceCraftRenderer3D, ProceduralSiegeRenderer3D, ProceduralTransitRenderer3D, ProceduralTreeRenderer3D, ProceduralUrbanBlockRenderer3D, ProceduralVitality3D, ProjectileSystem3D, QUADRUPED_BONES_3D, RailCarriage3D, RailConsist3D, RectAreaLight, RectAreaLightHelper3D, ReflectionProbe3D, SH_BAND_COUNT_3D, SH_FLOAT_COUNT_3D, SPEED_OF_SOUND_3D, Scene, Script, ShaderMaterial3D, SkeletonHelper3D, SkinnedMesh3D, SkinnedMeshRenderer, SpatialActuator3D, SpatialAudioMixer3D, SpatialHudAnchor3D, SpatialTrigger3D, SplinePathFollower3D, SplineTrackRenderer3D, SpotLight, SpotLightHelper3D, SpringBone3D, SpriteRenderer, StructuralPiece3D, StructuralSupportGraph3D, SurfaceCarrier3D, SurfaceRider3D, TOON_RAMP_PRESETS_3D, TerrainRenderer3D, TextRenderer3D, TrafficAgent3D, TrafficNetwork3D, TrailRenderer3D, Transform, TransformControls3D, TubeLight, TubeLightHelper3D, UICanvas, VehiclePursuit3D, VolumetricSpotCone3D, WaterRenderer3D, WeatherRenderer3D, WebcamMocapController25D, addDirectionalLightToSh3D, addGeometryGroup3D, angularVectorToQuat3D, applyMorphTargets3D, attachToHumanoidSocket, attachToQuadrupedSocket, backendSupports3D, bakeEquirectHdrFromCubemapFaces3D, bakeNormalMapFromHeight3D, bakeSkinnedCrowd3D, bakeSkinnedCrowdFromEntity3D, buildMeshBvh3D, buildTrailGeometry3D, captureMocapNeutralCalibration25D, clearGeometryGroups3D, clearMeshBvh3D, clearProjectiles3D, clipGeometryByPlane3D, composeChibiFaceTextureRgba3D, computeAerodynamicFlightQuat3D, computeAirshipPortFocalPointLocal3D, computeAnamorphicBloomStepUv3D, computeArchiveFocalPointLocal3D, computeAtmosphericFogFactor3D, computeAtmosphericSkyColor3D, computeBoxParallaxDirection3D, computeBrownConradyAutoScale3D, computeCampFocalPointLocal3D, computeCanonicalGaitPhases3D, computeCatenaryAttachmentPointsLocal3D, computeCivicFocalPointLocal3D, computeConservatoryFocalPointLocal3D, computeDojoKitFocalPointLocal3D, computeEntityWorldBounds3D, computeFloraApexPointLocal3D, computeFootSlopeAlignmentQuat3D, computeForgeHearthPointLocal3D, computeGeometryBounds3D, computeHaltonJitter2D, computeHarborAnchorPointLocal3D, computeHitImpulseTorqueAxis3D, computeLensFlareElements3D, computeMarketFocalPointLocal3D, computeMechanismHandlePointLocal3D, computeObservatoryFocalPointLocal3D, computePagodaFocalPointLocal3D, computeParallelTransportFrames3D, computeQuarryFocalPointLocal3D, computeRailwayFocalPointLocal3D, computeRectAreaLight3D, computeReflectionCamera3D, computeReprojectedMotionVector3D, computeRoadsideFocalPointLocal3D, computeServiceCraftFocalPointLocal3D, computeSiegeMuzzlePointLocal3D, computeSignedMeshVolume3D, computeSpatialAudio3D, computeSpatialHudAnchor3D, computeSpotLightBoundingSphere3D, computeSunScreenProjection3D, computeTargetAutoExposure3D, computeThinLensCoc3D, computeTransitFocalPointLocal3D, computeTubeLight3D, computeUrbanBlockFocalPointLocal3D, createActuatorMotionSample3D, createArcLengthSplineTable3D, createAxesLineGeometry3D, createBicycleDriftState3D, createBillboardMaterial3D, createBillboardQuadGeometry3D, createBladeClashOutcome3D, createBogieChordTrackSample3D, createBoidAgentGeometry3D, createBoidsFlock3D, createBoxGeometry, createCapsuleGeometry, createCatenaryCableGeometry3D, createCinemaLut3D, createClothGeometry3D, createClothSimulation3D, createCombatMaaiDecision3D, createComputeKernel3D, createConeGeometry, createCylinderGeometry, createEngine, createExtrudeSplineGeometry, createFatLineGeometry3D, createFatLineMaterial3D, createFlipbookParticleTexture3D, createFoliageMaterial3D, createGpuIndirectCuller3D, createGrassBladeGeometry3D, createGridLineGeometry3D, createHelicopterFlightState3D, createIcosphereGeometry, createIsoSurfaceScratch3D, createLatheGeometry, createLensFlareGeometry3D, createLensFlareMaterial3D, createLive2DMocapFilterBank25D, createMeshSurfaceSampler3D, createMetaballGeometry3D, createModularBuildingGeometry3D, createNavMeshLineGeometry3D, createParametricSurfaceGeometry, createPlaneGeometry, createPortraitCompositeGeometry25D, createPortraitRigState25D, createPostProcessPass3D, createProceduralAirshipPortGeometry3D, createProceduralArchiveGeometry3D, createProceduralBillboardAtlas3D, createProceduralCampGeometry3D, createProceduralCivicKitGeometry3D, createProceduralConservatoryGeometry3D, createProceduralDojoKitGeometry3D, createProceduralFloraGeometry3D, createProceduralForgeGeometry3D, createProceduralHarborGeometry3D, createProceduralMarketGeometry3D, createProceduralMatcapTexture3D, createProceduralMechanismGeometry3D, createProceduralObservatoryGeometry3D, createProceduralPagodaGeometry3D, createProceduralPortraitBundle25D, createProceduralPropGeometry3D, createProceduralQuarryGeometry3D, createProceduralRailwayKitGeometry3D, createProceduralRoadsideKitGeometry3D, createProceduralRockGeometry3D, createProceduralServiceCraftGeometry3D, createProceduralSiegeGeometry3D, createProceduralStudioHdr3D, createProceduralTerrainAtlas3D, createProceduralToonRampTexture3D, createProceduralTransitGeometry3D, createProceduralTreeGeometry3D, createProceduralTriplanarTextures3D, createProceduralUrbanBlockGeometry3D, createProfileSweepGeometry3D, createProjectileGeometry3D, createProjectilePool3D, createRainLensDropletSample3D, createRenderTarget3D, createRingGeometry, createRoadTrackGeometry3D, createSdfTextTexture3D, createSoftParticleTexture3D, createSoftwareFallbackGpuDeviceShim3D, createSolvedLive2DMocapPose25D, createSphereGeometry, createSphericalHarmonics3D, createStaircaseGeometry3D, createStorageBuffer3D, createStructuralPropagationScratch3D, createSurfaceCarrierSample3D, createTerrainGeometry3D, createTerrainMaterial3D, createText3DGeometry, createTorusGeometry, createTorusKnotGeometry, createTrafficSignalCycleSample3D, createTrailMaterial3D, createTreeCanopyWindHook3D, createTriplanarMaterial3D, createTriplanarShaderHook3D, createTubeGeometry, createVolumetricSpotConeGeometry3D, createVolumetricSpotConeMaterial3D, createWaterMaterial3D, createWeatherGeometry3D, createWeatherMaterial3D, createWebGl2PbrRenderer, createWebGpuPbrRenderer, csgBoolean3D, csgIntersect3D, csgSubtract3D, csgUnion3D, decodeBillboardTileOpacity3D, decodeBloomTintPacked3D, decodeCrowdAnimParam3D, decomposeMat4TRS, deserializeCraftPortraitBundle25D, detectHumanoidBoneMap, detectQuadrupedBoneMap, encodeBillboardTileOpacity3D, encodeBloomTintPacked3D, encodeCrowdAnimParam3D, encodeCubeLut3D, encodeHdrRgbe, encodeStereoWavPcm16, evToExposureLinear3D, evalCatmullRom3D, evalCatmullRomTangent3D, evalCubicBezier3D, evalCubicBezierTangent3D, evaluateActuatorMotion3D, evaluateArmReachIk3D, evaluateBayer8x8Threshold3D, evaluateBicycleDriftStep3D, evaluateBladeClashOutcome3D, evaluateBogieChordTrack3D, evaluateBoxRestHeight3D, evaluateBrownConradyUv3D, evaluateCamLifter3D, evaluateCasSharpenCPU3D, evaluateCatenaryPoint3D, evaluateCelShadeBand3D, evaluateCelShadeCPU3D, evaluateColorBlindnessCPU3D, evaluateColorLut3D, evaluateCombatMaaiDecision3D, evaluateConstrainedLookAtQuat3D, evaluateCrosshatchDensity3D, evaluateCrosshatchInkCPU3D, evaluateCrowdVertexSampleCPU3D, evaluateDuotonePrintCPU3D, evaluateFilmHalationCPU3D, evaluateFootGroundIk3D, evaluateForceFieldVector3D, evaluateGaitPhaseFootTarget3D, evaluateGearTrainAngle3D, evaluateGerstnerWave3D, evaluateGpuSkinVertexCPU3D, evaluateGroundEffectGain3D, evaluateHalftoneDotCoverage3D, evaluateHalftoneScreenCPU3D, evaluateHeatHazeCPU3D, evaluateHeatHazeOffset3D, evaluateHelicopterFlightStep3D, evaluateIdmCarFollowing3D, evaluateIgnTriangularDither3D, evaluateJointVolumeCompensationScale3D, evaluateKuwaharaSectorWeights3D, evaluateMatcapUv3D, evaluateMetaballField3D, evaluateMultiBounceAo3D, evaluateMultiPontoonBuoyancy3D, evaluateOrderedDitherCPU3D, evaluatePendulumEscapement3D, evaluatePursuitInterceptSteering3D, evaluateRainLensCPU3D, evaluateRainLensDroplet3D, evaluateRetroCrtCPU3D, evaluateSceneForceFields3D, evaluateSceneMeteredLuminance3D, evaluateSceneSurfaceCarriers3D, evaluateScreenSpaceGiBounce3D, evaluateShBasis3D, evaluateShIrradiance3D, evaluateSliderCrank3D, evaluateSocialForceSteering3D, evaluateSpeedLinesCPU3D, evaluateSpeedLinesPattern3D, evaluateSphericalCapSubmergence3D, evaluateSplineFrenetFrame3D, evaluateStainedGlassCPU3D, evaluateStructuralLoadPropagation3D, evaluateSunSkyBalance3D, evaluateSurfaceCarrierMotion3D, evaluateSyntheticMocapPerformance25D, evaluateTaaYCoCgClampCPU3D, evaluateTacticalVisionCPU3D, evaluateTerrainSplatWeights3D, evaluateTiltShiftFactor3D, evaluateToneMappingCPU3D, evaluateToonShading3D, evaluateTrafficSignalCycle3D, evaluateVisemeWeightsFromSpeech25D, evaluateVitalityWave3D, evaluateVoronoiFacet3D, evaluateWeatherParticlePosition3D, evaluateWetSurfaceCPU3D, evaluateWetSurfaceRipple3D, evaluateWoodblockPrintCPU3D, evaluateWoodblockQuantize3D, extractHeadEulerFromTransformMatrix25D, extractIsoSurfaceGeometry3D, filterLive2DMocapPose25D, fireProjectile3D, fractureGeometry3D, generateAutoLodChain3D, isRgbaFrameBlank3D, isSoftwareWebGpuAdapter3D, isSphereOccluded3D, isSphereOccludedByBox3D, layBoxFlat3D, lerpSh3D, mat4Identity, mat4Invert3D, measureVectorText3D, mergeSubMeshGeometries3D, meterRgbaLuminance3D, packL1ProbeExitanceCorners3D, packLutToHaldRgba8_3D, parseCubeLut3D, parseHdrRgbe, parsePortraitDeformTune25D, projectAtmosphericSkyToSh3D, projectDecalGeometry3D, projectHdrToSh3D, projectWorldToScreen3D, quatFromBasis, quatFromEulerXYZ, quatFromUnitVectors3D, quatIdentity, quatMultiply, quatNormalize, quatSlerp, quatToEulerXYZ, radicalInverseVdC3D, raycastAllBatchedMesh3D, raycastAllInstancedMesh3D, raycastBatchedMesh3D, raycastGeometry3D, raycastInstancedMesh3D, raycastMesh3D, raycastMeshBvh3D, raycastTerrain3D, renderScene3DFallbackCanvas2D, renderScene3DFallbackRgba, renderSpatialAudioClip3D, resetLive2DMocapFilterBank25D, resetPortraitRigState25D, resolvePortraitDeformTune25D, retargetHumanoidClip, retargetQuadrupedClip, rgbToYCoCg3D, rotateVec3ByQuat3D, sampleMatcapTextureLinear3D, sampleTerrainHeight3D, sampleTerrainNormal3D, sampleToonRampLinear3D, scaleSh3D, scatterTerrainFoliage3D, screenToRay3D, serializeCraftPortraitBundleJson25D, simplifyGeometry3D, simplifyGeometryWithStats3D, solveArkitBlendshapesToLive2D25D, solveBallisticLaunchVelocity3D, solveFabrikChain3D, solveTwoBoneIk3D, spawnVoronoiDebris3D, stepAutoExposureEv3D, stepBoidsFlock3D, stepClothSimulation3D, stepDampedAngularSpring3D, stepPortraitPhysics25D, stepProjectiles3D, structuralFailureCodeToReason3D, tubeLightToAreaLight3D, updateBillboardMaterial3D, updateFatLineMaterial3D, updateFoliageTrample3D, updateLensFlareMaterial3D, updatePortraitCompositeGeometry25D, updateTerrainGeometry3D, updateTrailMaterial3D, updateTriplanarMaterial3D, updateVolumetricSpotConeMaterial3D, updateWaterMaterial3D, updateWeatherMaterial3D, writeBoidsFlockToInstancedMesh3D, writeProjectilesToInstancedMesh3D, yCoCgToRgb3D };
+export { Animator, AudioListener3D, AudioSource3D, AxesHelper3D, BACKEND_CAPABILITIES_3D, BatchedMesh3D, BatchedMeshRenderer3D, BillboardBatchRenderer3D, BoxHelper3D, BuoyancyRig3D, CHIBI_BLUSH_STYLES_3D, CHIBI_BROW_STYLES_3D, CHIBI_EYE_STYLES_3D, CHIBI_MOUTH_STYLES_3D, CUBEMAP_FACE_DIRECTIONS_3D, Camera, CameraDirector3D, CameraHelper3D, CatenaryCableRenderer3D, CatmullRomCurve3D, ChainIk3D, ClothRenderer3D, CombatSpacingAgent3D, Component, ComponentsManager, CubicBezierCurve3D, DEBRIS_REST_HEIGHT_FACTOR, DEFAULT_PORTRAIT_DEFORM_TUNE_25D, DEFAULT_SHADOW_MAP_SIZE_3D, DebrisShardScript, DecalProjector3D, DestructibleMesh3D, DirectLight, DirectionalLightHelper3D, DisorderedArray, Engine, Entity, FacialDecalComposer3D, FatLineRenderer3D, FlockController3D, FoliageRenderer3D, FootGroundIk3D, ForceField3D, ForceFieldReceiver3D, GridHelper3D, HUMANOID_BONES_3D, HandReachIk3D, HelicopterFlight3D, HitReaction3D, InstancedCrowdRenderer3D, InstancedMesh3D, InstancedMeshRenderer, JointVolumeCompensator3D, KIT_DEFAULT_SEED_3D, LODGroup, LensFlare3D, LightProbe3D, LightProbeVolume3D, LineBuilder3D, LineRenderer, LookAtIk3D, MATCAP_PRESETS_3D, MAX_BATCHED_INSTANCES_3D, MAX_BATCHED_POOL_VERTICES_3D, MAX_GPU_MORPH_TARGETS_3D, MAX_PUNCTUAL_LIGHTS_3D, MAX_RECT_AREA_LIGHTS_3D, MarchingCubesRenderer3D, MechanicalLinkage3D, MeshRenderer, ModularBuildingRenderer3D, NavMeshHelper3D, OUTDOOR_DAYLIGHT_HAZE_COLOR_3D, Occluder3D, OneEuroFilter25D, OrbitControls3D, OrthographicCamera3D, PORTRAIT_DEFORM_TUNE_KEYS_25D, ParticleSystem3D, PedestrianAgent3D, PedestrianCrowd3D, PerspectiveCamera3D, PhysicalMaterial3D, PlanarReflector3D, PointLight, PortraitRigRenderer25D, ProceduralAirshipPortRenderer3D, ProceduralArchiveRenderer3D, ProceduralCampRenderer3D, ProceduralCivicKitRenderer3D, ProceduralConservatoryRenderer3D, ProceduralDojoKitRenderer3D, ProceduralFloraRenderer3D, ProceduralForgeRenderer3D, ProceduralGait3D, ProceduralHarborRenderer3D, ProceduralMarketRenderer3D, ProceduralMechanismRenderer3D, ProceduralObservatoryRenderer3D, ProceduralPagodaRenderer3D, ProceduralPropRenderer3D, ProceduralQuarryRenderer3D, ProceduralRailwayKitRenderer3D, ProceduralRoadsideKitRenderer3D, ProceduralRockRenderer3D, ProceduralServiceCraftRenderer3D, ProceduralSiegeRenderer3D, ProceduralTransitRenderer3D, ProceduralTreeRenderer3D, ProceduralUrbanBlockRenderer3D, ProceduralVitality3D, ProjectileSystem3D, QUADRUPED_BONES_3D, RailCarriage3D, RailConsist3D, RectAreaLight, RectAreaLightHelper3D, ReflectionProbe3D, SCENE_DEFAULTS_3D, SCENE_KIT_PRESET_FACTS_3D, SH_BAND_COUNT_3D, SH_FLOAT_COUNT_3D, SPEED_OF_SOUND_3D, Scene, Script, ShaderMaterial3D, SkeletonHelper3D, SkinnedMesh3D, SkinnedMeshRenderer, SpatialActuator3D, SpatialAudioMixer3D, SpatialHudAnchor3D, SpatialTrigger3D, SplinePathFollower3D, SplineTrackRenderer3D, SpotLight, SpotLightHelper3D, SpringBone3D, SpriteRenderer, StructuralPiece3D, StructuralSupportGraph3D, SurfaceCarrier3D, SurfaceRider3D, TOON_RAMP_PRESETS_3D, TerrainRenderer3D, TextRenderer3D, TrafficAgent3D, TrafficNetwork3D, TrailRenderer3D, Transform, TransformControls3D, TubeLight, TubeLightHelper3D, UICanvas, VehiclePursuit3D, VolumetricSpotCone3D, WaterRenderer3D, WeatherRenderer3D, WebcamMocapController25D, addDirectionalLightToSh3D, addGeometryGroup3D, angularVectorToQuat3D, applyKitSeedVariation3D, applyMorphTargets3D, applyOutdoorScenePreset3D, attachToHumanoidSocket, attachToQuadrupedSocket, backendSupports3D, bakeEquirectHdrFromCubemapFaces3D, bakeNormalMapFromHeight3D, bakeSkinnedCrowd3D, bakeSkinnedCrowdFromEntity3D, buildMeshBvh3D, buildTrailGeometry3D, captureMocapNeutralCalibration25D, clearGeometryGroups3D, clearMeshBvh3D, clearProjectiles3D, clipGeometryByPlane3D, composeChibiFaceTextureRgba3D, computeAerodynamicFlightQuat3D, computeAirshipPortFocalPointLocal3D, computeAnamorphicBloomStepUv3D, computeArchiveFocalPointLocal3D, computeAtmosphericFogFactor3D, computeAtmosphericSkyColor3D, computeBoxParallaxDirection3D, computeBrownConradyAutoScale3D, computeCampFocalPointLocal3D, computeCanonicalGaitPhases3D, computeCatenaryAttachmentPointsLocal3D, computeCivicFocalPointLocal3D, computeConservatoryFocalPointLocal3D, computeDojoKitFocalPointLocal3D, computeEntityWorldBounds3D, computeFloraApexPointLocal3D, computeFootSlopeAlignmentQuat3D, computeForgeHearthPointLocal3D, computeGeometryBounds3D, computeHaltonJitter2D, computeHarborAnchorPointLocal3D, computeHitImpulseTorqueAxis3D, computeKitShape3D, computeLensFlareElements3D, computeMarketFocalPointLocal3D, computeMechanismHandlePointLocal3D, computeObservatoryFocalPointLocal3D, computePagodaFocalPointLocal3D, computeParallelTransportFrames3D, computeQuarryFocalPointLocal3D, computeRailwayFocalPointLocal3D, computeRectAreaLight3D, computeReflectionCamera3D, computeReprojectedMotionVector3D, computeRoadsideFocalPointLocal3D, computeServiceCraftFocalPointLocal3D, computeSiegeMuzzlePointLocal3D, computeSignedMeshVolume3D, computeSpatialAudio3D, computeSpatialHudAnchor3D, computeSpotLightBoundingSphere3D, computeSunScreenProjection3D, computeTargetAutoExposure3D, computeThinLensCoc3D, computeTransitFocalPointLocal3D, computeTubeLight3D, computeUrbanBlockFocalPointLocal3D, createActuatorMotionSample3D, createArcLengthSplineTable3D, createAxesLineGeometry3D, createBicycleDriftState3D, createBillboardMaterial3D, createBillboardQuadGeometry3D, createBladeClashOutcome3D, createBogieChordTrackSample3D, createBoidAgentGeometry3D, createBoidsFlock3D, createBoxGeometry, createCapsuleGeometry, createCatenaryCableGeometry3D, createCinemaLut3D, createClothGeometry3D, createClothSimulation3D, createCombatMaaiDecision3D, createComputeKernel3D, createConeGeometry, createCylinderGeometry, createEngine, createExtrudeSplineGeometry, createFatLineGeometry3D, createFatLineMaterial3D, createFlipbookParticleTexture3D, createFoliageMaterial3D, createGpuIndirectCuller3D, createGrassBladeGeometry3D, createGridLineGeometry3D, createHelicopterFlightState3D, createIcosphereGeometry, createIsoSurfaceScratch3D, createLatheGeometry, createLensFlareGeometry3D, createLensFlareMaterial3D, createLive2DMocapFilterBank25D, createMeshSurfaceSampler3D, createMetaballGeometry3D, createModularBuildingGeometry3D, createNavMeshLineGeometry3D, createOutdoorScenePreset3D, createParametricSurfaceGeometry, createPlaneGeometry, createPortraitCompositeGeometry25D, createPortraitRigState25D, createPostProcessPass3D, createProceduralAirshipPortGeometry3D, createProceduralArchiveGeometry3D, createProceduralBillboardAtlas3D, createProceduralCampGeometry3D, createProceduralCivicKitGeometry3D, createProceduralConservatoryGeometry3D, createProceduralDojoKitGeometry3D, createProceduralFloraGeometry3D, createProceduralForgeGeometry3D, createProceduralHarborGeometry3D, createProceduralMarketGeometry3D, createProceduralMatcapTexture3D, createProceduralMechanismGeometry3D, createProceduralObservatoryGeometry3D, createProceduralPagodaGeometry3D, createProceduralPortraitBundle25D, createProceduralPropGeometry3D, createProceduralQuarryGeometry3D, createProceduralRailwayKitGeometry3D, createProceduralRoadsideKitGeometry3D, createProceduralRockGeometry3D, createProceduralServiceCraftGeometry3D, createProceduralSiegeGeometry3D, createProceduralStudioHdr3D, createProceduralTerrainAtlas3D, createProceduralToonRampTexture3D, createProceduralTransitGeometry3D, createProceduralTreeGeometry3D, createProceduralTriplanarTextures3D, createProceduralUrbanBlockGeometry3D, createProfileSweepGeometry3D, createProjectileGeometry3D, createProjectilePool3D, createRainLensDropletSample3D, createRenderTarget3D, createRingGeometry, createRoadTrackGeometry3D, createSdfTextTexture3D, createSoftParticleTexture3D, createSoftwareFallbackGpuDeviceShim3D, createSolvedLive2DMocapPose25D, createSphereGeometry, createSphericalHarmonics3D, createStaircaseGeometry3D, createStorageBuffer3D, createStructuralPropagationScratch3D, createSurfaceCarrierSample3D, createTerrainGeometry3D, createTerrainMaterial3D, createText3DGeometry, createTorusGeometry, createTorusKnotGeometry, createTrafficSignalCycleSample3D, createTrailMaterial3D, createTreeCanopyWindHook3D, createTriplanarMaterial3D, createTriplanarShaderHook3D, createTubeGeometry, createVolumetricSpotConeGeometry3D, createVolumetricSpotConeMaterial3D, createWaterMaterial3D, createWeatherGeometry3D, createWeatherMaterial3D, createWebGl2PbrRenderer, createWebGpuPbrRenderer, csgBoolean3D, csgIntersect3D, csgSubtract3D, csgUnion3D, decodeBillboardTileOpacity3D, decodeBloomTintPacked3D, decodeCrowdAnimParam3D, decomposeMat4TRS, describeKitComponentShape3D, deserializeCraftPortraitBundle25D, detectHumanoidBoneMap, detectQuadrupedBoneMap, encodeBillboardTileOpacity3D, encodeBloomTintPacked3D, encodeCrowdAnimParam3D, encodeCubeLut3D, encodeHdrRgbe, encodeStereoWavPcm16, evToExposureLinear3D, evalCatmullRom3D, evalCatmullRomTangent3D, evalCubicBezier3D, evalCubicBezierTangent3D, evaluateActuatorMotion3D, evaluateArmReachIk3D, evaluateBayer8x8Threshold3D, evaluateBicycleDriftStep3D, evaluateBladeClashOutcome3D, evaluateBogieChordTrack3D, evaluateBoxRestHeight3D, evaluateBrownConradyUv3D, evaluateCamLifter3D, evaluateCasSharpenCPU3D, evaluateCatenaryPoint3D, evaluateCelShadeBand3D, evaluateCelShadeCPU3D, evaluateColorBlindnessCPU3D, evaluateColorLut3D, evaluateCombatMaaiDecision3D, evaluateConstrainedLookAtQuat3D, evaluateCrosshatchDensity3D, evaluateCrosshatchInkCPU3D, evaluateCrowdVertexSampleCPU3D, evaluateDuotonePrintCPU3D, evaluateFilmHalationCPU3D, evaluateFootGroundIk3D, evaluateForceFieldVector3D, evaluateGaitPhaseFootTarget3D, evaluateGearTrainAngle3D, evaluateGerstnerWave3D, evaluateGpuSkinVertexCPU3D, evaluateGroundEffectGain3D, evaluateHalftoneDotCoverage3D, evaluateHalftoneScreenCPU3D, evaluateHeatHazeCPU3D, evaluateHeatHazeOffset3D, evaluateHelicopterFlightStep3D, evaluateIdmCarFollowing3D, evaluateIgnTriangularDither3D, evaluateJointVolumeCompensationScale3D, evaluateKuwaharaSectorWeights3D, evaluateMatcapUv3D, evaluateMetaballField3D, evaluateMultiBounceAo3D, evaluateMultiPontoonBuoyancy3D, evaluateOrderedDitherCPU3D, evaluatePendulumEscapement3D, evaluatePursuitInterceptSteering3D, evaluateRainLensCPU3D, evaluateRainLensDroplet3D, evaluateRetroCrtCPU3D, evaluateSceneForceFields3D, evaluateSceneMeteredLuminance3D, evaluateSceneSurfaceCarriers3D, evaluateScreenSpaceGiBounce3D, evaluateShBasis3D, evaluateShIrradiance3D, evaluateSliderCrank3D, evaluateSocialForceSteering3D, evaluateSpeedLinesCPU3D, evaluateSpeedLinesPattern3D, evaluateSphericalCapSubmergence3D, evaluateSplineFrenetFrame3D, evaluateStainedGlassCPU3D, evaluateStructuralLoadPropagation3D, evaluateSunSkyBalance3D, evaluateSurfaceCarrierMotion3D, evaluateSyntheticMocapPerformance25D, evaluateTaaYCoCgClampCPU3D, evaluateTacticalVisionCPU3D, evaluateTerrainSplatWeights3D, evaluateTiltShiftFactor3D, evaluateToneMappingCPU3D, evaluateToonShading3D, evaluateTrafficSignalCycle3D, evaluateVisemeWeightsFromSpeech25D, evaluateVitalityWave3D, evaluateVoronoiFacet3D, evaluateWeatherParticlePosition3D, evaluateWetSurfaceCPU3D, evaluateWetSurfaceRipple3D, evaluateWoodblockPrintCPU3D, evaluateWoodblockQuantize3D, extractHeadEulerFromTransformMatrix25D, extractIsoSurfaceGeometry3D, filterLive2DMocapPose25D, fireProjectile3D, fractureGeometry3D, generateAutoLodChain3D, getSceneKitPresetFacts3D, isRgbaFrameBlank3D, isSoftwareWebGpuAdapter3D, isSphereOccluded3D, isSphereOccludedByBox3D, kitGeometryOptionsChanged3D, layBoxFlat3D, lerpSh3D, mat4Identity, mat4Invert3D, measureVectorText3D, mergeSubMeshGeometries3D, meterRgbaLuminance3D, packL1ProbeExitanceCorners3D, packLutToHaldRgba8_3D, parseCubeLut3D, parseHdrRgbe, parsePortraitDeformTune25D, projectAtmosphericSkyToSh3D, projectDecalGeometry3D, projectHdrToSh3D, projectWorldToScreen3D, quatFromBasis, quatFromEulerXYZ, quatFromUnitVectors3D, quatIdentity, quatMultiply, quatNormalize, quatSlerp, quatToEulerXYZ, radicalInverseVdC3D, raycastAllBatchedMesh3D, raycastAllInstancedMesh3D, raycastBatchedMesh3D, raycastGeometry3D, raycastInstancedMesh3D, raycastMesh3D, raycastMeshBvh3D, raycastTerrain3D, renderScene3DFallbackCanvas2D, renderScene3DFallbackRgba, renderSpatialAudioClip3D, resetLive2DMocapFilterBank25D, resetPortraitRigState25D, resolveKitVariationSeed3D, resolvePortraitDeformTune25D, resolveShadowMapSize3D, retargetHumanoidClip, retargetQuadrupedClip, rgbToYCoCg3D, rotateVec3ByQuat3D, sampleMatcapTextureLinear3D, sampleTerrainHeight3D, sampleTerrainNormal3D, sampleToonRampLinear3D, scaleSh3D, scatterTerrainFoliage3D, screenToRay3D, serializeCraftPortraitBundleJson25D, simplifyGeometry3D, simplifyGeometryWithStats3D, solveArkitBlendshapesToLive2D25D, solveBallisticLaunchVelocity3D, solveFabrikChain3D, solveTwoBoneIk3D, spawnVoronoiDebris3D, stepAutoExposureEv3D, stepBoidsFlock3D, stepClothSimulation3D, stepDampedAngularSpring3D, stepPortraitPhysics25D, stepProjectiles3D, structuralFailureCodeToReason3D, transformKitShape3D, tubeLightToAreaLight3D, updateBillboardMaterial3D, updateFatLineMaterial3D, updateFoliageTrample3D, updateLensFlareMaterial3D, updatePortraitCompositeGeometry25D, updateTerrainGeometry3D, updateTrailMaterial3D, updateTriplanarMaterial3D, updateVolumetricSpotConeMaterial3D, updateWaterMaterial3D, updateWeatherMaterial3D, writeBoidsFlockToInstancedMesh3D, writeProjectilesToInstancedMesh3D, yCoCgToRgb3D };
