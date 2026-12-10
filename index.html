@@ -135,6 +135,73 @@
         display: block;
         touch-action: none;
       }
+      #arms {
+        position: absolute;
+        left: 50%;
+        bottom: calc(12px + env(safe-area-inset-bottom));
+        transform: translateX(-50%);
+        display: none;
+        gap: 6px;
+      }
+      #arms.on {
+        display: flex;
+      }
+      #arms button {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        height: 32px;
+        padding: 0 12px 0 6px;
+        border: 1px solid rgba(255, 255, 255, 0.4);
+        border-radius: 999px;
+        background: rgba(20, 28, 40, 0.42);
+        color: #fff;
+        font: inherit;
+        font-size: 13px;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+      #arms button[hidden] {
+        display: none;
+      }
+      #arms button:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+      #arms button.held {
+        border-color: #ffd27a;
+        background: rgba(255, 210, 122, 0.92);
+        color: #1d2430;
+      }
+      #arms kbd {
+        display: grid;
+        place-items: center;
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.18);
+        font: inherit;
+        font-size: 11px;
+      }
+      #arms button.held kbd {
+        background: rgba(29, 36, 48, 0.16);
+      }
+      @media (pointer: coarse) {
+        /* The bottom edge belongs to the stick and the buttons: the row sits above the buttons. */
+        #arms {
+          left: auto;
+          right: calc(10px + env(safe-area-inset-right));
+          bottom: calc(56px + env(safe-area-inset-bottom));
+          transform: none;
+        }
+        #arms kbd {
+          display: none;
+        }
+        #arms button {
+          height: 34px;
+          padding: 0 12px;
+        }
+      }
       #lift {
         position: absolute;
         right: calc(10px + env(safe-area-inset-right));
@@ -313,6 +380,12 @@
       </div>
       <div id="drive">
         <button type="button" id="btn-handbrake" tabindex="-1" aria-label="手刹">手刹</button>
+      </div>
+      <div id="arms" aria-label="手里拿的">
+        <button type="button" data-slot="0" tabindex="-1" class="held"><kbd>1</kbd><span>拳</span></button>
+        <button type="button" data-slot="1" tabindex="-1" disabled><kbd>2</kbd><span>空</span></button>
+        <button type="button" data-slot="2" tabindex="-1" disabled><kbd>3</kbd><span>空</span></button>
+        <button type="button" id="btn-drop" tabindex="-1" aria-label="放下手里的武器" hidden><kbd>Q</kbd><span>放下</span></button>
       </div>
       <div id="speedo" aria-label="速度"><b id="speedo-value">0</b><span>km/h</span><i id="speedo-state"></i></div>
       <div id="buttons">

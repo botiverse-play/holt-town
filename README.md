@@ -18,6 +18,7 @@ at run time by the engine, and the player is a skinned glTF character driven wit
 | Ambient pedestrians, including their faces and walk | procedural (`src/character.js`, engine primitives + composed face decals) |
 | Traffic, pedestrian and bird movement | procedural (engine simulations) |
 | Training dummies, hanging targets, crates, traffic cones | procedural (assembled from engine primitives in `src/targets.js`) |
+| Wooden sword, baseball bat, slingshot and its pellets | procedural (engine boxes, cylinders and spheres in `src/weapons.js`) |
 | Player character: mesh, skeleton (18 joints), textures | **bundled asset** `assets/cozy28_combat_stage.glb` (CC BY-NC 4.0) |
 | Player's twelve combat moves (the `G` action) | **bundled asset**: motion-capture clips inside the same file |
 | Player's idle, walk, sprint, jump and bicycle-riding motion | procedural: the asset has no such clips, so `src/hero.js` poses the skeleton every frame with the engine's gait and inverse-kinematics solvers |
@@ -68,7 +69,15 @@ There are no other model, image or audio files in the repository.
   on the third blow; traffic cones that fly, tumble and can be kicked along (walking into one knocks it over).
   Pedestrians flinch, are shoved back and hurry off (nobody is hurt). A hit freezes the game for a few frames,
   knocks the camera, throws sparks and chips, and the struck thing flashes. Broken crates and scattered cones
-  come back after a while.
+  come back after a while. The loose cones, crates, bins and parcels can be hit too: a blow sends them off.
+- Weapons: a wooden sword, a baseball bat and a slingshot lie about town over a glowing ring (all three in front
+  of the spawn; more in the dojo yard, the market, the urban block and on the quay). Walk up and press `E`: it
+  goes into the right hand and follows every swing. You carry two besides your fists; a third takes the place of
+  the one in hand, which is left where the new one lay. The sword is quick and long (slash, cut); the bat is
+  slower, sweeps almost a half circle and sends things much farther (swing, smash); the slingshot looses a pellet
+  that flies a falling arc, the way the camera looks, and is aimed for you at a target near dead ahead within
+  22 m (leading a walking pedestrian). Pellets stop at walls, parked vehicles and the ground. A row at the bottom
+  of the screen shows what is carried and what is in hand. Taken weapons are put out again after 20 seconds.
 - Ambient life from the engine's simulations: signalled traffic, pedestrians who wait at the zebra crossings,
   and a flock of gulls over the harbour.
 - A day and night cycle (one day is twelve minutes): the sun crosses the sky, dusk turns warm, the moon takes
@@ -85,9 +94,12 @@ There are no other model, image or audio files in the repository.
 | Move | `W` `A` `S` `D` or arrow keys | on-screen joystick |
 | Sprint (on foot) | hold `Shift` | push the joystick to its outer ring |
 | Jump (on foot) | `Space` | 跳 button (touch screens only) |
-| Look around | drag, or `Q` / `R` | drag |
+| Look around | drag, or `Q` / `R` (`Q` with a weapon in hand puts it down instead) | drag |
 | Get on the bicycle, into a car or the helicopter (stand next to it), and out again | `E` or `F` | the first button: 骑车 / 上车 / 登机, then 下车 / 离机 |
-| Punch (on foot; keep clicking for the jab, hook, kick chain; hold a direction to aim) | left click once the mouse is captured, or `J` | 打 button (touch screens only) |
+| Pick up a weapon lying in reach (the nearer of it and a vehicle wins) | `E` or `F` | the same button: 捡木剑 / 捡球棒 / 捡弹弓 |
+| Attack (on foot; keep clicking to chain: jab, hook, kick with the fists; hold a direction to aim) | left click once the mouse is captured, or `J` | 打 button (touch screens only) |
+| Fists / first weapon / second weapon | `1` / `2` / `3` | tap its place in the row above the buttons |
+| Put down the weapon in hand | `Q` | 放下 in the same row |
 | Show a combat move (on foot, standing still; press again for the next one; moving cancels) | `G` | 耍一套 button |
 | Photo filter | `P` | 滤镜 button |
 | Next weather (晴 → 阴 → 雨 → 雾 → 雪) | `T` | tap the weather in the top-right corner |
@@ -146,11 +158,15 @@ traffic vehicle shoved, a row of cones scattered. `test/foot.test.mjs` walks, sp
 against the same colliders: up onto the helipad from the street, across it and off the far edge; a 3 m wall still blocks.
 `test/combat.test.mjs` covers the combo chain, who a blow reaches, crates, cones, frozen frames and camera shake, and
 plays every move against the real asset (the striking limb is at full reach when the blow is counted).
+`test/weapons.test.mjs` covers what is carried (two places, one of a kind, swapping, dropping, switching), which
+pickup is offered, how the sword and the bat differ, the pellet's arc against its closed form, what a shot is aimed
+at, and what stops a pellet.
 
 ```sh
 node --test 'test/*.test.mjs'
 node scripts/smoke.mjs --chrome /path/to/chrome   # headless boot check: fails on any console error, drives a crash and a knock-down
-# the same boot, then a scripted fight: a dummy, a crate, a cone, a target and a pedestrian must each react
+# the same boot, then a scripted fight: a dummy, a crate, a cone, a target and a pedestrian must each react,
+# then the weapons: picked up, swung, shot, switched and put down, through the game's own keys
 node scripts/smoke.mjs --chrome /path/to/chrome --eval "$(cat scripts/checks/combat.js)"
 ```
 
@@ -179,6 +195,7 @@ src/marker.js         the pointer above things you can operate
 src/combat.js         the attack button, blows landing, pedestrians being shoved, hit-stop and camera shake
 src/targets.js        things to hit: dummies, hanging targets, crates, traffic cones
 src/hitfx.js          sparks and chips at the point of a hit
+src/weapons.js        the three weapons: lying about, in the hand, the slingshot's pellets
 src/ambient.js        traffic, pedestrians, birds
 src/photo-mode.js     filter presets
 src/input.js          keyboard, joystick, drag
@@ -186,7 +203,8 @@ src/ui.js             hint line and buttons
 src/logic/*.js        engine-free logic: layout table, collision, input, mount (one state machine for bicycle,
                       cars and helicopter), drive, powertrain (pedals, pull curve, steering limit), damage (stages, what each costs), impact (shared blows, slides, falls, sleep), puffs, tumble, panelbox, flight, foot (walk, sprint, jump,
                       standable surfaces), light, weather (clock, sun, weather states), attitude, camera, filter cycle, stride phase (gait),
-                      action state, body poses, bicycle fit, combat (moves, combo chain, swing arcs, impact, shake)
+                      action state, body poses, bicycle fit, combat (moves, combo chain, swing arcs, impact, shake),
+                      weapons (what is carried and held, pickups in reach, the pellet's arc and aim)
 assets/               the one bundled asset (player character, CC BY-NC 4.0)
 ```
 

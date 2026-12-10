@@ -15,16 +15,29 @@ const DEG = Math.PI / 180;
  *   reach   how far from the body's centre the blow lands (m); arc: the sweep it covers (rad)
  *   power   1 = a jab; scales knockback, damage, frozen frames and shake
  *   lunge   fraction of walking speed the body drives forward until the blow lands
+ *   ranged  nothing is swung at: at `hit` a pellet leaves the weapon (src/logic/weapons.js)
+ * The weapon moves are windows of the same routines, with the reach and the weight of what is held.
  */
 export const MOVES = {
   jab: { clip: 'JabCross', from: 1.3, hit: 1.52, to: 1.84, speed: 1.7, limb: 'Hand_L', reach: 1.15, arc: 80 * DEG, power: 1, lunge: 0.4 },
   hook: { clip: 'HeavyHook', from: 2.0, hit: 2.3, to: 2.78, speed: 1.65, limb: 'Hand_R', reach: 1.2, arc: 130 * DEG, power: 1.5, lunge: 0.35 },
   kick: { clip: 'HighKick', from: 1.15, hit: 1.5, to: 2.02, speed: 1.6, limb: 'Foot_R', reach: 1.4, arc: 90 * DEG, power: 2.4, lunge: 0.3 },
+  // Wooden sword: quick, long, narrow.
+  slash: { clip: 'SwordSlash', from: 2.38, hit: 2.78, to: 3.12, speed: 2, limb: 'Hand_R', reach: 1.75, arc: 100 * DEG, power: 2, lunge: 0.4 },
+  cut: { clip: 'HeavyHook', from: 2.0, hit: 2.3, to: 2.78, speed: 1.75, limb: 'Hand_R', reach: 1.75, arc: 120 * DEG, power: 2.2, lunge: 0.35 },
+  // Baseball bat: slower, a wide sweep, and it sends things a long way.
+  swing: { clip: 'HeavyHook', from: 2.0, hit: 2.3, to: 2.78, speed: 1.3, limb: 'Hand_R', reach: 1.65, arc: 175 * DEG, power: 3.1, lunge: 0.3 },
+  smash: { clip: 'SwordSlash', from: 2.38, hit: 2.78, to: 3.12, speed: 1.5, limb: 'Hand_R', reach: 1.65, arc: 150 * DEG, power: 3.6, lunge: 0.3 },
+  // Slingshot: the arm comes up, the pellet goes.
+  shoot: { clip: 'HeavyHook', from: 2.0, hit: 2.3, to: 2.6, speed: 1.6, limb: 'Hand_R', reach: 0, arc: 0, power: 1, lunge: 0, ranged: true },
 };
 
 /** What repeated presses chain through, per way of fighting. */
 export const CHAINS = {
   fists: ['jab', 'hook', 'kick'],
+  sword: ['slash', 'cut'],
+  bat: ['swing', 'smash'],
+  sling: ['shoot'],
 };
 
 /** A press this long after a move ended still continues the chain (s); later it starts over. */

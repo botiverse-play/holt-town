@@ -87,7 +87,14 @@ const KNOCK = `(async () => {
   }
   const stepMs = (performance.now() - t0) / 200;
   const moved = cones.filter((p) => Math.hypot(p.body.position[0] - p.home[0], p.body.position[2] - p.home[2]) > 1).length;
-  const w = h.knocks.walkers.find((x) => x.knock.phase === 'up' && x.agent.walkwayId === 'market');
+  // Someone on the market square with nothing standing in the 9 m the car takes to reach them.
+  const clearRun = (x) => {
+    const p = x.chibi.root.transform.position;
+    for (let d = 0; d <= 10; d += 1) if (h.collision.blocked(p[0] - d, p[2], 1.3)) return false;
+    return true;
+  };
+  const onSquare = h.knocks.walkers.filter((x) => x.knock.phase === 'up' && x.agent.walkwayId === 'market');
+  const w = onSquare.find(clearRun) || onSquare[0];
   const at = w.chibi.root.transform.position;
   put(at[0] - 9, at[2], Math.PI / 2, 10);
   const phases = [];

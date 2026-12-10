@@ -16,6 +16,7 @@ export const ACTION_KEYS = {
   KeyF: 'mount',
   KeyP: 'photo',
   KeyG: 'flourish',
+  // Q also puts down the weapon in hand; with one in hand the key does that and does not turn the view.
   KeyQ: 'camLeft',
   KeyR: 'camRight',
   // On foot. In the helicopter the same key is held to climb (FLIGHT_KEYS), and the press is ignored.
@@ -24,6 +25,10 @@ export const ACTION_KEYS = {
   KeyN: 'time',
   // The mouse does this too: a left click while the pointer is captured (see src/input.js).
   KeyJ: 'attack',
+  // What is in hand: the fists, or one of the two weapons carried (see src/logic/weapons.js).
+  Digit1: 'slot1',
+  Digit2: 'slot2',
+  Digit3: 'slot3',
 };
 
 /** Held on foot to sprint (and on the bicycle to pedal harder). In the helicopter the same keys descend. */

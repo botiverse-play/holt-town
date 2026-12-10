@@ -8,23 +8,28 @@ const STICK_RADIUS = 52;
 
 export function createInput({ host, stickEl, knobEl, liftUpEl, liftDownEl, handbrakeEl, onAction, onOrbit }) {
   const held = new Set();
+  // Keys whose press was used up by an action: they do not count as held until let go.
+  const spent = new Set();
   let touchStick = { x: 0, y: 0 };
   let lift = 0;
 
   window.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
-    held.add(e.code);
     const action = ACTION_KEYS[e.code];
-    if (action && !e.repeat) onAction(action);
+    // An action that answers true has taken the key for itself (Q putting a weapon down, not turning the view).
+    if (action && !e.repeat && onAction(action) === true) spent.add(e.code);
+    if (!spent.has(e.code)) held.add(e.code);
   });
   window.addEventListener('keyup', (e) => {
     held.delete(e.code);
+    spent.delete(e.code);
     // Space jumps and climbs: it must never "click" whichever button was used last.
     if (e.code === 'Space') e.preventDefault();
   });
   window.addEventListener('blur', () => {
     held.clear();
+    spent.clear();
     lift = 0;
   });
 
@@ -94,7 +99,7 @@ export function createInput({ host, stickEl, knobEl, liftUpEl, liftDownEl, handb
   let lastX = 0;
   let lastY = 0;
   host.addEventListener('pointerdown', (e) => {
-    if (e.target.closest('#stick, #buttons, #lift, #drive, #hud')) return;
+    if (e.target.closest('#stick, #buttons, #lift, #drive, #hud, #arms')) return;
     // Mouse: a click on the view captures the pointer, after which moving the mouse turns the view
     // (Esc lets go). Touch and pen keep drag-to-orbit; so does the mouse if capture is refused.
     // While the pointer is captured a click is not a drag (and capturing it again is an error).

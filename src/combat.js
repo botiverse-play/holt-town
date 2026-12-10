@@ -1,14 +1,18 @@
 // Fighting on foot: the attack button, the blow landing on whatever stands in its arc, and what a hit
 // feels like (a few frozen frames, a knock of the camera, sparks, the struck thing flashing).
-// The rules are in src/logic/combat.js; the things to hit in src/targets.js; the sparks in src/hitfx.js.
+// The rules are in src/logic/combat.js; the things to hit in src/targets.js; the sparks in src/hitfx.js;
+// what is held, and the slingshot's pellets, in src/weapons.js.
 import { HitReaction3D, MeshRenderer } from '@holtjs/stage/entity';
 import { createHitFx } from './hitfx.js';
 import { endPlayerStrike, startPlayerStrike } from './player.js';
 import { createTargets } from './targets.js';
+import { createWeapons } from './weapons.js';
 import {
   CHAINS, MOVES, PROPS, addHitStop, addTrauma, aimYaw, cancelCombo, createCombo, createHitStop, createShake, hitStopDt,
   impactOf, knockDirection, meleeHits, pressAttack, shoveSpeed, stepShake, tickCombo,
 } from './logic/combat.js';
+import { PROP_KINDS } from './logic/layout.js';
+import { WEAPONS, chainOf, looseKick, shotTarget } from './logic/weapons.js';
 
 const FLASH_TIME = 0.13;
 /** A struck pedestrian reels for this long, then hurries off for this long (s). */
@@ -30,7 +34,7 @@ function createPeople(ambient) {
     const torso = chibi.body.children.find((c) => c.name === 'Torso');
     return {
       kind: 'person', x: 0, y: 0, z: 0, r: PROPS.person.r, live: true, hitHeight: 0.8,
-      chibi, agent, reaction,
+      walker, chibi, agent, reaction,
       shirt: torso ? torso.getComponent(MeshRenderer).material : null,
       flash: 0, lit: false, stagger: 0, hurry: 0,
       pace: agent.desiredSpeed, top: agent.maxSpeed, side: agent.preferredLateralOffset,
@@ -65,6 +69,8 @@ function stepPerson(p, dt) {
   p.x = pos[0];
   p.y = pos[1];
   p.z = pos[2];
+  // Knocked flat by a car: left alone until back on its feet.
+  p.live = !p.walker.down;
   if (p.stagger > 0) {
     p.stagger -= dt;
     if (p.stagger <= 0) p.agent.maxSpeed = p.top;
@@ -85,16 +91,35 @@ function stepPerson(p, dt) {
   }
 }
 
+/** The loose props of src/props.js as things that can be hit: a blow wakes the body and sends it off. */
+function createLoose(knocks) {
+  return knocks.props.props.map((prop) => ({
+    kind: 'loose', look: prop.spec.kind, x: 0, y: 0, z: 0, r: Math.max(prop.half[0], prop.half[2]) + 0.1, live: false,
+    hitHeight: prop.half[1], prop, mass: PROP_KINDS[prop.spec.kind].mass,
+  }));
+}
+
+function stepLoose(t) {
+  const { body, half } = t.prop;
+  t.x = body.position[0];
+  t.y = body.position[1] - half[1];
+  t.z = body.position[2];
+  t.live = body.live; // only the ones near the player are in the simulation at all
+}
+
 /**
  * `player` is the body from src/player.js, `collision` the town's static collision world, `ambient` the
- * traffic and pedestrians. See the returned object for what the frame step calls, and when.
+ * traffic and pedestrians, `knocks` the loose props and their bodies (src/knocks.js).
+ * See the returned object for what the frame step calls, and when.
  */
-export function createCombat({ scene, player, collision, ambient }) {
+export function createCombat({ scene, player, collision, ambient, knocks }) {
   const targets = createTargets(scene, collision);
   const people = createPeople(ambient);
+  const loose = createLoose(knocks);
   const fx = createHitFx(scene);
-  /** Everything a blow can land on. */
-  const list = [...targets.list, ...people];
+  const weapons = createWeapons({ scene, player, collision });
+  /** Everything a blow or a pellet can land on. */
+  const list = [...targets.list, ...people, ...loose];
   const combo = createCombo();
   const stop = createHitStop();
   const shake = createShake();
@@ -108,14 +133,29 @@ export function createCombat({ scene, player, collision, ambient }) {
   const point = [0, 0, 0];
   const offset = [0, 0, 0];
   const stats = { blows: 0, hits: 0, last: null };
+  const kick = [0, 0, 0];
+  const SLING = WEAPONS.sling.ranged;
   let realDt = 0;
-  let style = 'fists';
+  let look = player.yaw;
 
-  /** Turn to face the stick if it is pushed, then the nearest thing worth hitting in front, and begin `id`. */
+  /** The combo the attack button runs now: the fists', or that of the weapon in hand. */
+  const chain = () => CHAINS[chainOf(weapons.inventory)];
+
+  /**
+   * Turn and begin `id`. A blow faces the stick if it is pushed, then the nearest thing worth hitting
+   * in front; a shot faces the stick or else the way the camera looks, then whatever it would be aimed at.
+   */
   function begin(id, move) {
     const move0 = MOVES[id];
     const pushed = move && Math.hypot(move.x, move.z) > 0.3;
-    const yaw = aimYaw(player.x, player.y, player.z, pushed ? Math.atan2(move.x, move.z) : player.yaw, list);
+    let yaw;
+    if (move0.ranged) {
+      yaw = pushed ? Math.atan2(move.x, move.z) : look;
+      const i = shotTarget(player.x, player.z, yaw, list, SLING.range, SLING.cone);
+      if (i >= 0) yaw = Math.atan2(list[i].x - player.x, list[i].z - player.z);
+    } else {
+      yaw = aimYaw(player.x, player.y, player.z, pushed ? Math.atan2(move.x, move.z) : player.yaw, list);
+    }
     startPlayerStrike(player, clipOf[id], move0.from, move0.speed, yaw);
   }
 
@@ -125,14 +165,39 @@ export function createCombat({ scene, player, collision, ambient }) {
    */
   function attack(move) {
     if (!player.grounded || player.windup > 0) return false;
-    const id = pressAttack(combo, CHAINS[style]);
+    const id = pressAttack(combo, chain());
     if (id) begin(id, move);
     return true;
+  }
+
+  /** Something was struck at `point`, the blow going along (dx, dz). Returns what it did. */
+  function land(t, dx, dz, power, at) {
+    let what = 'stagger';
+    if (t.kind === 'person') {
+      hitPerson(t, dx, dz, power, at, player);
+    } else if (t.kind === 'loose') {
+      // The body is the physics world's: wake it (and what rests on it) and add to its velocity.
+      const { body } = t.prop;
+      knocks.bodies.wake(body);
+      looseKick(t.mass, power, dx, dz, kick);
+      knocks.bodies.kick(body, kick[0], kick[1], kick[2]);
+      what = 'knock';
+    } else {
+      what = targets.hit(t, dx, dz, power, at);
+    }
+    fx.burst(t.look || t.kind, at, dx, dz, power, what === 'break');
+    stats.hits++;
+    stats.last = what;
+    return what;
   }
 
   function strike(id) {
     const move = MOVES[id];
     stats.blows++;
+    if (move.ranged) {
+      weapons.fire(player.yaw, list);
+      return;
+    }
     const n = meleeHits(player.x, player.y, player.z, player.yaw, move, list, reached);
     if (n === 0) return;
     impactOf(move, impact);
@@ -140,19 +205,35 @@ export function createCombat({ scene, player, collision, ambient }) {
     for (let k = 0; k < n; k++) {
       const t = list[reached[k]];
       knockDirection(player.x, player.z, player.yaw, t.x, t.z, dir);
-      // Where it landed: on the near side of the thing, at the height of the fist or foot.
+      // Where it landed: on the near side of the thing, at the height of the fist, the foot or the weapon.
       point[0] = t.x - dir.x * t.r * 0.7;
       point[1] = Math.max(t.y + 0.25, Math.min(t.y + 1.3, limbY));
       point[2] = t.z - dir.z * t.r * 0.7;
-      let what = 'stagger';
-      if (t.kind === 'person') hitPerson(t, dir.x, dir.z, impact.power, point, player);
-      else what = targets.hit(t, dir.x, dir.z, impact.power, point);
-      fx.burst(t.kind, point, dir.x, dir.z, impact.power, what === 'break');
-      stats.hits++;
-      stats.last = what;
+      land(t, dir.x, dir.z, impact.power, point);
     }
     addHitStop(stop, impact.stop);
     addTrauma(shake, impact.trauma);
+  }
+
+  /** A pellet came down: on `list[index]`, or (-1) on a wall or the ground. */
+  function pelletLanded(index, at, velocity) {
+    const speed = Math.hypot(velocity[0], velocity[2]) || 1;
+    const dx = velocity[0] / speed;
+    const dz = velocity[2] / speed;
+    if (index < 0) {
+      fx.burst('stone', at, -dx, -dz, 0.2);
+      return;
+    }
+    land(list[index], dx, dz, SLING.power, at);
+    addTrauma(shake, 0.12);
+  }
+
+  /** What is in hand changed: whatever blow was under way is dropped, and the chain starts over. */
+  function rearm(did) {
+    if (!did) return did;
+    cancelCombo(combo);
+    endPlayerStrike(player);
+    return did;
   }
 
   /** A cone in the way of someone walking is knocked over, not walked through. */
@@ -171,6 +252,8 @@ export function createCombat({ scene, player, collision, ambient }) {
   return {
     targets,
     people,
+    loose,
+    weapons,
     list,
     combo,
     stats,
@@ -178,6 +261,14 @@ export function createCombat({ scene, player, collision, ambient }) {
     /** Circles a walker cannot pass: dummies, targets and whole crates. */
     blockers: targets.blockers,
     attack,
+    /** E on a weapon lying in reach: returns its id, or null. */
+    take: () => rearm(weapons.take()),
+    /** Keys 1, 2, 3 (`n` 0, 1, 2): the fists, or a carried weapon. */
+    select: (n) => rearm(weapons.select(n)),
+    /** One button for the same (touch): the next thing carried. */
+    cycle: () => rearm(weapons.cycle()),
+    /** Q: put down what is in hand. Returns its id, or null with empty hands. */
+    drop: () => rearm(weapons.drop()),
     /** True while a blow is being thrown. */
     get busy() {
       return combo.move !== null;
@@ -189,15 +280,19 @@ export function createCombat({ scene, player, collision, ambient }) {
     },
     /**
      * Once a frame after the engine has stepped and the player has been posed. `onFoot` is false in or
-     * on a vehicle; `move` is the world-space stick, for aiming a chained blow.
+     * on a vehicle; `move` is the world-space stick, for aiming a chained blow; `lookYaw` the way the
+     * camera looks (a shot goes that way); `solids` the circles of parked vehicles, which stop a pellet.
      */
-    update(dt, onFoot, move) {
+    update(dt, onFoot, move, lookYaw = player.yaw, solids = null) {
+      look = lookYaw;
       if (combo.move && (!onFoot || !player.grounded)) {
         cancelCombo(combo);
         endPlayerStrike(player);
       }
-      tickCombo(combo, dt, CHAINS[style], events);
+      weapons.show(onFoot);
+      tickCombo(combo, dt, chain(), events);
       for (const p of people) stepPerson(p, dt);
+      for (const t of loose) stepLoose(t);
       if (events.strike) strike(events.strike);
       if (events.started) begin(events.started, move);
       if (events.ended) endPlayerStrike(player);
@@ -205,6 +300,7 @@ export function createCombat({ scene, player, collision, ambient }) {
       player.strike.lunge = combo.move && !combo.struck ? MOVES[combo.move].lunge : 0;
       if (onFoot) nudgeCones();
       targets.update(dt, player);
+      weapons.update(dt, list, solids, pelletLanded);
     },
     /** After the follow camera has been placed: knock it about for a moment after a hit. */
     shakeCamera(camEntity) {

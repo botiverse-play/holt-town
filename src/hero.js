@@ -127,6 +127,9 @@ export async function createHero(scene, glbBytes, { groundAt = () => 0 } = {}) {
     gaitFrame,
     stride: createStride(),
     clips,
+    // Set while something is held in the right hand: that arm's pose on foot and in the air
+    // ({ dir, straight }, as in standingPose) in place of the swinging one. See src/weapons.js.
+    carry: null,
     mode: 'none',
     time: 0,
     walk: 0,
@@ -351,6 +354,7 @@ function poseOnFoot(hero, dt, inp) {
 
 /** IK one arm along a pose's wrist direction (see standingPose). */
 function swingArm(hero, i, arm) {
+  if (i === 1 && hero.carry) arm = hero.carry;
   const len = Math.hypot(arm.dir[0], arm.dir[1], arm.dir[2]);
   const reach = (hero.metrics.arm * arm.straight) / len;
   const shoulder = hero.joints[ARMS[i][0]].transform.getWorldPosition();

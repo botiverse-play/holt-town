@@ -54,6 +54,13 @@ const HINTS = {
   noRoom: '这里没有落脚的地方，挪一挪',
 };
 
+/** Said on picking each weapon up: [keyboard and mouse, touch]. */
+const ARMS_HINTS = {
+  sword: ['木剑：左键挥砍，连点两段 · 1/2/3 换手 · Q 放下', '木剑：点「打」挥砍 · 点下方的格子换手'],
+  bat: ['球棒：左键抡击，扫得宽、打得远 · 1/2/3 换手 · Q 放下', '球棒：点「打」抡击，扫得宽、打得远 · 点下方的格子换手'],
+  sling: ['弹弓：左键发射，朝镜头方向，前方有目标会自己瞄 · 1/2/3 换手 · Q 放下', '弹弓：点「打」发射，前方有目标会自己瞄 · 点下方的格子换手'],
+};
+
 async function main() {
   const ui = createUi();
   const host = document.getElementById('stage');
@@ -82,7 +89,8 @@ async function main() {
   const sky = createSky(scene, world, { sun, fill });
   const clock = createClock(10);
   const weather = createWeather('clear');
-  const combat = createCombat({ scene, player, collision, ambient });
+  const combat = createCombat({ scene, player, collision, ambient, knocks });
+  combat.weapons.onChange = (inv) => ui.setArms(inv.slots, inv.held);
   let lampLevel = -1;
   let time = 0;
   let airView = 0;
@@ -130,10 +138,24 @@ async function main() {
     return footSurface(x, z, y, [...collision.query(x, z, 0.4), ...parkedBlockers(null)], standHeight(x, z)).floor;
   }
 
+  /** The weapon on the ground the mount key would pick up: one in reach, and nearer than anything to get on or into. */
+  function weaponInReach(target) {
+    if (mount.mode !== 'foot') return null;
+    const pick = combat.weapons.near();
+    if (!pick || !target) return pick;
+    const { thing } = target;
+    return Math.hypot(pick.x - player.x, pick.z - player.z) <= Math.hypot(thing.x - player.x, thing.z - player.z) ? pick : null;
+  }
+
   function toggleMount() {
     const list = things();
     const hint = ui.touch() ? 1 : 0;
     const target = availableTarget(mount, player, list);
+    if (weaponInReach(target)) {
+      const id = combat.take();
+      if (id) ui.say(ARMS_HINTS[id][hint], 6);
+      return;
+    }
     if (!target) {
       if (mount.cooldown > 0) return;
       const now = currentThing(mount, list);
@@ -207,6 +229,18 @@ async function main() {
     if (mount.mode === 'foot') combat.attack(stickToWorld(input.foot().stick, cam.yaw));
   }
 
+  /** Keys 1, 2, 3 (`n` 0, 1, 2), or `n` < 0 for "the next one" (the touch button). */
+  function selectWeapon(n) {
+    if (mount.mode !== 'foot') return;
+    if (n < 0) combat.cycle();
+    else combat.select(n);
+  }
+
+  /** Q with a weapon in hand puts it down (and answers true: the key is not a camera turn then). */
+  function dropWeapon() {
+    return mount.mode === 'foot' && Boolean(combat.drop());
+  }
+
   function changeWeather() {
     ui.say(`天气：${WEATHER_LABELS[nextWeather(weather)]}`);
   }
@@ -234,6 +268,8 @@ async function main() {
       if (action === 'flourish') showMove();
       if (action === 'jump') jump();
       if (action === 'attack') attack();
+      if (action === 'slot1' || action === 'slot2' || action === 'slot3') selectWeapon(Number(action.slice(4)) - 1);
+      if (action === 'camLeft') return dropWeapon();
       if (action === 'weather') changeWeather();
       if (action === 'time') fastForward();
     },
@@ -244,9 +280,11 @@ async function main() {
   ui.onFlourish(showMove);
   ui.onJump(jump);
   ui.onAttack(attack);
+  ui.onSlot(selectWeapon);
+  ui.onDrop(dropWeapon);
   // The first time the mouse is captured, say what a click does from now on.
   document.addEventListener('pointerlockchange', () => {
-    if (document.pointerLockElement === host) ui.say('左键出拳，连点连招（也可以按 J）· 道场有木人和靶子，街上有木箱和路锥', 7);
+    if (document.pointerLockElement === host) ui.say('左键出拳，连点连招（也可以按 J）· 地上发光的武器按 E 捡 · 道场有木人和靶子，街上有木箱和路锥', 8);
   }, { once: true });
   ui.onWeather(changeWeather);
   ui.onTime(fastForward);
@@ -311,7 +349,9 @@ async function main() {
     const target = availableTarget(mount, player, things());
     // In a vehicle the button always reads as the way out, greyed while that is not possible.
     if (mode !== 'foot') ui.setMount('dismount', mode, Boolean(target));
+    else if (weaponInReach(target)) ui.setMount('mount', combat.weapons.near().id);
     else ui.setMount(target ? 'mount' : null, target ? target.thing.kind : undefined);
+    ui.showArms(mode === 'foot');
     ui.setFlourish(playerCanShowMove(player, mode !== 'foot'));
     ui.setSpeed(mode === 'foot' ? null : (mode === 'heli' ? heliStatus(heli).speed : player.speed) * 3.6);
     ui.setJump(mode === 'foot');
@@ -323,7 +363,7 @@ async function main() {
     // Shoved cars slide, struck pedestrians fly and get up, loose props are knocked about.
     knocks.update(dt, player, car, mode === 'foot' || mode === 'bike');
     posePlayer(player, dt, riding ? bike : null, aboard); // after the engine: a playing clip has been sampled by now
-    combat.update(dt, mode === 'foot', stickToWorld(drive.stick, cam.yaw));
+    combat.update(dt, mode === 'foot', stickToWorld(drive.stick, cam.yaw), cam.yaw, parked);
 
     const rig = mode === 'foot' && playerSprinting(player) ? CAMERA_RIGS.sprint : CAMERA_RIGS[mode];
     const view = updateFollowCamera(cam, dt, player, FOLLOW_RATE[mode], groundHeight, rig);

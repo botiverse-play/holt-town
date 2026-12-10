@@ -10,7 +10,10 @@ const MAX_SPARKS = 48;
 const MAX_CHIPS = 64;
 
 /** Chip colour per kind of thing struck. */
-const CHIP_COLORS = { dummy: 0xd9c39a, board: 0xe8dcc0, crate: 0xc79a5e, cone: 0xf26a1b, person: 0xfff4d6 };
+const CHIP_COLORS = {
+  dummy: 0xd9c39a, board: 0xe8dcc0, crate: 0xc79a5e, cone: 0xf26a1b, person: 0xfff4d6,
+  bin: 0x3d6b52, parcel: 0xd9c9a3, stone: 0xb9b4a8,
+};
 
 export function createHitFx(scene) {
   const root = scene.createRootEntity('HitFx');
