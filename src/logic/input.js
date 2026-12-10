@@ -34,6 +34,11 @@ export function keysToFlight(held) {
   return { climb: on('climb') - on('descend'), bank: on('bankRight') - on('bankLeft') };
 }
 
+/** Keyboard codes held -> the car's handbrake (0 or 1). Space: in a car it never means anything else. */
+export function keysToHandbrake(held) {
+  return held.has('Space') ? 1 : 0;
+}
+
 /**
  * Stick + extras -> pilot input for src/logic/flight.js. The stick pitches the nose (forward = nose down)
  * and turns the heading; `lift` is the 升 / 降 touch buttons (-1, 0, 1) and wins over the keys when held.

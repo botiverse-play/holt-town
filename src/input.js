@@ -2,11 +2,11 @@
 // The joystick maths is the engine's own pure helper; the engine's VirtualJoystick class itself
 // needs the 2D game runtime, so the DOM part lives here.
 import { computeJoystickVector } from '@holtjs/stage/joystick';
-import { ACTION_KEYS, keysToFlight, keysToStick, mergeSticks } from './logic/input.js';
+import { ACTION_KEYS, keysToFlight, keysToHandbrake, keysToStick, mergeSticks } from './logic/input.js';
 
 const STICK_RADIUS = 52;
 
-export function createInput({ host, stickEl, knobEl, liftUpEl, liftDownEl, onAction, onOrbit }) {
+export function createInput({ host, stickEl, knobEl, liftUpEl, liftDownEl, handbrakeEl, onAction, onOrbit }) {
   const held = new Set();
   let touchStick = { x: 0, y: 0 };
   let lift = 0;
@@ -45,6 +45,17 @@ export function createInput({ host, stickEl, knobEl, liftUpEl, liftDownEl, onAct
   };
   holdButton(liftUpEl, 1);
   holdButton(liftDownEl, -1);
+  // The handbrake button (held), shown only while driving.
+  let handbrakeHeld = 0;
+  if (handbrakeEl) {
+    handbrakeEl.addEventListener('pointerdown', (e) => {
+      handbrakeHeld = 1;
+      handbrakeEl.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    });
+    for (const type of ['pointerup', 'pointercancel']) handbrakeEl.addEventListener(type, () => (handbrakeHeld = 0));
+    handbrakeEl.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
 
   // --- joystick -------------------------------------------------------------------------
   let stickPointer = null;
@@ -83,7 +94,7 @@ export function createInput({ host, stickEl, knobEl, liftUpEl, liftDownEl, onAct
   let lastX = 0;
   let lastY = 0;
   host.addEventListener('pointerdown', (e) => {
-    if (e.target.closest('#stick, #buttons, #lift')) return;
+    if (e.target.closest('#stick, #buttons, #lift, #drive')) return;
     orbitPointer = e.pointerId;
     lastX = e.clientX;
     lastY = e.clientY;
@@ -115,6 +126,10 @@ export function createInput({ host, stickEl, knobEl, liftUpEl, liftDownEl, onAct
     /** Helicopter extras: { climb, bank } from the keys, and the held 升 / 降 button (-1, 0, 1). */
     flight() {
       return { keys: keysToFlight(held), lift };
+    },
+    /** The car's handbrake, 0 or 1: Space, or the held 手刹 button. */
+    handbrake() {
+      return handbrakeHeld || keysToHandbrake(held);
     },
     /** Keyboard camera turn: -1 left, +1 right. */
     cameraTurn() {

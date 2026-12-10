@@ -7,6 +7,10 @@ export function createUi() {
   const flourishBtn = document.getElementById('btn-flourish');
   const veil = document.getElementById('veil');
   const lift = document.getElementById('lift');
+  const drive = document.getElementById('drive');
+  const speedo = document.getElementById('speedo');
+  const speedValue = document.getElementById('speedo-value');
+  let lastSpeed = -1;
   // A clicked button keeps keyboard focus, and Space / Enter would press it again in flight.
   for (const b of [mountBtn, photoBtn, flourishBtn]) b.addEventListener('click', () => b.blur());
   let hintTimer = 0;
@@ -43,11 +47,27 @@ export function createUi() {
     lift.classList.toggle('on', flying);
   }
 
+  /** The handbrake button exists only while driving a car. */
+  function setDriving(driving) {
+    drive.classList.toggle('on', driving);
+  }
+
+  /** The speedometer: km/h while in or on a vehicle, `null` on foot (hidden). */
+  function setSpeed(kmh) {
+    const shown = kmh == null ? -1 : Math.round(Math.abs(kmh));
+    if (shown === lastSpeed) return;
+    lastSpeed = shown;
+    speedo.classList.toggle('on', shown >= 0);
+    if (shown >= 0) speedValue.textContent = String(shown);
+  }
+
   return {
     say,
     touch,
     setMount,
     setFlying,
+    setDriving,
+    setSpeed,
     onMount: (fn) => mountBtn.addEventListener('click', fn),
     onPhoto: (fn) => photoBtn.addEventListener('click', fn),
     onFlourish: (fn) => flourishBtn.addEventListener('click', fn),

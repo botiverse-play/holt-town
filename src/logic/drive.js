@@ -2,6 +2,7 @@
 // collision response that model does not have. No engine imports: the engine's step function is
 // passed in (`evaluateBicycleDriftStep3D`), so this runs under `node --test` against the real sim.
 import { SURFACE } from './layout.js';
+import { POWERTRAIN, SOUND_CAR, driveInputs } from './powertrain.js';
 
 /** Body measurements shared by the mesh, the sim and the collision circles (metres). */
 export const CAR_FIT = {
@@ -15,24 +16,21 @@ export const CAR_FIT = {
 export const CAR_TUNING = {
   wheelbase: CAR_FIT.wheelbase,
   wheelRadius: CAR_FIT.wheelRadius,
-  maxSteerRad: 0.56,
   steerResponseRate: 5.5,
-  engineAccel: 7,
-  brakeDecel: 10,
-  maxSpeed: 17,
-  maxReverseSpeed: 5,
   frontLateralGrip: 9.5,
   rearLateralGrip: 8.8,
-  rollingDrag: 0.3,
 };
 
-/** Extra drag off the tarmac and paving: grass and gravel hold a car to a crawl without a hard speed cap. */
+/** Speed-proportional drag by surface (1/s): grass and gravel hold a car back without a hard speed cap. */
 export const SURFACE_DRAG = {
-  [SURFACE.road]: CAR_TUNING.rollingDrag,
-  [SURFACE.stone]: CAR_TUNING.rollingDrag,
-  [SURFACE.path]: 0.5,
-  [SURFACE.grass]: 0.85,
+  [SURFACE.road]: POWERTRAIN.linearDrag,
+  [SURFACE.stone]: POWERTRAIN.linearDrag,
+  [SURFACE.path]: 0.3,
+  [SURFACE.grass]: 0.75,
 };
+
+/** The sim is stepped in slices no longer than this, so a car drives the same at 30, 60 and 120 frames a second. */
+export const SIM_SLICE = 1 / 120;
 
 /** The body as three circles along its length: [offset along heading, radius]. */
 export const CAR_CIRCLES = [
@@ -48,14 +46,10 @@ export function carCircles(x, z, yaw) {
   return CAR_CIRCLES.map(([o, r]) => ({ x: x + fx * o, z: z + fz * o, r }));
 }
 
-/** Stick -> pedals. Lifting off rolls to a stop on engine braking and then holds the car. */
-export function carControls(stick, forwardSpeed) {
-  const idle = Math.abs(stick.y) < 0.05;
-  return {
-    throttle: stick.y,
-    steer: -stick.x, // +1 steers left in the engine model
-    brake: idle ? (Math.abs(forwardSpeed) < 0.8 ? 0.5 : 0.12) : 0,
-  };
+/** Stick -> the pedals and wheel of the engine model (see src/logic/powertrain.js). */
+export function carControls(stick, forwardSpeed, handbrake = 0) {
+  const c = driveInputs(stick, handbrake, forwardSpeed);
+  return { throttle: c.throttle, steer: c.steer, brake: c.brake, handbrake01: c.handbrake01 };
 }
 
 function pushCircle(c, env) {
@@ -101,23 +95,32 @@ export function resolveCar(state, env) {
   return hits;
 }
 
+/** The engine model's input, reused every step. */
+const SIM_INPUT = { dt: 0, groundHeightY: 0, ...CAR_TUNING };
+
 /**
  * Advance a car one frame.
  *   state    engine drift state (createBicycleDriftState3D)
  *   stick    { x: right, y: forward }: y > 0 accelerates, y < 0 brakes and then reverses
  *   env      { collision, blockers, groundAt(x, z), surfaceAt(x, z), constrain(x, z, r) }
  *   simStep  the engine's evaluateBicycleDriftStep3D
+ *   extra    { handbrake: 0..1, condition: what damage has done to the car (powertrain.js SOUND_CAR),
+ *              out: filled with { braking } for the brake lights }
  * Returns the number of contacts this frame.
  */
-export function stepCar(state, dt, stick, env, simStep) {
+export function stepCar(state, dt, stick, env, simStep, extra) {
   const surface = env.surfaceAt ? env.surfaceAt(state.x, state.z) : SURFACE.road;
-  simStep(state, {
-    dt,
-    ...carControls(stick, state.forwardSpeed),
-    groundHeightY: env.groundAt(state.x, state.z),
-    ...CAR_TUNING,
-    rollingDrag: SURFACE_DRAG[surface] ?? CAR_TUNING.rollingDrag,
-  });
+  const linearDrag = SURFACE_DRAG[surface] ?? POWERTRAIN.linearDrag;
+  const handbrake = extra ? extra.handbrake || 0 : 0;
+  const condition = (extra && extra.condition) || SOUND_CAR;
+  const slices = Math.max(1, Math.min(12, Math.ceil(dt / SIM_SLICE - 1e-6)));
+  SIM_INPUT.dt = dt / slices;
+  SIM_INPUT.groundHeightY = env.groundAt(state.x, state.z);
+  for (let i = 0; i < slices; i++) {
+    driveInputs(stick, handbrake, state.forwardSpeed, condition, linearDrag, SIM_INPUT);
+    simStep(state, SIM_INPUT);
+  }
+  if (extra && extra.out) extra.out.braking = SIM_INPUT.braking || handbrake > 0.5;
   const hits = resolveCar(state, env);
   if (hits > 0) {
     // Scraping costs speed; the sim re-derives its forward speed from this velocity next step.

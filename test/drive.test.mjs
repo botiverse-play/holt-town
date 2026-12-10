@@ -58,23 +58,25 @@ test('the circles cover the body', () => {
 test('accelerate along the avenue, then brake to a stop', () => {
   const car = carAt(0, 40, 180); // facing north on the avenue
   drive(car, 3, { x: 0, y: 1 });
-  assert.ok(car.forwardSpeed > 9 && car.forwardSpeed < 17, `speed after 3 s: ${car.forwardSpeed}`);
-  assert.ok(car.z < 40 - 18, `covered ${40 - car.z} m`);
+  assert.ok(car.forwardSpeed > 14 && car.forwardSpeed < 21, `speed after 3 s: ${car.forwardSpeed}`);
+  assert.ok(car.z < 40 - 25, `covered ${40 - car.z} m`);
   assert.ok(Math.abs(car.x) < 0.01, 'straight');
   // S brakes first...
   const before = car.z;
-  drive(car, 0.9, { x: 0, y: -1 });
+  drive(car, 1.3, { x: 0, y: -1 });
   assert.ok(car.forwardSpeed < 2, `speed after braking: ${car.forwardSpeed}`);
-  assert.ok(before - car.z < 12, 'stopping distance');
+  assert.ok(before - car.z < 16, `stopping distance ${before - car.z}`);
   // ...and then reverses.
   drive(car, 2, { x: 0, y: -1 });
-  assert.ok(car.forwardSpeed < -2 && car.forwardSpeed >= -5.01, `reverse speed: ${car.forwardSpeed}`);
+  assert.ok(car.forwardSpeed < -2 && car.forwardSpeed >= -6.01, `reverse speed: ${car.forwardSpeed}`);
 });
 
 test('lifting off rolls to a stop and holds, so the driver can get out', () => {
   const car = carAt(0, 40, 180);
   drive(car, 2, { x: 0, y: 1 });
-  drive(car, 6, { x: 0, y: 0 });
+  drive(car, 1, { x: 0, y: 0 });
+  assert.ok(car.forwardSpeed > 5, `coasting, not braking: ${car.forwardSpeed}`);
+  drive(car, 9, { x: 0, y: 0 });
   assert.ok(Math.abs(car.forwardSpeed) < 0.05, `still rolling at ${car.forwardSpeed}`);
 });
 
@@ -102,12 +104,12 @@ test('steering turns the way the stick points, with a believable turning circle'
 
 test('grass is slower than tarmac', () => {
   const road = carAt(0, 45, 180);
-  drive(road, 8, { x: 0, y: 1 });
+  assert.equal(drive(road, 4, { x: 0, y: 1 }), 0, 'a clear run up the avenue');
   const grass = carAt(-80, 12, 180);
   const open = { ...env(), collision: createCollisionWorld([]) };
   for (let t = 0; t < 4; t += DT) stepCar(grass, DT, { x: 0, y: 1 }, open, evaluateBicycleDriftStep3D);
   assert.equal(L.surfaceAt(-80, 12), L.SURFACE.grass);
-  assert.ok(road.forwardSpeed > 12, `road top speed ${road.forwardSpeed}`);
+  assert.ok(road.forwardSpeed > 18, `road top speed ${road.forwardSpeed}`);
   assert.ok(grass.forwardSpeed < road.forwardSpeed * 0.65, `grass speed ${grass.forwardSpeed}`);
 });
 
@@ -162,7 +164,8 @@ test('enter a parked car, drive it away, stop, step out beside it', () => {
   drive(car, 3, { x: 0, y: 1 });
   tickMount(mount, 3);
   assert.equal(pressMount(mount, player, [thing()]), null, 'too fast to get out');
-  drive(car, 5, { x: 0, y: 0 });
+  drive(car, 1.5, { x: 0, y: -1 });
+  drive(car, 1, { x: 0, y: 0 });
   assert.ok(Math.hypot(car.x - spec.x, car.z - spec.z) > 15, 'drove away');
   assert.equal(pressMount(mount, player, [thing()]), 'dismount');
   parkCar(car);
@@ -173,7 +176,8 @@ test('enter a parked car, drive it away, stop, step out beside it', () => {
 });
 
 test('controls: reverse steering keeps the wheel direction, idle brakes', () => {
-  assert.deepEqual(carControls({ x: 1, y: 1 }, 5), { throttle: 1, steer: -1, brake: 0 });
+  assert.deepEqual(carControls({ x: 1, y: 1 }, 5), { throttle: 1, steer: -1, brake: 0, handbrake01: 0 });
+  assert.equal(carControls({ x: 0, y: 1 }, 5, 1).handbrake01, 1);
   assert.ok(carControls({ x: 0, y: 0 }, 5).brake > 0);
   assert.ok(carControls({ x: 0, y: 0 }, 0.1).brake > carControls({ x: 0, y: 0 }, 5).brake);
 });

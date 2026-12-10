@@ -123,6 +123,64 @@
       #lift button:active {
         background: rgba(20, 28, 40, 0.7);
       }
+      #drive {
+        position: absolute;
+        right: calc(10px + env(safe-area-inset-right));
+        bottom: calc(64px + env(safe-area-inset-bottom));
+        display: none;
+        touch-action: none;
+      }
+      #drive button {
+        width: 64px;
+        height: 64px;
+        border: 1px solid rgba(255, 255, 255, 0.55);
+        border-radius: 50%;
+        background: rgba(20, 28, 40, 0.42);
+        color: #fff;
+        font: inherit;
+        font-size: 15px;
+        touch-action: none;
+      }
+      #drive button:active {
+        background: rgba(160, 40, 30, 0.7);
+      }
+      #speedo {
+        position: absolute;
+        left: 50%;
+        bottom: calc(14px + env(safe-area-inset-bottom));
+        transform: translateX(-50%);
+        display: none;
+        align-items: baseline;
+        gap: 5px;
+        padding: 4px 14px 5px;
+        border-radius: 12px;
+        background: rgba(20, 28, 40, 0.5);
+        color: #fff;
+        font-variant-numeric: tabular-nums;
+        pointer-events: none;
+      }
+      #speedo.on {
+        display: flex;
+      }
+      #speedo b {
+        min-width: 2.2ch;
+        font-size: 26px;
+        line-height: 1;
+        text-align: right;
+      }
+      #speedo span {
+        font-size: 11px;
+        opacity: 0.8;
+      }
+      @media (pointer: coarse) {
+        #drive.on {
+          display: block;
+        }
+        #speedo {
+          bottom: auto;
+          top: calc(48px + env(safe-area-inset-top));
+        }
+      }
       #minimap {
         position: absolute;
         left: calc(14px + env(safe-area-inset-left));
@@ -197,6 +255,10 @@
         <button type="button" id="btn-up" tabindex="-1" aria-label="上升">升</button>
         <button type="button" id="btn-down" tabindex="-1" aria-label="下降">降</button>
       </div>
+      <div id="drive">
+        <button type="button" id="btn-handbrake" tabindex="-1" aria-label="手刹">手刹</button>
+      </div>
+      <div id="speedo" aria-label="速度"><b id="speedo-value">0</b><span>km/h</span></div>
       <div id="buttons">
         <button type="button" id="btn-mount" disabled>骑车</button>
         <button type="button" id="btn-flourish">耍一套</button>

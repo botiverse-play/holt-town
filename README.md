@@ -35,8 +35,10 @@ There are no other model, image or audio files in the repository.
   standing, strides in step with the ground it actually covers, and can show off twelve combat moves on the spot.
 - A small-wheeled bicycle you can ride: the rider sits on the saddle, holds the grips and pedals with the crank.
 - Four parked cars (hatchback, saloon, pickup, van) you can drive on the roads and squares, on the engine's
-  single-track vehicle model: they accelerate, brake, reverse and steer, lean on their springs, slow down on
-  grass, and stop against buildings, trees, traffic and the quay edge. The character is out of sight while
+  single-track vehicle model: they pull hard from rest and ever less toward 76 km/h, brake before they
+  reverse, coast down on drag when you lift off, steer less the faster they go, slide on the handbrake, squat,
+  dive and roll on their springs, show their brake lights, slow down on grass, and stop against buildings,
+  trees, traffic and the quay edge. A speedometer shows while you are in or on anything. The character is out of sight while
   inside a car or the helicopter.
 - A rescue helicopter on the rooftop helipad you can fly over the whole town and harbour, on the engine's
   rotorcraft model: it holds its height and comes to a hover when you let go, lands on any flat ground (and on
@@ -59,7 +61,7 @@ There are no other model, image or audio files in the repository.
 | | Keyboard | Touch |
 |---|---|---|
 | Bicycle | `W` pedal, `S` brake, `A` / `D` steer | joystick |
-| Car | `W` accelerate, `S` brake, then reverse, `A` / `D` steer | joystick |
+| Car | `W` throttle, `S` brake (reverse once stopped), `A` / `D` steer, `Space` handbrake | joystick; hold 手刹 for the handbrake |
 | Helicopter: up / down | `Space` / `Shift` | 升 / 降 buttons (shown only while flying) |
 | Helicopter: nose down / up (fly forward / back) | `W` / `S` | joystick up / down |
 | Helicopter: turn | `A` / `D` | joystick left / right |
@@ -90,7 +92,7 @@ The engine build is vendored in `vendor/stage` (version in `vendor/stage/VERSION
 
 ## Tests
 
-Pure game logic (layout, collision, input mapping, mount state machine, driving, flying, camera, filter cycle,
+Pure game logic (layout, collision, input mapping, mount state machine, driving, the powertrain, flying, camera, filter cycle,
 stride phase, action state, poses, bicycle fit) is unit-tested with Node's built-in runner; the layout tests
 measure the real engine-generated geometry, and `test/hero.test.mjs` runs the character rig against the real
 engine build and the real asset (feet stay planted while walking, feet and hands stay on the pedals and grips
@@ -122,7 +124,7 @@ src/photo-mode.js     filter presets
 src/input.js          keyboard, joystick, drag
 src/ui.js             hint line and buttons
 src/logic/*.js        engine-free logic: layout table, collision, input, mount (one state machine for bicycle,
-                      cars and helicopter), drive, flight, attitude, camera, filter cycle, stride phase (gait),
+                      cars and helicopter), drive, powertrain (pedals, pull curve, steering limit), flight, attitude, camera, filter cycle, stride phase (gait),
                       action state, body poses, bicycle fit
 assets/               the one bundled asset (player character, CC BY-NC 4.0)
 ```

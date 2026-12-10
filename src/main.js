@@ -34,7 +34,7 @@ const PAD_RANGE = 9.2;
 const HINTS = {
   enter: {
     bike: ['W 蹬车 · S 刹车 · A/D 转向', '摇杆骑行 · 停稳后点「下车」'],
-    car: ['W 油门 · S 刹车/倒车 · A/D 转向 · 停稳后按 E 下车', '摇杆：前进 · 后拉刹车倒车 · 左右转向'],
+    car: ['W 油门 · S 刹车，停住后倒车 · A/D 转向 · 空格 手刹 · 停稳后按 E 下车', '摇杆：前进 · 后拉刹车，停住后倒车 · 左右转向 ·「手刹」甩尾'],
     heli: ['Space 升 · Shift 降 · W/S 前倾/后仰 · A/D 转向 · Z/C 侧飞 · 落地停稳后按 E 离机', '「升」「降」管高度 · 摇杆倾斜和转向 · 落稳后离机'],
   },
   blocked: {
@@ -118,6 +118,7 @@ async function main() {
       pressMount(mount, player, list);
       if (thing.kind !== 'bike') setPlayerVisible(player, false);
       ui.setFlying(thing.kind === 'heli');
+      ui.setDriving(thing.kind === 'car');
       ui.say(HINTS.enter[thing.kind][hint], thing.kind === 'heli' ? 9 : 5);
       return;
     }
@@ -134,6 +135,7 @@ async function main() {
       parkCar(bike.state); // same sim state shape
     } else if (thing.kind === 'car') {
       parkCar(cars.find((c) => c.id === thing.id).state);
+      ui.setDriving(false);
     } else {
       shutDownHeli(heli);
       ui.setFlying(false);
@@ -158,6 +160,7 @@ async function main() {
     knobEl: document.getElementById('knob'),
     liftUpEl: document.getElementById('btn-up'),
     liftDownEl: document.getElementById('btn-down'),
+    handbrakeEl: document.getElementById('btn-handbrake'),
     onAction: (action) => {
       if (action === 'mount') toggleMount();
       if (action === 'photo') nextFilter();
@@ -191,7 +194,7 @@ async function main() {
       stepBike(bike, dt, stick, collision, solids);
       stepPlayerRiding(player, bike);
     } else if (car) {
-      driveCar(car, dt, stick, collision, solids);
+      driveCar(car, dt, stick, collision, solids, input.handbrake());
       stepPlayerAboard(player, car.state, Math.abs(car.state.forwardSpeed));
     } else if (mode === 'heli') {
       const extras = input.flight();
@@ -216,6 +219,7 @@ async function main() {
     if (mode !== 'foot') ui.setMount('dismount', mode, Boolean(target));
     else ui.setMount(target ? 'mount' : null, target ? target.thing.kind : undefined);
     ui.setFlourish(playerCanShowMove(player, mode !== 'foot'));
+    ui.setSpeed(mode === 'foot' ? null : (mode === 'heli' ? heliStatus(heli).speed : player.speed) * 3.6);
 
     animateFloaters(world.floaters, time);
     engine.update(dt); // steps the engine sims (traffic, crowd, flock, blinking faces)

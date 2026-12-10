@@ -51,3 +51,9 @@ test('turnToward is rate limited and lands exactly', () => {
   near(turnToward(0.9, 1, 0.25), 1);
   near(turnToward(0, -1, 0.25), -0.25);
 });
+
+test('Space is the handbrake in a car', async () => {
+  const { keysToHandbrake } = await import('../src/logic/input.js');
+  assert.equal(keysToHandbrake(new Set(['Space', 'KeyW'])), 1);
+  assert.equal(keysToHandbrake(new Set(['KeyW'])), 0);
+});

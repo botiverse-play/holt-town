@@ -19,6 +19,12 @@ const { wheelbase, track, wheelRadius, length, width } = CAR_FIT;
 const SILL = 0.22; // ground clearance
 const BODY_H = 0.56;
 const DECK = SILL + BODY_H; // top of the lower body
+/** Tail lamp glow: running, and with the brake pedal down. */
+const TAIL_GLOW = 0.7;
+const BRAKE_GLOW = 4.2;
+/** The body squats and dives further than the sim's stiff springs say, so it reads from the chase camera. */
+const PITCH_SHOWN = 1.7;
+const ROLL_SHOWN = 1.35;
 
 /** Body styles: [length, height, centre z] of the glasshouse; `bed` adds an open load bed behind it. */
 const STYLES = {
@@ -37,7 +43,6 @@ function sharedKit() {
     tyre: new PhysicalMaterial3D({ color: 0x17181b, roughness: 0.92, metalness: 0 }),
     hub: new PhysicalMaterial3D({ color: 0xcfd4dc, roughness: 0.3, metalness: 0.85 }),
     head: new PhysicalMaterial3D({ color: 0xfff4d0, roughness: 0.3, metalness: 0, emissive: 0xfff0c0, emissiveIntensity: 1.4 }),
-    tail: new PhysicalMaterial3D({ color: 0xc81e1e, roughness: 0.35, metalness: 0, emissive: 0xc81e1e, emissiveIntensity: 0.9 }),
     tyreGeo: createCylinderGeometry(wheelRadius, wheelRadius, 0.24, 20),
     hubGeo: createCylinderGeometry(wheelRadius * 0.56, wheelRadius * 0.56, 0.26, 12),
     // A bar across the hub: without it a spinning cylinder looks like a standing one.
@@ -75,6 +80,8 @@ export function createCar(scene, spec) {
   const k = sharedKit();
   const style = STYLES[spec.style] || STYLES.hatch;
   const paint = new PhysicalMaterial3D({ color: spec.color, roughness: 0.32, metalness: 0.45 });
+  // Each car has its own tail lamps: they brighten when that car brakes.
+  const tail = new PhysicalMaterial3D({ color: 0xc81e1e, roughness: 0.35, metalness: 0, emissive: 0xc81e1e, emissiveIntensity: TAIL_GLOW });
   const root = scene.createRootEntity(`Car:${spec.id}`);
   // The body leans on its springs; the wheels stay on the road.
   const body = root.createChild('Body');
@@ -102,7 +109,7 @@ export function createCar(scene, spec) {
   part(body, 'BumperR', k.bumperGeo, k.trim, 0, SILL + 0.12, -length / 2 + 0.03);
   for (const sx of [-1, 1]) {
     part(body, 'HeadLamp', k.lampGeo, k.head, sx * (width / 2 - 0.3), SILL + 0.38, length / 2 + 0.005);
-    part(body, 'TailLamp', k.lampGeo, k.tail, sx * (width / 2 - 0.3), SILL + 0.38, -length / 2 - 0.005);
+    part(body, 'TailLamp', k.lampGeo, tail, sx * (width / 2 - 0.3), SILL + 0.38, -length / 2 - 0.005);
   }
 
   // +X is the car's left. Front wheels first.
@@ -121,6 +128,9 @@ export function createCar(scene, spec) {
     body,
     wheels,
     state,
+    tail,
+    braking: false,
+    drive: { handbrake: 0, condition: undefined, out: { braking: false } },
     marker: createMarker(scene, `CarMarker:${spec.id}`, 1, 22),
     height: DECK + ch,
   };
@@ -136,9 +146,15 @@ const groundEnv = (collision, blockers) => ({
   constrain: constrainToDrivable,
 });
 
-/** Advance a driven car. stick.y = accelerate / brake-reverse, stick.x = steer right. */
-export function driveCar(car, dt, stick, collision, blockers) {
-  return stepCar(car.state, dt, stick, groundEnv(collision, blockers), evaluateBicycleDriftStep3D);
+/**
+ * Advance a driven car. stick.y = accelerate / brake, then reverse; stick.x = steer right;
+ * `handbrake` (0..1) locks the rear wheels.
+ */
+export function driveCar(car, dt, stick, collision, blockers, handbrake = 0) {
+  car.drive.handbrake = handbrake;
+  const hits = stepCar(car.state, dt, stick, groundEnv(collision, blockers), evaluateBicycleDriftStep3D, car.drive);
+  car.braking = car.drive.out.braking;
+  return hits;
 }
 
 /** A parked car is still solid: traffic that runs into it shoves it aside instead of passing through. */
@@ -162,11 +178,13 @@ export function syncCarVisual(car, dt, driven) {
   const q = yawPitchRollQuat(s.yawRad, lie.pitch, lie.roll);
   car.root.transform.setRotationQuaternion(q[0], q[1], q[2], q[3]);
   // Suspension: roll out of the turn, squat and dive (both from the sim), about the axle line.
-  const lean = yawPitchRollQuat(0, s.chassisPitchRad, s.chassisRollRad);
+  const lean = yawPitchRollQuat(0, s.chassisPitchRad * PITCH_SHOWN, s.chassisRollRad * ROLL_SHOWN);
   car.body.transform.setRotationQuaternion(lean[0], lean[1], lean[2], lean[3]);
   car.wheels.forEach((w, i) => {
     if (i < 2) w.steer.transform.setRotationEuler(0, s.steerAngleRad, 0);
     w.spin.transform.setRotationEuler(s.wheelSpinRad, 0, 0);
   });
+  const glow = driven && car.braking ? BRAKE_GLOW : TAIL_GLOW;
+  if (car.tail.emissiveIntensity !== glow) car.tail.emissiveIntensity = glow;
   updateMarker(car.marker, dt, !driven, s.x, lie.y + car.height + 0.75, s.z);
 }
