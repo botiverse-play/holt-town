@@ -3801,12 +3801,13 @@ function createBoxGeometry(width = 1, height = 1, depth = 1, bevelRadius = 0, se
 	const bx = Math.max(0, width * .5 - r);
 	const by = Math.max(0, height * .5 - r);
 	const bz = Math.max(0, depth * .5 - r);
+	const side = (n) => Math.abs(n) < 1e-9 ? 0 : Math.sign(n);
 	const v = sph.vertices;
 	for (let i = 0; i < v.length; i += 8) {
 		const nx = v[i + 3], ny = v[i + 4], nz = v[i + 5];
-		v[i + 0] = Math.sign(nx) * bx + nx * r;
-		v[i + 1] = Math.sign(ny) * by + ny * r;
-		v[i + 2] = Math.sign(nz) * bz + nz * r;
+		v[i + 0] = side(nx) * bx + nx * r;
+		v[i + 1] = side(ny) * by + ny * r;
+		v[i + 2] = side(nz) * bz + nz * r;
 	}
 	return computeVertexNormals(sph);
 }
@@ -7578,6 +7579,24 @@ function computeRectAreaLight3D(point, normal, viewDir, light, options = {}) {
 		(kD * (1 - f0[2]) * albedo[2] * diffGeom + specB) * radB
 	];
 }
+/** Every key of `ContactShadowsOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const CONTACT_SHADOWS_OPTIONS_3D_KEYS = {
+	enabled: true,
+	intensity: true,
+	maxDistance: true,
+	thickness: true,
+	steps: true
+};
+/** Every key of `GodRaysOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const GOD_RAYS_OPTIONS_3D_KEYS = {
+	enabled: true,
+	intensity: true,
+	decay: true,
+	color: true,
+	steps: true,
+	skyThreshold: true,
+	sunDirection: true
+};
 /**
 * Deterministically project a world-space `sunDirection` (`surface -> sun`) into screen UV `[u, v]`
 * and evaluate forward view alignment cosine `facingCos` (`> 0` = sun in front of camera).
@@ -7622,6 +7641,20 @@ function computeSunScreenProjection3D(sunDirection, camera, aspect = 16 / 9) {
 		inFront: facingCos > .05
 	};
 }
+/** Every key of `ShadowMapOptions` (compile-time exhaustive via `OptionKeys3D`). */
+const SHADOW_MAP_OPTIONS_KEYS = {
+	enabled: true,
+	frustumSize: true,
+	near: true,
+	far: true,
+	bias: true,
+	darkness: true,
+	snapToTexels: true,
+	focusTarget: true,
+	cascades: true,
+	cascadeSplitRatio: true,
+	contactShadows: true
+};
 /**
 * Compute the exact minimum enclosing 3D `BoundingSphere3D` for a directional spotlight cone + spherical cap
 * (`position`, `direction`, `range`, `outerConeAngleRad`), reducing bounding volume by up to 85% vs an omni sphere.
@@ -7907,6 +7940,25 @@ function isSphereOccluded3D(sphereCenter, sphereRadius, cameraPos, occluders, or
 	return false;
 }
 // src/pbr3d/postfx-options.ts
+/** Every key of `BloomOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const BLOOM_OPTIONS_3D_KEYS = {
+	enabled: true,
+	threshold: true,
+	knee: true,
+	intensity: true,
+	radius: true,
+	anamorphic: true,
+	tint: true
+};
+/** Every key of `SsaoOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const SSAO_OPTIONS_3D_KEYS = {
+	enabled: true,
+	mode: true,
+	intensity: true,
+	radius: true,
+	bias: true,
+	multiBounce: true
+};
 /**
 * Evaluate Jimenez et al. (SIGGRAPH 2016) analytical multi-bounce ambient occlusion RGB transmittance
 * from scalar visibility `ao` (`0..1`) and local surface linear albedo `baseColor`, eliminating dark grey
@@ -7940,6 +7992,33 @@ function evaluateMultiBounceAo3D(ao, baseColor) {
 	}
 	return out;
 }
+/** Every key of `ColorGradingOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const COLOR_GRADING_OPTIONS_3D_KEYS = {
+	toneMapping: true,
+	contrast: true,
+	saturation: true,
+	temperature: true,
+	tint: true,
+	gamma: true,
+	lut: true,
+	lutIntensity: true
+};
+/** Every key of `VignetteOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const VIGNETTE_OPTIONS_3D_KEYS = {
+	intensity: true,
+	smoothness: true
+};
+/** Every key of `FxaaOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const FXAA_OPTIONS_3D_KEYS = { enabled: true };
+/** Every key of `DofOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const DOF_OPTIONS_3D_KEYS = {
+	enabled: true,
+	focusDistance: true,
+	focusRange: true,
+	inFocusDeadband: true,
+	maxBlur: true,
+	highlightGain: true
+};
 /**
 * Evaluate signed Circle-of-Confusion (`CoC`) in pixels (`< 0` defocused near foreground, `0` sharp focal zone, `> 0` defocused background).
 */
@@ -7957,6 +8036,31 @@ function computeThinLensCoc3D(distance, options = {}, fallbackFocusDistance = 6)
 	if (normCoc <= 0) return 0;
 	return (delta >= 0 ? 1 : -1) * normCoc * maxBlur;
 }
+/** Every key of `SsrOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const SSR_OPTIONS_3D_KEYS = {
+	enabled: true,
+	intensity: true,
+	maxDistance: true,
+	thickness: true,
+	steps: true,
+	fresnelExponent: true,
+	roughnessBlur: true,
+	maxSurfaceY: true
+};
+/** Every key of `FogOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const FOG_OPTIONS_3D_KEYS = {
+	enabled: true,
+	mode: true,
+	color: true,
+	density: true,
+	near: true,
+	far: true,
+	baseHeight: true,
+	heightFalloff: true,
+	maxOpacity: true,
+	sunScatterIntensity: true,
+	sunScatterExponent: true
+};
 /**
 * Deterministically evaluate the exact atmospheric / height-attenuated fog opacity factor in `[0, 1]`
 * along a ray of length `distance` from `eyeY` to `worldY` (matching `evalSceneFog3D` in WGSL 1:1).
@@ -7988,7 +8092,330 @@ function computeAtmosphericFogFactor3D(distance, eyeY, worldY, options) {
 	const raw = mode === "exp2" ? 1 - Math.exp(-(optDepth * optDepth)) : 1 - Math.exp(-optDepth);
 	return Math.max(0, Math.min(maxOp, raw));
 }
+/** Every key of `OutlineOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const OUTLINE_OPTIONS_3D_KEYS = {
+	enabled: true,
+	color: true,
+	secondaryColor: true,
+	thickness: true,
+	intensity: true,
+	hiddenColor: true,
+	hiddenOpacity: true,
+	pulseSpeed: true,
+	inkStrength: true,
+	inkColor: true,
+	inkThickness: true,
+	inkThreshold: true
+};
+/** Every key of `ChromaticAberrationOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const CHROMATIC_ABERRATION_OPTIONS_3D_KEYS = {
+	enabled: true,
+	intensity: true,
+	radialPower: true
+};
+/** Every key of `FilmGrainOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const FILM_GRAIN_OPTIONS_3D_KEYS = {
+	enabled: true,
+	intensity: true,
+	luminanceResponse: true,
+	animated: true
+};
+/** Every key of `SplitToningOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const SPLIT_TONING_OPTIONS_3D_KEYS = {
+	enabled: true,
+	shadowColor: true,
+	highlightColor: true,
+	intensity: true,
+	balance: true
+};
+/** Every key of `MotionBlurOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const MOTION_BLUR_OPTIONS_3D_KEYS = {
+	enabled: true,
+	intensity: true,
+	shutterAngleDeg: true,
+	samples: true,
+	maxBlurPx: true,
+	centerSafeRadius: true,
+	skyBlurScale: true,
+	cutDistanceThreshold: true,
+	cameraVelocity: true,
+	angularVelocity: true,
+	deltaTime: true,
+	prevViewProj: true
+};
+/** Every key of `TaaOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const TAA_OPTIONS_3D_KEYS = {
+	enabled: true,
+	blendAlpha: true,
+	jitterScale: true,
+	samplePhases: true,
+	varianceGamma: true,
+	sharpness: true,
+	cutDistanceThreshold: true,
+	resetHistory: true
+};
+/** Every key of `AutoExposureOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const AUTO_EXPOSURE_OPTIONS_3D_KEYS = {
+	enabled: true,
+	keyValue: true,
+	minExposure: true,
+	maxExposure: true,
+	adaptSpeedBright: true,
+	adaptSpeedDark: true,
+	speedUp: true,
+	speedDown: true,
+	compensationEv: true,
+	centerWeight: true,
+	deltaTime: true,
+	sceneLuminanceOverride: true,
+	cutDistanceThreshold: true,
+	resetAdaptation: true
+};
+/** Every key of `LensDistortionOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const LENS_DISTORTION_OPTIONS_3D_KEYS = {
+	enabled: true,
+	k1: true,
+	k2: true,
+	autoScale: true,
+	scale: true
+};
+/** Every key of `SharpenOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const SHARPEN_OPTIONS_3D_KEYS = {
+	enabled: true,
+	intensity: true,
+	clampLimit: true
+};
+/** Every key of `ColorBlindnessOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const COLOR_BLINDNESS_OPTIONS_3D_KEYS = {
+	enabled: true,
+	mode: true,
+	daltonize: true,
+	intensity: true
+};
+/** Every key of `DitheringOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const DITHERING_OPTIONS_3D_KEYS = {
+	enabled: true,
+	levels: true,
+	strength: true,
+	scale: true
+};
+/** Every key of `DuotoneOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const DUOTONE_OPTIONS_3D_KEYS = {
+	enabled: true,
+	mode: true,
+	intensity: true,
+	silverRetention: true,
+	shadowColor: true,
+	highlightColor: true
+};
+/** Every key of `HalationOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const HALATION_OPTIONS_3D_KEYS = {
+	enabled: true,
+	intensity: true,
+	radiusPx: true,
+	threshold: true,
+	warmth: true
+};
+/** Every key of `RetroCrtOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const RETRO_CRT_OPTIONS_3D_KEYS = {
+	enabled: true,
+	pixelSize: true,
+	scanlineIntensity: true,
+	scanlinePitchPx: true,
+	phosphorMask: true
+};
+/** Every key of `TiltShiftOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const TILT_SHIFT_OPTIONS_3D_KEYS = {
+	enabled: true,
+	focusPos: true,
+	bandHalfWidth: true,
+	feather: true,
+	blurRadiusPx: true,
+	angleRad: true,
+	saturationBoost: true
+};
+/** Every key of `KuwaharaOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const KUWAHARA_OPTIONS_3D_KEYS = {
+	enabled: true,
+	radiusPx: true,
+	sharpness: true,
+	blend: true,
+	canvasTexture: true
+};
+/** Every key of `CrosshatchOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const CROSSHATCH_OPTIONS_3D_KEYS = {
+	enabled: true,
+	linePitchPx: true,
+	inkStrength: true,
+	paperWarmth: true,
+	thresholdShift: true
+};
+/** Every key of `HalftoneOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const HALFTONE_OPTIONS_3D_KEYS = {
+	enabled: true,
+	mode: true,
+	dotPitchPx: true,
+	blend: true,
+	paperWarmth: true,
+	angleDeg: true
+};
+/** Every key of `StainedGlassOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const STAINED_GLASS_OPTIONS_3D_KEYS = {
+	enabled: true,
+	cellSizePx: true,
+	leadWidthPx: true,
+	jitter: true,
+	bevelStrength: true,
+	blend: true
+};
+/** Every key of `TacticalVisionOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const TACTICAL_VISION_OPTIONS_3D_KEYS = {
+	enabled: true,
+	mode: true,
+	intensity: true,
+	contourSpacingMeters: true,
+	pulseRadiusMeters: true,
+	scanlineStrength: true,
+	blend: true
+};
+/** Every key of `RainLensOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const RAIN_LENS_OPTIONS_3D_KEYS = {
+	enabled: true,
+	intensity: true,
+	refraction: true,
+	dropletScale: true,
+	speed: true,
+	wiper: true,
+	blend: true
+};
+/** Every key of `SpeedLinesOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const SPEED_LINES_OPTIONS_3D_KEYS = {
+	enabled: true,
+	mode: true,
+	tintPreset: true,
+	intensity: true,
+	centerSafeRadius: true,
+	spokeCount: true,
+	speed: true,
+	blend: true
+};
+/** Every key of `HeatHazeOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const HEAT_HAZE_OPTIONS_3D_KEYS = {
+	enabled: true,
+	mode: true,
+	intensity: true,
+	nearDepth: true,
+	frequency: true,
+	riseSpeed: true,
+	blend: true
+};
+/** Every key of `CelShadeOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const CEL_SHADE_OPTIONS_3D_KEYS = {
+	enabled: true,
+	bands: true,
+	softness: true,
+	rimIntensity: true,
+	rimTintPreset: true,
+	inkStrength: true,
+	blend: true
+};
+/** Every key of `WetSurfaceOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const WET_SURFACE_OPTIONS_3D_KEYS = {
+	enabled: true,
+	intensity: true,
+	rippleDensity: true,
+	streakStrength: true,
+	rippleSpeed: true,
+	tintPreset: true,
+	horizonCutoff: true
+};
+/** Every key of `WoodblockOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const WOODBLOCK_OPTIONS_3D_KEYS = {
+	enabled: true,
+	mode: true,
+	colorBlocks: true,
+	inkStrength: true,
+	bokashi: true,
+	paperWarmth: true,
+	paperGrain: true,
+	blend: true
+};
+/** Every key of `SsgiOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const SSGI_OPTIONS_3D_KEYS = {
+	enabled: true,
+	intensity: true,
+	radius: true,
+	steps: true,
+	maxBrightness: true,
+	saturation: true
+};
+/** Every key of `PostProcessingOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const POST_PROCESSING_OPTIONS_3D_KEYS = {
+	ssao: true,
+	contactShadows: true,
+	godRays: true,
+	ssr: true,
+	ssgi: true,
+	dof: true,
+	outline: true,
+	taa: true,
+	motionBlur: true,
+	autoExposure: true,
+	lensDistortion: true,
+	sharpen: true,
+	colorBlindness: true,
+	dithering: true,
+	duotone: true,
+	halation: true,
+	retroCrt: true,
+	tiltShift: true,
+	kuwahara: true,
+	crosshatch: true,
+	halftone: true,
+	stainedGlass: true,
+	woodblock: true,
+	tacticalVision: true,
+	rainLens: true,
+	speedLines: true,
+	heatHaze: true,
+	celShade: true,
+	wetSurface: true,
+	chromaticAberration: true,
+	splitToning: true,
+	filmGrain: true,
+	toneMapping: true,
+	colorGrading: true,
+	vignette: true,
+	fxaa: true,
+	passes: true
+};
 // src/pbr3d/sky.ts
+/** Every key of `SkyCloudOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const SKY_CLOUD_OPTIONS_3D_KEYS = {
+	enabled: true,
+	coverage: true,
+	density: true,
+	altitude: true,
+	speed: true,
+	windDirection: true,
+	color: true,
+	shadowColor: true,
+	silverLining: true
+};
+/** Every key of `SkyAtmosphereOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const SKY_ATMOSPHERE_OPTIONS_3D_KEYS = {
+	enabled: true,
+	mode: true,
+	sunGlow: true,
+	sunCosineRadius: true,
+	turbidity: true,
+	rayleigh: true,
+	mieCoefficient: true,
+	mieDirectionalG: true,
+	sunDirection: true,
+	groundColor: true,
+	clouds: true
+};
 function _hashCloud2D(ix, iy) {
 	const s = Math.sin(ix * 127.1 + iy * 311.7) * 43758.5453123;
 	return s - Math.floor(s);
@@ -8993,6 +9420,926 @@ function createPostProcessPass3D(options) {
 	};
 	return pass;
 }
+/** One capability table per 3D backend (`BACKEND_CAPABILITIES_3D.webgl2.halftone === false`). */
+const BACKEND_CAPABILITIES_3D = {
+	webgpu: {
+		ssao: true,
+		contactShadows: true,
+		godRays: true,
+		ssr: true,
+		ssgi: true,
+		dof: true,
+		outline: true,
+		taa: true,
+		motionBlur: true,
+		autoExposure: true,
+		lensDistortion: true,
+		sharpen: true,
+		colorBlindness: true,
+		dithering: true,
+		duotone: true,
+		halation: true,
+		retroCrt: true,
+		tiltShift: true,
+		kuwahara: true,
+		crosshatch: true,
+		halftone: true,
+		stainedGlass: true,
+		woodblock: true,
+		tacticalVision: true,
+		rainLens: true,
+		speedLines: true,
+		heatHaze: true,
+		celShade: true,
+		wetSurface: true,
+		chromaticAberration: true,
+		splitToning: true,
+		filmGrain: true,
+		toneMapping: true,
+		colorGrading: true,
+		vignette: true,
+		fxaa: true,
+		passes: true,
+		"colorGrading.lut": true,
+		bloom: true,
+		shadows: true,
+		fog: true,
+		"fog.mode": true,
+		"fog.sunScatter": true,
+		"fog.maxOpacity": true,
+		"sky.physical": true,
+		"sky.enabled": false,
+		"sky.clouds": true,
+		environmentMap: true,
+		ambientSh: true,
+		probeVolume: true,
+		reflectionProbeBox: true,
+		spotLights: true
+	},
+	webgl2: {
+		ssao: true,
+		contactShadows: true,
+		godRays: true,
+		ssr: true,
+		ssgi: false,
+		dof: true,
+		outline: false,
+		taa: false,
+		motionBlur: false,
+		autoExposure: true,
+		lensDistortion: false,
+		sharpen: true,
+		colorBlindness: false,
+		dithering: false,
+		duotone: false,
+		halation: false,
+		retroCrt: false,
+		tiltShift: false,
+		kuwahara: false,
+		crosshatch: false,
+		halftone: false,
+		stainedGlass: false,
+		woodblock: false,
+		tacticalVision: false,
+		rainLens: false,
+		speedLines: false,
+		heatHaze: false,
+		celShade: true,
+		wetSurface: false,
+		chromaticAberration: true,
+		splitToning: true,
+		filmGrain: true,
+		toneMapping: true,
+		colorGrading: true,
+		vignette: true,
+		fxaa: true,
+		passes: false,
+		"colorGrading.lut": true,
+		bloom: true,
+		shadows: true,
+		fog: true,
+		"fog.mode": true,
+		"fog.sunScatter": false,
+		"fog.maxOpacity": false,
+		"sky.physical": true,
+		"sky.enabled": true,
+		"sky.clouds": true,
+		environmentMap: true,
+		ambientSh: true,
+		probeVolume: false,
+		reflectionProbeBox: false,
+		spotLights: true
+	},
+	software: {
+		ssao: false,
+		contactShadows: false,
+		godRays: false,
+		ssr: false,
+		ssgi: true,
+		dof: false,
+		outline: false,
+		taa: false,
+		motionBlur: false,
+		autoExposure: true,
+		lensDistortion: true,
+		sharpen: true,
+		colorBlindness: true,
+		dithering: true,
+		duotone: true,
+		halation: true,
+		retroCrt: true,
+		tiltShift: true,
+		kuwahara: true,
+		crosshatch: true,
+		halftone: true,
+		stainedGlass: true,
+		woodblock: true,
+		tacticalVision: true,
+		rainLens: true,
+		speedLines: true,
+		heatHaze: true,
+		celShade: true,
+		wetSurface: true,
+		chromaticAberration: false,
+		splitToning: false,
+		filmGrain: false,
+		toneMapping: true,
+		colorGrading: false,
+		vignette: false,
+		fxaa: false,
+		passes: false,
+		"colorGrading.lut": true,
+		bloom: false,
+		shadows: false,
+		fog: true,
+		"fog.mode": false,
+		"fog.sunScatter": false,
+		"fog.maxOpacity": false,
+		"sky.physical": true,
+		"sky.enabled": false,
+		"sky.clouds": false,
+		environmentMap: false,
+		ambientSh: false,
+		probeVolume: false,
+		reflectionProbeBox: false,
+		spotLights: false
+	}
+};
+/**
+* Whether `backend` implements the named scene feature. Unknown feature names answer `false`
+* (a misspelt name must not look supported).
+*/
+function backendSupports3D(backend, feature) {
+	const table = BACKEND_CAPABILITIES_3D[backend];
+	return table !== void 0 && Object.prototype.hasOwnProperty.call(table, feature) && table[feature] === true;
+}
+const POSTFX_ENABLE_CONVENTION_3D = {
+	ssao: "enabled-true",
+	contactShadows: "enabled-true",
+	godRays: "enabled-true",
+	ssr: "enabled-true",
+	ssgi: "present",
+	dof: "enabled-true",
+	outline: "present",
+	taa: "enabled-true",
+	motionBlur: "enabled-true",
+	autoExposure: "enabled-true",
+	lensDistortion: "present",
+	sharpen: "present",
+	colorBlindness: "present",
+	dithering: "present",
+	duotone: "present",
+	halation: "present",
+	retroCrt: "present",
+	tiltShift: "present",
+	kuwahara: "present",
+	crosshatch: "present",
+	halftone: "present",
+	stainedGlass: "present",
+	woodblock: "present",
+	tacticalVision: "present",
+	rainLens: "present",
+	speedLines: "present",
+	heatHaze: "present",
+	celShade: "present",
+	wetSurface: "present",
+	chromaticAberration: "present",
+	splitToning: "present",
+	filmGrain: "present",
+	toneMapping: "value",
+	colorGrading: "value",
+	vignette: "value",
+	fxaa: "enabled-true",
+	passes: "value"
+};
+/**
+* Whether a WebGPU adapter is a CPU rasterizer (SwiftShader, llvmpipe, lavapipe, or any adapter flagged
+* `isFallbackAdapter`). `Engine.create()` with automatic backend selection prefers hardware WebGL2 over such an adapter.
+*/
+function isSoftwareWebGpuAdapter3D(adapter) {
+	var _a$info, _info$vendor, _info$architecture, _info$device, _info$description;
+	if (!adapter || typeof adapter !== "object") return false;
+	const a = adapter;
+	const info = (_a$info = a.info) !== null && _a$info !== void 0 ? _a$info : {};
+	if (a.isFallbackAdapter === true || info.isFallbackAdapter === true) return true;
+	const desc = `${(_info$vendor = info.vendor) !== null && _info$vendor !== void 0 ? _info$vendor : ""} ${(_info$architecture = info.architecture) !== null && _info$architecture !== void 0 ? _info$architecture : ""} ${(_info$device = info.device) !== null && _info$device !== void 0 ? _info$device : ""} ${(_info$description = info.description) !== null && _info$description !== void 0 ? _info$description : ""}`;
+	return /swiftshader|llvmpipe|lavapipe/i.test(desc);
+}
+// src/pbr3d/stylized-materials.ts
+const CHIBI_EYE_STYLES_3D = [
+	"neutral",
+	"happy-arc",
+	"fierce-glare",
+	"starry-eyed",
+	"wink-left",
+	"dizzy-spiral",
+	"teary",
+	"calm-focused",
+	"shock-wide",
+	"smug-half"
+];
+const CHIBI_BROW_STYLES_3D = [
+	"relaxed",
+	"determined",
+	"worried",
+	"angry-v",
+	"surprised-high",
+	"playful-tilt",
+	"sad-droop",
+	"stoic-flat"
+];
+const CHIBI_MOUTH_STYLES_3D = [
+	"smile",
+	"battle-shout",
+	"cat-omega",
+	"grin-teeth",
+	"o-surprise",
+	"smirk",
+	"pout",
+	"calm-line",
+	"pant-open",
+	"whistle-u"
+];
+const CHIBI_BLUSH_STYLES_3D = [
+	"peach-oval",
+	"anime-slash",
+	"battle-bandaid",
+	"sweat-drop",
+	"star-cheek",
+	"none"
+];
+/** Every key of `ChibiFaceRecipe3D` (compile-time exhaustive via `OptionKeys3D`). */
+const CHIBI_FACE_RECIPE_3D_KEYS = {
+	eyes: true,
+	brows: true,
+	mouth: true,
+	blush: true,
+	blink: true,
+	gazeX: true,
+	gazeY: true,
+	skinRgb: true,
+	eyeRgb: true,
+	size: true,
+	faceUvBox: true
+};
+/**
+* Zero-GC multi-layer UV facial decal compositor (`10 × 8 × 10 × 6 = 4,800` distinct chibi expressions + continuous
+* `blink` & `gazeX/gazeY`) writing straight into a reusable `Uint8ClampedArray` RGBA8 texture buffer (`0` mesh rebuilds!).
+*/
+function composeChibiFaceTextureRgba3D(recipe = {}, outRgba) {
+	var _recipe$size, _recipe$skinRgb$, _recipe$skinRgb, _recipe$skinRgb$2, _recipe$skinRgb2, _recipe$skinRgb$3, _recipe$skinRgb3, _recipe$eyeRgb$, _recipe$eyeRgb, _recipe$eyeRgb$2, _recipe$eyeRgb2, _recipe$eyeRgb$3, _recipe$eyeRgb3, _recipe$faceUvBox, _recipe$eyes, _recipe$brows, _recipe$mouth, _recipe$blush;
+	const S = Math.max(32, Math.min(512, Math.round((_recipe$size = recipe.size) !== null && _recipe$size !== void 0 ? _recipe$size : 128)));
+	const totalBytes = S * S * 4;
+	const buf = outRgba && outRgba.length === totalBytes ? outRgba : new Uint8ClampedArray(totalBytes);
+	const skinR = Math.max(0, Math.min(255, Math.round((_recipe$skinRgb$ = (_recipe$skinRgb = recipe.skinRgb) === null || _recipe$skinRgb === void 0 ? void 0 : _recipe$skinRgb[0]) !== null && _recipe$skinRgb$ !== void 0 ? _recipe$skinRgb$ : 248)));
+	const skinG = Math.max(0, Math.min(255, Math.round((_recipe$skinRgb$2 = (_recipe$skinRgb2 = recipe.skinRgb) === null || _recipe$skinRgb2 === void 0 ? void 0 : _recipe$skinRgb2[1]) !== null && _recipe$skinRgb$2 !== void 0 ? _recipe$skinRgb$2 : 220)));
+	const skinB = Math.max(0, Math.min(255, Math.round((_recipe$skinRgb$3 = (_recipe$skinRgb3 = recipe.skinRgb) === null || _recipe$skinRgb3 === void 0 ? void 0 : _recipe$skinRgb3[2]) !== null && _recipe$skinRgb$3 !== void 0 ? _recipe$skinRgb$3 : 200)));
+	const irisR = Math.max(0, Math.min(255, Math.round((_recipe$eyeRgb$ = (_recipe$eyeRgb = recipe.eyeRgb) === null || _recipe$eyeRgb === void 0 ? void 0 : _recipe$eyeRgb[0]) !== null && _recipe$eyeRgb$ !== void 0 ? _recipe$eyeRgb$ : 78)));
+	const irisG = Math.max(0, Math.min(255, Math.round((_recipe$eyeRgb$2 = (_recipe$eyeRgb2 = recipe.eyeRgb) === null || _recipe$eyeRgb2 === void 0 ? void 0 : _recipe$eyeRgb2[1]) !== null && _recipe$eyeRgb$2 !== void 0 ? _recipe$eyeRgb$2 : 108)));
+	const irisB = Math.max(0, Math.min(255, Math.round((_recipe$eyeRgb$3 = (_recipe$eyeRgb3 = recipe.eyeRgb) === null || _recipe$eyeRgb3 === void 0 ? void 0 : _recipe$eyeRgb3[2]) !== null && _recipe$eyeRgb$3 !== void 0 ? _recipe$eyeRgb$3 : 214)));
+	for (let y = 0; y < S; y++) {
+		const vf = y / (S - 1);
+		const shade = 1 - .045 * Math.abs(vf - .48);
+		const sr = Math.min(255, Math.round(skinR * shade));
+		const sg = Math.min(255, Math.round(skinG * shade));
+		const sb = Math.min(255, Math.round(skinB * shade));
+		for (let x = 0; x < S; x++) {
+			const i4 = (y * S + x) * 4;
+			buf[i4] = sr;
+			buf[i4 + 1] = sg;
+			buf[i4 + 2] = sb;
+			buf[i4 + 3] = 255;
+		}
+	}
+	const [u0, v0, u1, v1] = (_recipe$faceUvBox = recipe.faceUvBox) !== null && _recipe$faceUvBox !== void 0 ? _recipe$faceUvBox : [
+		.1,
+		.22,
+		.4,
+		.78
+	];
+	const mapX = (fx) => (u0 + (fx * .5 + .5) * (u1 - u0)) * (S - 1);
+	const mapY = (fy) => (v0 + (.5 - fy * .5) * (v1 - v0)) * (S - 1);
+	const rxScale = (u1 - u0) * .5 * S;
+	const ryScale = (v1 - v0) * .5 * S;
+	const blendPx = (px, py, r, g, b, a01) => {
+		if (px < 0 || px >= S || py < 0 || py >= S || a01 <= .004) return;
+		const a = a01 > 1 ? 1 : a01;
+		const i4 = (py * S + px) * 4;
+		buf[i4] = Math.round(buf[i4] * (1 - a) + r * a);
+		buf[i4 + 1] = Math.round(buf[i4 + 1] * (1 - a) + g * a);
+		buf[i4 + 2] = Math.round(buf[i4 + 2] * (1 - a) + b * a);
+	};
+	const fillEllipse = (fx, fy, frx, fry, r, g, b, alpha = 1) => {
+		const cx = mapX(fx);
+		const cy = mapY(fy);
+		const rx = Math.max(1, frx * rxScale);
+		const ry = Math.max(1, fry * ryScale);
+		const xMin = Math.max(0, Math.floor(cx - rx - 1.5));
+		const xMax = Math.min(S - 1, Math.ceil(cx + rx + 1.5));
+		const yMin = Math.max(0, Math.floor(cy - ry - 1.5));
+		const yMax = Math.min(S - 1, Math.ceil(cy + ry + 1.5));
+		for (let py = yMin; py <= yMax; py++) for (let px = xMin; px <= xMax; px++) {
+			const d = Math.hypot((px - cx) / rx, (py - cy) / ry);
+			if (d < 1.08) {
+				const cov = Math.max(0, Math.min(1, (1.04 - d) * Math.min(rx, ry)));
+				blendPx(px, py, r, g, b, cov * alpha);
+			}
+		}
+	};
+	const drawStroke = (fx0, fy0, fx1, fy1, archFy, thickness, r, g, b, alpha = 1) => {
+		const x0 = mapX(fx0);
+		const y0 = mapY(fy0);
+		const x1 = mapX(fx1);
+		const y1 = mapY(fy1);
+		const xm = mapX((fx0 + fx1) * .5);
+		const ym = mapY((fy0 + fy1) * .5 + archFy);
+		const rad = Math.max(.85, thickness * Math.min(rxScale, ryScale));
+		const steps = Math.max(12, Math.ceil(Math.hypot(x1 - x0, y1 - y0) * 1.8));
+		for (let s = 0; s <= steps; s++) {
+			const t = s / steps;
+			const omt = 1 - t;
+			const qx = omt * omt * x0 + 2 * omt * t * xm + t * t * x1;
+			const qy = omt * omt * y0 + 2 * omt * t * ym + t * t * y1;
+			const bx0 = Math.max(0, Math.floor(qx - rad - 1));
+			const bx1 = Math.min(S - 1, Math.ceil(qx + rad + 1));
+			const by0 = Math.max(0, Math.floor(qy - rad - 1));
+			const by1 = Math.min(S - 1, Math.ceil(qy + rad + 1));
+			for (let py = by0; py <= by1; py++) for (let px = bx0; px <= bx1; px++) {
+				const dist = Math.hypot(px - qx, py - qy);
+				if (dist < rad + .75) {
+					const cov = Math.max(0, Math.min(1, rad + .5 - dist));
+					blendPx(px, py, r, g, b, cov * alpha);
+				}
+			}
+		}
+	};
+	const eyes = (_recipe$eyes = recipe.eyes) !== null && _recipe$eyes !== void 0 ? _recipe$eyes : "neutral";
+	const brows = (_recipe$brows = recipe.brows) !== null && _recipe$brows !== void 0 ? _recipe$brows : "relaxed";
+	const mouth = (_recipe$mouth = recipe.mouth) !== null && _recipe$mouth !== void 0 ? _recipe$mouth : "smile";
+	const blush = (_recipe$blush = recipe.blush) !== null && _recipe$blush !== void 0 ? _recipe$blush : "peach-oval";
+	const blink = Math.max(0, Math.min(1, fin25D(recipe.blink, 0)));
+	const gx = Math.max(-1, Math.min(1, fin25D(recipe.gazeX, 0))) * .055;
+	const gy = Math.max(-1, Math.min(1, fin25D(recipe.gazeY, 0))) * .04;
+	if (blush === "peach-oval") {
+		fillEllipse(-.48, -.1, .17, .09, 246, 138, 146, .52);
+		fillEllipse(.48, -.1, .17, .09, 246, 138, 146, .52);
+	} else if (blush === "anime-slash") for (const d of [
+		-.05,
+		0,
+		.05
+	]) {
+		drawStroke(-.53 + d, -.14, -.45 + d, -.06, 0, .018, 238, 102, 122, .72);
+		drawStroke(.45 + d, -.14, .53 + d, -.06, 0, .018, 238, 102, 122, .72);
+	}
+	else if (blush === "battle-bandaid") {
+		fillEllipse(.46, -.08, .16, .07, 245, 235, 220, .95);
+		drawStroke(.36, -.11, .56, -.05, 0, .015, 208, 168, 136, .85);
+	} else if (blush === "sweat-drop") {
+		fillEllipse(.58, .36, .065, .11, 132, 214, 255, .92);
+		fillEllipse(.56, .39, .025, .035, 255, 255, 255, .95);
+	} else if (blush === "star-cheek") {
+		fillEllipse(-.5, -.1, .08, .08, 255, 206, 86, .92);
+		fillEllipse(.5, -.1, .08, .08, 255, 206, 86, .92);
+	}
+	const drawSingleEye = (side) => {
+		const cx = side * .36;
+		const cy = .1;
+		if (blink > .78 || eyes === "happy-arc" || eyes === "wink-left" && side === -1) {
+			const arch = eyes === "happy-arc" || eyes === "wink-left" && side === -1 ? .12 : -.05;
+			drawStroke(cx - .16, .08, cx + .16, .08, arch, .034, 42, 28, 34, 1);
+			return;
+		}
+		if (eyes === "dizzy-spiral") {
+			drawStroke(cx - .13, .18, cx + .13, .020000000000000004, 0, .03, 46, 32, 38, 1);
+			drawStroke(cx - .13, .020000000000000004, cx + .13, .18, 0, .03, 46, 32, 38, 1);
+			return;
+		}
+		const openScale = (1 - blink * .85) * (eyes === "shock-wide" ? 1.18 : eyes === "smug-half" ? .68 : 1);
+		fillEllipse(cx, cy, .175, .165 * openScale, 252, 252, 255, 1);
+		const irScale = eyes === "shock-wide" ? .68 : 1;
+		const ix = cx + gx;
+		const iy = cy + gy * openScale;
+		fillEllipse(ix, iy, .115 * irScale, .135 * openScale * irScale, irisR, irisG, irisB, 1);
+		fillEllipse(ix, iy - .01, .062 * irScale, .075 * openScale * irScale, 26, 22, 36, 1);
+		fillEllipse(ix - .038, iy + .045 * openScale, .036, .036, 255, 255, 255, 1);
+		if (eyes === "starry-eyed") fillEllipse(ix + .025, iy - .02 * openScale, .038, .038, 255, 228, 108, 1);
+		else if (eyes === "teary") fillEllipse(cx + side * .08, cy - .12 * openScale, .05, .04, 155, 228, 255, .95);
+		const lashTilt = eyes === "fierce-glare" ? -side * .06 : .02;
+		drawStroke(cx - .18, cy + (.11 + (side < 0 ? -lashTilt : lashTilt)) * openScale, cx + .18, cy + (.11 + (side < 0 ? lashTilt : -lashTilt)) * openScale, .08 * openScale, .034, 38, 24, 30, 1);
+	};
+	drawSingleEye(-1);
+	drawSingleEye(1);
+	for (const side of [-1, 1]) {
+		const cx = side * .36;
+		let yOuter = .35;
+		let yInner = .35;
+		let arch = .04;
+		if (brows === "determined") {
+			yOuter = .39;
+			yInner = .31;
+			arch = .02;
+		} else if (brows === "angry-v") {
+			yOuter = .43;
+			yInner = .28;
+			arch = -.01;
+		} else if (brows === "worried") {
+			yOuter = .31;
+			yInner = .4;
+			arch = .02;
+		} else if (brows === "sad-droop") {
+			yOuter = .28;
+			yInner = .39;
+			arch = -.02;
+		} else if (brows === "surprised-high") {
+			yOuter = .44;
+			yInner = .44;
+			arch = .08;
+		} else if (brows === "playful-tilt") {
+			yOuter = side < 0 ? .42 : .33;
+			yInner = side < 0 ? .38 : .33;
+			arch = .05;
+		} else if (brows === "stoic-flat") {
+			yOuter = .35;
+			yInner = .35;
+			arch = 0;
+		}
+		const xL = side < 0 ? cx - .16 : cx - .14;
+		const xR = side < 0 ? cx + .14 : cx + .16;
+		drawStroke(xL, side < 0 ? yOuter : yInner, xR, side < 0 ? yInner : yOuter, arch, .028, 62, 40, 34, .96);
+	}
+	if (mouth === "smile") drawStroke(-.15, -.24, .15, -.24, -.1, .026, 92, 42, 48, 1);
+	else if (mouth === "battle-shout" || mouth === "pant-open") {
+		const h = mouth === "battle-shout" ? .13 : .095;
+		fillEllipse(0, -.27, .15, h, 118, 34, 48, 1);
+		fillEllipse(0, -.31, .11, h * .55, 234, 112, 126, 1);
+		fillEllipse(0, -.18, .11, .032, 252, 250, 250, 1);
+	} else if (mouth === "cat-omega") {
+		drawStroke(-.16, -.24, 0, -.26, -.08, .025, 86, 40, 46, 1);
+		drawStroke(0, -.26, .16, -.24, -.08, .025, 86, 40, 46, 1);
+	} else if (mouth === "grin-teeth") {
+		fillEllipse(0, -.26, .17, .095, 252, 252, 255, 1);
+		drawStroke(-.17, -.25, .17, -.25, -.02, .02, 74, 38, 42, 1);
+	} else if (mouth === "o-surprise" || mouth === "whistle-u") fillEllipse(0, -.27, mouth === "whistle-u" ? .065 : .1, .11, 122, 38, 52, 1);
+	else if (mouth === "smirk") drawStroke(-.12, -.27, .16, -.21, -.05, .026, 88, 40, 46, 1);
+	else if (mouth === "pout") drawStroke(-.11, -.28, .11, -.28, .06, .026, 110, 46, 54, 1);
+	else drawStroke(-.12, -.26, .12, -.26, 0, .024, 86, 44, 48, 1);
+	return {
+		width: S,
+		height: S,
+		data: buf
+	};
+}
+const MATCAP_PRESETS_3D = [
+	"jade-celadon",
+	"burnished-gold",
+	"sculpting-clay",
+	"chrome-studio",
+	"anime-rim",
+	"obsidian-pearl"
+];
+/**
+* Evaluate Three.js `MeshMatcapMaterial`-parity perspective-correct spherical MatCap UVs `[u, v]` in `[0, 1]^2`
+* directly from world-space surface normal `worldNormal` and world-space view vector `viewDirToCamera`
+* (`normalize(cameraPos - worldPos)`), requiring zero camera `viewMatrix` uniform!
+*/
+function evaluateMatcapUv3D(worldNormal, viewDirToCamera) {
+	let nx = worldNormal[0], ny = worldNormal[1], nz = worldNormal[2];
+	const nLen = Math.hypot(nx, ny, nz) || 1;
+	nx /= nLen;
+	ny /= nLen;
+	nz /= nLen;
+	let vx = viewDirToCamera[0], vy = viewDirToCamera[1], vz = viewDirToCamera[2];
+	const vLen = Math.hypot(vx, vy, vz) || 1;
+	vx /= vLen;
+	vy /= vLen;
+	vz /= vLen;
+	let xx = 1, xy = 0, xz = 0;
+	if (Math.abs(vy) <= .9995) {
+		const xl = Math.hypot(vz, -vx) || 1;
+		xx = vz / xl;
+		xy = 0;
+		xz = -vx / xl;
+	}
+	const yx = vy * xz - vz * xy;
+	const yy = vz * xx - vx * xz;
+	const yz = vx * xy - vy * xx;
+	return [Math.max(.004, Math.min(.996, (xx * nx + xy * ny + xz * nz) * .492 + .5)), Math.max(.004, Math.min(.996, .5 - (yx * nx + yy * ny + yz * nz) * .492))];
+}
+/** Bilinearly sample a `Texture2DData` MatCap sphere in linear RGB `[r, g, b]` using `evaluateMatcapUv3D`. */
+function sampleMatcapTextureLinear3D(tex, worldNormal, viewDirToCamera) {
+	var _d$i, _d$i2, _d$i3, _d$i4, _d, _d2, _d3, _d4, _d5, _d6, _d7, _d8;
+	if (!tex || tex.width <= 0 || tex.height <= 0 || !tex.data || tex.data.length < 4) return [
+		1,
+		1,
+		1
+	];
+	const [u, v] = evaluateMatcapUv3D(worldNormal, viewDirToCamera);
+	const w = tex.width | 0;
+	const h = tex.height | 0;
+	const fx = Math.max(0, Math.min(w - 1, u * w - .5));
+	const fy = Math.max(0, Math.min(h - 1, v * h - .5));
+	const x0 = Math.floor(fx);
+	const y0 = Math.floor(fy);
+	const x1 = Math.min(w - 1, x0 + 1);
+	const y1 = Math.min(h - 1, y0 + 1);
+	const tx = fx - x0;
+	const ty = fy - y0;
+	const d = tex.data;
+	const i00 = (y0 * w + x0) * 4;
+	const i10 = (y0 * w + x1) * 4;
+	const i01 = (y1 * w + x0) * 4;
+	const i11 = (y1 * w + x1) * 4;
+	const w00 = (1 - tx) * (1 - ty);
+	const w10 = tx * (1 - ty);
+	const w01 = (1 - tx) * ty;
+	const w11 = tx * ty;
+	const sr = (((_d$i = d[i00]) !== null && _d$i !== void 0 ? _d$i : 255) * w00 + ((_d$i2 = d[i10]) !== null && _d$i2 !== void 0 ? _d$i2 : 255) * w10 + ((_d$i3 = d[i01]) !== null && _d$i3 !== void 0 ? _d$i3 : 255) * w01 + ((_d$i4 = d[i11]) !== null && _d$i4 !== void 0 ? _d$i4 : 255) * w11) / 255;
+	const sg = (((_d = d[i00 + 1]) !== null && _d !== void 0 ? _d : 255) * w00 + ((_d2 = d[i10 + 1]) !== null && _d2 !== void 0 ? _d2 : 255) * w10 + ((_d3 = d[i01 + 1]) !== null && _d3 !== void 0 ? _d3 : 255) * w01 + ((_d4 = d[i11 + 1]) !== null && _d4 !== void 0 ? _d4 : 255) * w11) / 255;
+	const sb = (((_d5 = d[i00 + 2]) !== null && _d5 !== void 0 ? _d5 : 255) * w00 + ((_d6 = d[i10 + 2]) !== null && _d6 !== void 0 ? _d6 : 255) * w10 + ((_d7 = d[i01 + 2]) !== null && _d7 !== void 0 ? _d7 : 255) * w01 + ((_d8 = d[i11 + 2]) !== null && _d8 !== void 0 ? _d8 : 255) * w11) / 255;
+	if (tex.linear) return [
+		sr,
+		sg,
+		sb
+	];
+	return [
+		Math.pow(Math.max(0, sr), 2.2),
+		Math.pow(Math.max(0, sg), 2.2),
+		Math.pow(Math.max(0, sb), 2.2)
+	];
+}
+/**
+* Procedurally synthesize an artist-grade `RGBA8` sRGB spherical Material-Capture (`MatCap`) studio texture
+* with rim-dilated border padding (preventing dark silhouette seam bleeding under bilinear/mipmap filtering).
+* Pairs directly with `new PhysicalMaterial3D({ matcap, unlit: true })` or shadowed `unlit: false` across
+* `WebGPU`, `WebGL2`, and `2D Software` tiers!
+*/
+function createProceduralMatcapTexture3D(presetOrOptions = "sculpting-clay") {
+	var _opts$preset, _opts$size, _opts$rimIntensity, _opts$specularPower, _opts$keyDirection;
+	const opts = typeof presetOrOptions === "string" ? { preset: presetOrOptions } : presetOrOptions;
+	const preset = (_opts$preset = opts.preset) !== null && _opts$preset !== void 0 ? _opts$preset : "sculpting-clay";
+	const S = Math.max(16, Math.min(512, Math.round((_opts$size = opts.size) !== null && _opts$size !== void 0 ? _opts$size : 128)));
+	const rimMul = Math.max(0, (_opts$rimIntensity = opts.rimIntensity) !== null && _opts$rimIntensity !== void 0 ? _opts$rimIntensity : 1);
+	const specMul = Math.max(.25, (_opts$specularPower = opts.specularPower) !== null && _opts$specularPower !== void 0 ? _opts$specularPower : 1);
+	const kd = (_opts$keyDirection = opts.keyDirection) !== null && _opts$keyDirection !== void 0 ? _opts$keyDirection : [
+		-.42,
+		.56,
+		.71
+	];
+	const kl = Math.hypot(kd[0], kd[1], kd[2]) || 1;
+	const kx = kd[0] / kl, ky = kd[1] / kl, kz = kd[2] / kl;
+	const hl = Math.hypot(kx, ky, kz + 1) || 1;
+	const hx = kx / hl, hy = ky / hl, hz = (kz + 1) / hl;
+	const fx = .58, fy = -.44, fz = .684;
+	const fhl = Math.hypot(fx, fy, 1.6840000000000002) || 1;
+	const fhx = fx / fhl, fhy = fy / fhl, fhz = 1.6840000000000002 / fhl;
+	const data = new Uint8Array(S * S * 4);
+	const smoothstep = (e0, e1, x) => {
+		const t = Math.max(0, Math.min(1, (x - e0) / Math.max(1e-6, e1 - e0)));
+		return t * t * (3 - 2 * t);
+	};
+	for (let py = 0; py < S; py++) {
+		const sy = 1 - (py + .5) / S * 2;
+		for (let px = 0; px < S; px++) {
+			const sx = (px + .5) / S * 2 - 1;
+			const r2 = sx * sx + sy * sy;
+			let nx = sx;
+			let ny = sy;
+			let nz = 0;
+			if (r2 < 1) nz = Math.sqrt(1 - r2);
+			else {
+				const r = Math.sqrt(r2) || 1;
+				nx = sx / r;
+				ny = sy / r;
+				nz = 0;
+			}
+			const ndl = Math.max(0, nx * kx + ny * ky + nz * kz);
+			const wrap = Math.max(0, (nx * kx + ny * ky + nz * kz + .45) / 1.45);
+			const ndf = Math.max(0, nx * fx + ny * fy + nz * fz);
+			const ndh = Math.max(0, nx * hx + ny * hy + nz * hz);
+			const ndfh = Math.max(0, nx * fhx + ny * fhy + nz * fhz);
+			const fres = Math.pow(Math.max(0, 1 - nz), 2.8) * rimMul;
+			const ry = 2 * nz * ny;
+			let lr = .5, lg = .5, lb = .5;
+			if (preset === "sculpting-clay") {
+				const cavityRim = 1 - .34 * Math.pow(Math.max(0, 1 - nz), 2.2);
+				const sheen = Math.pow(ndh, 16 * specMul) * .24 + Math.pow(ndh, 54 * specMul) * .08;
+				lr = (.11 + .56 * wrap + .14 * ndl + .05 * ndf) * cavityRim + sheen * 1.05 + fres * .06;
+				lg = (.048 + .25 * wrap + .07 * ndl + .045 * ndf) * cavityRim + sheen * .86 + fres * .04;
+				lb = (.038 + .17 * wrap + .045 * ndl + .065 * ndf) * cavityRim + sheen * .74 + fres * .05;
+			} else if (preset === "jade-celadon") {
+				const sss = Math.pow(wrap, .78);
+				const backRim = Math.pow(Math.max(0, 1 - nz), 2.1) * (.45 + .55 * Math.max(0, ny * .5 + .5)) * rimMul;
+				const spec = Math.pow(ndh, 64 * specMul) * .72 + Math.pow(ndfh, 28 * specMul) * .14;
+				lr = .035 + .22 * sss + .18 * backRim + spec * .96;
+				lg = .12 + .56 * sss + .38 * backRim + spec * 1;
+				lb = .095 + .42 * sss + .28 * backRim + spec * .94;
+			} else if (preset === "burnished-gold") {
+				const dome = .5 + .5 * ry;
+				const broad = Math.pow(ndh, 9 * specMul) * .68;
+				const crisp = Math.pow(ndh, 72 * specMul) * 1.25;
+				const kick = Math.pow(ndfh, 20 * specMul) * .36;
+				const band = .65 + .35 * Math.sin(ry * 4.2 + nx * 1.4);
+				lr = .16 + .58 * wrap * band + .22 * dome + broad * 1.05 + crisp * 1 + kick * .95 + fres * .26;
+				lg = .085 + .39 * wrap * band + .14 * dome + broad * .8 + crisp * .92 + kick * .68 + fres * .18;
+				lb = .018 + .1 * wrap * band + .04 * dome + broad * .28 + crisp * .64 + kick * .22 + fres * .06;
+			} else if (preset === "chrome-studio") {
+				const skyT = smoothstep(.02, .32, ry);
+				const groundT = smoothstep(-.02, -.38, ry);
+				const horizonBand = Math.max(0, 1 - skyT - groundT);
+				const sb1 = Math.pow(ndh, 96 * specMul) * 1.55 + Math.pow(ndh, 18 * specMul) * .28;
+				const sb2 = Math.pow(ndfh, 52 * specMul) * .58;
+				lr = skyT * (.46 + .36 * Math.max(0, ry)) + groundT * .38 + horizonBand * .025 + sb1 + sb2 + fres * .22;
+				lg = skyT * (.58 + .36 * Math.max(0, ry)) + groundT * .3 + horizonBand * .03 + sb1 + sb2 + fres * .25;
+				lb = skyT * (.76 + .28 * Math.max(0, ry)) + groundT * .22 + horizonBand * .042 + sb1 + sb2 + fres * .3;
+			} else if (preset === "anime-rim") {
+				const band1 = smoothstep(.16, .22, ndl);
+				const band2 = smoothstep(.58, .64, ndl);
+				const cel = .26 + .38 * band1 + .3 * band2;
+				const dot = smoothstep(.935, .965, ndh) * .85;
+				const rimStep = smoothstep(.42, .76, 1 - nz) * rimMul;
+				lr = .88 * cel + dot + rimStep * .32;
+				lg = .52 * cel + dot + rimStep * .78;
+				lb = .72 * cel + dot + rimStep * .96;
+			} else {
+				const phase = (1 - nz) * 5.2 + ny * .85;
+				const iridR = .5 + .5 * Math.cos(phase + .2);
+				const iridG = .5 + .5 * Math.cos(phase + 2.15);
+				const iridB = .5 + .5 * Math.cos(phase + 4.1);
+				const coat = Math.pow(ndh, 110 * specMul) * 1.45 + Math.pow(ndfh, 42 * specMul) * .32;
+				const pearl = Math.pow(Math.max(0, 1 - nz), 1.85) * .62 * rimMul;
+				lr = .018 + .06 * wrap + pearl * (.28 + .72 * iridR) + coat;
+				lg = .02 + .065 * wrap + pearl * (.24 + .76 * iridG) + coat;
+				lb = .032 + .09 * wrap + pearl * (.38 + .62 * iridB) + coat;
+			}
+			const mapSrgb = (lin) => {
+				const c = Math.max(0, lin);
+				const tm = c / (1 + c * .28);
+				return Math.max(0, Math.min(255, Math.round(Math.pow(Math.min(1, tm), 1 / 2.2) * 255)));
+			};
+			const off = (py * S + px) * 4;
+			data[off] = mapSrgb(lr);
+			data[off + 1] = mapSrgb(lg);
+			data[off + 2] = mapSrgb(lb);
+			data[off + 3] = 255;
+		}
+	}
+	return {
+		width: S,
+		height: S,
+		data,
+		filter: "linear",
+		addressModeU: "clamp-to-edge",
+		addressModeV: "clamp-to-edge",
+		version: 1
+	};
+}
+const TOON_RAMP_PRESETS_3D = [
+	"cel-2band",
+	"anime-skin-warm",
+	"ghibli-soft-3band",
+	"comic-ink-4band",
+	"pastel-peach",
+	"cyber-neon-cel"
+];
+/**
+* Synthesize an artist-curated `RGBA8` (`width × 4`, `clamp-to-edge`) gradient ramp texture
+* for `PhysicalMaterial3D.toonGradientMap` across `WebGPU`, `WebGL2`, and `2D Software` tiers.
+*/
+function createProceduralToonRampTexture3D(presetOrOptions = "ghibli-soft-3band") {
+	var _opts$preset2, _opts$width;
+	const opts = typeof presetOrOptions === "string" ? { preset: presetOrOptions } : presetOrOptions;
+	const preset = (_opts$preset2 = opts.preset) !== null && _opts$preset2 !== void 0 ? _opts$preset2 : "ghibli-soft-3band";
+	const W = Math.max(16, Math.min(512, Math.round((_opts$width = opts.width) !== null && _opts$width !== void 0 ? _opts$width : 128)));
+	const H = 4;
+	const data = new Uint8Array(W * H * 4);
+	const sstep = (e0, e1, x) => {
+		const t = Math.max(0, Math.min(1, (x - e0) / Math.max(1e-5, e1 - e0)));
+		return t * t * (3 - 2 * t);
+	};
+	for (let x = 0; x < W; x++) {
+		const u = (x + .5) / W;
+		let r = u, g = u, b = u;
+		if (opts.steps !== void 0) {
+			var _opts$smoothness;
+			const st = Math.max(2, Math.min(8, Math.round(opts.steps)));
+			const sm = Math.max(.005, Math.min(.48, (_opts$smoothness = opts.smoothness) !== null && _opts$smoothness !== void 0 ? _opts$smoothness : .08));
+			const sc = u * (st - 1);
+			const idx = Math.floor(sc);
+			const fr = sc - idx;
+			const v = Math.max(0, Math.min(1, (idx + sstep(.5 - sm, .5 + sm, fr)) / Math.max(1, st - 1)));
+			r = v;
+			g = v;
+			b = v;
+		} else if (preset === "cel-2band") {
+			const b1 = sstep(.46, .5, u);
+			r = .16 + .84 * b1;
+			g = .14 + .86 * b1;
+			b = .22 + .78 * b1;
+		} else if (preset === "anime-skin-warm") {
+			const sssBand = Math.exp(-Math.pow((u - .47) / .075, 2));
+			const lit = sstep(.44, .56, u);
+			r = Math.min(1, .36 + .64 * lit + .22 * sssBand);
+			g = Math.min(1, .22 + .76 * lit + .04 * sssBand);
+			b = Math.min(1, .26 + .72 * lit - .04 * sssBand);
+		} else if (preset === "ghibli-soft-3band") {
+			const b1 = sstep(.28, .38, u);
+			const b2 = sstep(.64, .74, u);
+			r = .2 + .44 * b1 + .36 * b2;
+			g = .22 + .44 * b1 + .34 * b2;
+			b = .3 + .4 * b1 + .3 * b2;
+		} else if (preset === "comic-ink-4band") {
+			const b0 = sstep(.16, .19, u);
+			const b1 = sstep(.42, .45, u);
+			const b2 = sstep(.72, .75, u);
+			const v = .05 + .28 * b0 + .34 * b1 + .33 * b2;
+			r = v;
+			g = v;
+			b = v;
+		} else if (preset === "pastel-peach") {
+			const b1 = sstep(.32, .48, u);
+			const b2 = sstep(.68, .82, u);
+			r = .44 + .34 * b1 + .22 * b2;
+			g = .34 + .38 * b1 + .28 * b2;
+			b = .46 + .28 * b1 + .26 * b2;
+		} else {
+			const b1 = sstep(.34, .39, u);
+			const b2 = sstep(.72, .77, u);
+			r = .14 + .2 * b1 + .66 * b2;
+			g = .08 + .64 * b1 + .28 * b2;
+			b = .32 + .52 * b1 + .16 * b2;
+		}
+		const sr = Math.max(0, Math.min(255, Math.round(r * 255)));
+		const sg = Math.max(0, Math.min(255, Math.round(g * 255)));
+		const sb = Math.max(0, Math.min(255, Math.round(b * 255)));
+		for (let y = 0; y < H; y++) {
+			const off = (y * W + x) * 4;
+			data[off] = sr;
+			data[off + 1] = sg;
+			data[off + 2] = sb;
+			data[off + 3] = 255;
+		}
+	}
+	return {
+		width: W,
+		height: H,
+		data,
+		filter: "linear",
+		addressModeU: "clamp-to-edge",
+		addressModeV: "clamp-to-edge",
+		version: 1
+	};
+}
+/** Sample a 1D/2D `Texture2DData` toon ramp along horizontal coordinate `t01` (`0..1`) in linear RGB. */
+function sampleToonRampLinear3D(tex, t01) {
+	var _tex$data$i, _tex$data$i2, _tex$data, _tex$data2, _tex$data3, _tex$data4;
+	if (!tex || tex.width <= 0 || tex.height <= 0 || !tex.data || tex.data.length < 4) {
+		const c = Math.max(0, Math.min(1, t01));
+		return [
+			c,
+			c,
+			c
+		];
+	}
+	const w = tex.width | 0;
+	const y = (tex.height | 0) >> 1;
+	const u = Math.max(.004, Math.min(.996, t01));
+	const fx = Math.max(0, Math.min(w - 1, u * w - .5));
+	const x0 = Math.floor(fx);
+	const x1 = Math.min(w - 1, x0 + 1);
+	const tx = fx - x0;
+	const i0 = (y * w + x0) * 4;
+	const i1 = (y * w + x1) * 4;
+	const sr = (((_tex$data$i = tex.data[i0]) !== null && _tex$data$i !== void 0 ? _tex$data$i : 255) * (1 - tx) + ((_tex$data$i2 = tex.data[i1]) !== null && _tex$data$i2 !== void 0 ? _tex$data$i2 : 255) * tx) / 255;
+	const sg = (((_tex$data = tex.data[i0 + 1]) !== null && _tex$data !== void 0 ? _tex$data : 255) * (1 - tx) + ((_tex$data2 = tex.data[i1 + 1]) !== null && _tex$data2 !== void 0 ? _tex$data2 : 255) * tx) / 255;
+	const sb = (((_tex$data3 = tex.data[i0 + 2]) !== null && _tex$data3 !== void 0 ? _tex$data3 : 255) * (1 - tx) + ((_tex$data4 = tex.data[i1 + 2]) !== null && _tex$data4 !== void 0 ? _tex$data4 : 255) * tx) / 255;
+	if (tex.linear) return [
+		sr,
+		sg,
+		sb
+	];
+	return [
+		Math.pow(Math.max(0, sr), 2.2),
+		Math.pow(Math.max(0, sg), 2.2),
+		Math.pow(Math.max(0, sb), 2.2)
+	];
+}
+/**
+* Deterministic Jimenez Interleaved Gradient Noise (`IGN`) triangular-PDF dither in `[-1 / 255, +1 / 255]`
+* (zero mean, TPDF optimal 8-bit quantization linearizer), eliminating 8-bit `RGBA8` sky, fog, and shadow Mach-band stripes.
+*/
+function evaluateIgnTriangularDither3D(x, y) {
+	const fractPos = (v) => v - Math.floor(v);
+	return (fractPos(52.9829189 * fractPos(.06711056 * x + .00583715 * y)) - fractPos(52.9829189 * fractPos(.06711056 * (x + 5.588238) + .00583715 * (y + 5.588238)))) * (1 / 255);
+}
+/**
+* Deterministic CPU reference evaluator for per-material `MToon` / `MeshToonMaterial` shading
+* (quantized half-Lambert diffuse ramp + tinted shadow hemisphere + crisp specular dot + light-gated Fresnel rim).
+*/
+function evaluateToonShading3D(input) {
+	var _input$lightColorLine, _input$shadowVisibili, _input$ao, _input$steps, _input$smoothness, _input$shadowColor, _input$rimColor, _input$rimIntensity, _input$rimPower, _input$specularSize, _input$roughness;
+	let nx = input.worldNormal[0], ny = input.worldNormal[1], nz = input.worldNormal[2];
+	const nl = Math.hypot(nx, ny, nz) || 1;
+	nx /= nl;
+	ny /= nl;
+	nz /= nl;
+	let vx = input.viewDirToCamera[0], vy = input.viewDirToCamera[1], vz = input.viewDirToCamera[2];
+	const vl = Math.hypot(vx, vy, vz) || 1;
+	vx /= vl;
+	vy /= vl;
+	vz /= vl;
+	let lx = input.lightDirection[0], ly = input.lightDirection[1], lz = input.lightDirection[2];
+	const ll = Math.hypot(lx, ly, lz) || 1;
+	lx /= ll;
+	ly /= ll;
+	lz /= ll;
+	const keyCol = (_input$lightColorLine = input.lightColorLinear) !== null && _input$lightColorLine !== void 0 ? _input$lightColorLine : [
+		1,
+		1,
+		1
+	];
+	const shadowVis = Math.max(0, Math.min(1, (_input$shadowVisibili = input.shadowVisibility) !== null && _input$shadowVisibili !== void 0 ? _input$shadowVisibili : 1));
+	const ao = Math.max(0, Math.min(1, (_input$ao = input.ao) !== null && _input$ao !== void 0 ? _input$ao : 1));
+	const steps = Math.max(2, Math.min(8, Math.round((_input$steps = input.steps) !== null && _input$steps !== void 0 ? _input$steps : 3)));
+	const smooth = Math.max(.01, Math.min(.49, ((_input$smoothness = input.smoothness) !== null && _input$smoothness !== void 0 ? _input$smoothness : .12) * .48 + .015));
+	const shTint = colorToLinearRgb((_input$shadowColor = input.shadowColor) !== null && _input$shadowColor !== void 0 ? _input$shadowColor : 6049149);
+	const rimCol = colorToLinearRgb((_input$rimColor = input.rimColor) !== null && _input$rimColor !== void 0 ? _input$rimColor : 0xfff3d6);
+	const rimInt = Math.max(0, (_input$rimIntensity = input.rimIntensity) !== null && _input$rimIntensity !== void 0 ? _input$rimIntensity : .45);
+	const rimPow = Math.max(1, (_input$rimPower = input.rimPower) !== null && _input$rimPower !== void 0 ? _input$rimPower : 3.2);
+	const specSize = Math.max(0, Math.min(1, (_input$specularSize = input.specularSize) !== null && _input$specularSize !== void 0 ? _input$specularSize : .25));
+	const rough = Math.max(.03, Math.min(1, (_input$roughness = input.roughness) !== null && _input$roughness !== void 0 ? _input$roughness : .25));
+	const sstep = (e0, e1, x) => {
+		const t = Math.max(0, Math.min(1, (x - e0) / Math.max(1e-5, e1 - e0)));
+		return t * t * (3 - 2 * t);
+	};
+	const halfL = Math.max(0, Math.min(1, nx * lx * .5 + ny * ly * .5 + nz * lz * .5 + .5)) * (.28 + .72 * shadowVis);
+	const shR = input.albedoLinear[0] * shTint[0] * (.55 + .45 * ao);
+	const shG = input.albedoLinear[1] * shTint[1] * (.55 + .45 * ao);
+	const shB = input.albedoLinear[2] * shTint[2] * (.55 + .45 * ao);
+	const litR = input.albedoLinear[0] * Math.min(1.45, keyCol[0] * .72 + .34) * ao;
+	const litG = input.albedoLinear[1] * Math.min(1.45, keyCol[1] * .72 + .34) * ao;
+	const litB = input.albedoLinear[2] * Math.min(1.45, keyCol[2] * .72 + .34) * ao;
+	let bandT = 0;
+	let outR = 0, outG = 0, outB = 0;
+	if (input.gradientMap && input.gradientMap.data && input.gradientMap.data.length >= 4) {
+		const rLin = sampleToonRampLinear3D(input.gradientMap, halfL);
+		bandT = Math.max(0, Math.min(1, rLin[0] * .299 + rLin[1] * .587 + rLin[2] * .114));
+		outR = shR + (litR - shR) * rLin[0];
+		outG = shG + (litG - shG) * rLin[1];
+		outB = shB + (litB - shB) * rLin[2];
+	} else {
+		const scaled = halfL * (steps - 1);
+		const idx = Math.floor(scaled);
+		const frac = scaled - idx;
+		bandT = Math.max(0, Math.min(1, (idx + sstep(.5 - smooth, .5 + smooth, frac)) / Math.max(1, steps - 1)));
+		outR = shR + (litR - shR) * bandT;
+		outG = shG + (litG - shG) * bandT;
+		outB = shB + (litB - shB) * bandT;
+	}
+	if (specSize > .005) {
+		let hx = vx + lx, hy = vy + ly, hz = vz + lz;
+		const hl = Math.hypot(hx, hy, hz) || 1;
+		hx /= hl;
+		hy /= hl;
+		hz /= hl;
+		const ndh = Math.max(0, nx * hx + ny * hy + nz * hz);
+		const specCut = 1 - specSize * specSize * .65 * .28;
+		const gain = sstep(specCut - .012, specCut + .012, ndh) * shadowVis * (.42 + .35 * (1 - rough));
+		outR += keyCol[0] * gain;
+		outG += keyCol[1] * gain;
+		outB += keyCol[2] * gain;
+	}
+	const ndv = Math.max(.001, nx * vx + ny * vy + nz * vz);
+	const rimMask = Math.pow(Math.max(0, Math.min(1, 1 - ndv)), rimPow) * (.32 + .68 * bandT);
+	const rimStep = sstep(.24 - smooth * .35, .34 + smooth * .35, rimMask) * rimInt;
+	outR += rimCol[0] * rimStep;
+	outG += rimCol[1] * rimStep;
+	outB += rimCol[2] * rimStep;
+	return [
+		outR,
+		outG,
+		outB
+	];
+}
 // src/pbr3d/raycast.ts
 function computeCameraOrthonormalBasis3D(cam) {
 	let fx = cam.target[0] - cam.position[0];
@@ -9791,6 +11138,925 @@ function raycastBatchedMesh3D(rayWorld, batch, options = {}) {
 	}
 	return bestHit;
 }
+// src/pbr3d/terrain.ts
+/** Sample bilinearly interpolated elevation `y` from `terrain` at local `(x, z)` (matching `createGridHeightfieldShape3D` 1:1). */
+function sampleTerrainHeight3D(terrain, x, z) {
+	var _terrain$centerX, _terrain$centerZ, _h, _h2, _h3, _h4;
+	const rows = Math.max(2, terrain.rows | 0);
+	const cols = Math.max(2, terrain.cols | 0);
+	const cs = Math.max(1e-4, terrain.cellSize);
+	const minX = ((_terrain$centerX = terrain.centerX) !== null && _terrain$centerX !== void 0 ? _terrain$centerX : 0) - (cols - 1) * cs * .5;
+	const minZ = ((_terrain$centerZ = terrain.centerZ) !== null && _terrain$centerZ !== void 0 ? _terrain$centerZ : 0) - (rows - 1) * cs * .5;
+	const fx = Math.max(0, Math.min(cols - 1, (x - minX) / cs));
+	const fz = Math.max(0, Math.min(rows - 1, (z - minZ) / cs));
+	const c0 = Math.min(cols - 2, Math.floor(fx));
+	const r0 = Math.min(rows - 2, Math.floor(fz));
+	const tx = fx - c0;
+	const tz = fz - r0;
+	const h = terrain.heights;
+	const h00 = (_h = h[r0 * cols + c0]) !== null && _h !== void 0 ? _h : 0;
+	const h10 = (_h2 = h[r0 * cols + c0 + 1]) !== null && _h2 !== void 0 ? _h2 : 0;
+	const h01 = (_h3 = h[(r0 + 1) * cols + c0]) !== null && _h3 !== void 0 ? _h3 : 0;
+	const h11 = (_h4 = h[(r0 + 1) * cols + c0 + 1]) !== null && _h4 !== void 0 ? _h4 : 0;
+	const top = h00 + (h10 - h00) * tx;
+	return top + (h01 + (h11 - h01) * tx - top) * tz;
+}
+/** Sample smooth central-difference unit surface normal `[nx, ny, nz]` (`ny > 0`) on `terrain` at local `(x, z)`. */
+function sampleTerrainNormal3D(terrain, x, z) {
+	const cs = Math.max(1e-4, terrain.cellSize);
+	const hL = sampleTerrainHeight3D(terrain, x - cs, z);
+	const hR = sampleTerrainHeight3D(terrain, x + cs, z);
+	const hD = sampleTerrainHeight3D(terrain, x, z - cs);
+	const hU = sampleTerrainHeight3D(terrain, x, z + cs);
+	const nx = hL - hR;
+	const ny = 2 * cs;
+	const nz = hD - hU;
+	const len = Math.hypot(nx, ny, nz) || 1;
+	return [
+		nx / len,
+		ny / len,
+		nz / len
+	];
+}
+function buildSampleAxisIndices(total, step) {
+	const out = [];
+	for (let i = 0; i < total - 1; i += step) out.push(i);
+	out.push(total - 1);
+	return new Int32Array(out);
+}
+/**
+* Build or update a crack-free 3D heightfield `TerrainGeometry3D` with smooth analytical normals,
+* exact perimeter `lodStep` snapping, and optional downward perimeter `skirtDepth` strips hiding chunk LOD seams.
+*/
+function createTerrainGeometry3D(options, target) {
+	var _options$centerX, _options$centerZ, _options$skirtDepth, _options$uvRepeat$, _options$uvRepeat, _options$uvRepeat$2, _options$uvRepeat2;
+	const rows = Math.max(2, options.rows | 0);
+	const cols = Math.max(2, options.cols | 0);
+	const cs = Math.max(1e-4, options.cellSize);
+	const cx = (_options$centerX = options.centerX) !== null && _options$centerX !== void 0 ? _options$centerX : 0;
+	const cz = (_options$centerZ = options.centerZ) !== null && _options$centerZ !== void 0 ? _options$centerZ : 0;
+	const widthX = (cols - 1) * cs;
+	const depthZ = (rows - 1) * cs;
+	const minX = cx - widthX * .5;
+	const maxX = cx + widthX * .5;
+	const minZ = cz - depthZ * .5;
+	const maxZ = cz + depthZ * .5;
+	const lodStep = Math.max(1, Math.min(Math.max(rows - 1, cols - 1), options.lodStep ? options.lodStep | 0 : 1));
+	const skirtDepth = Math.max(0, (_options$skirtDepth = options.skirtDepth) !== null && _options$skirtDepth !== void 0 ? _options$skirtDepth : 0);
+	const uvRepU = (_options$uvRepeat$ = (_options$uvRepeat = options.uvRepeat) === null || _options$uvRepeat === void 0 ? void 0 : _options$uvRepeat[0]) !== null && _options$uvRepeat$ !== void 0 ? _options$uvRepeat$ : 1;
+	const uvRepV = (_options$uvRepeat$2 = (_options$uvRepeat2 = options.uvRepeat) === null || _options$uvRepeat2 === void 0 ? void 0 : _options$uvRepeat2[1]) !== null && _options$uvRepeat$2 !== void 0 ? _options$uvRepeat$2 : 1;
+	const rList = buildSampleAxisIndices(rows, lodStep);
+	const cList = buildSampleAxisIndices(cols, lodStep);
+	const nr = rList.length;
+	const nc = cList.length;
+	const baseVertCount = nr * nc;
+	const baseQuadCount = (nr - 1) * (nc - 1);
+	const skirtVertCount = skirtDepth > 0 ? 2 * nc + 2 * nr : 0;
+	const skirtQuadCount = skirtDepth > 0 ? 2 * (nc - 1) + 2 * (nr - 1) : 0;
+	const totalVerts = baseVertCount + skirtVertCount;
+	const totalIndices = (baseQuadCount + skirtQuadCount) * 6;
+	const vertices = target && target.vertices.length === totalVerts * 8 ? target.vertices : new Float32Array(totalVerts * 8);
+	const reuseIndices = target && target.indices.length === totalIndices && target.rows === rows && target.cols === cols && target.lodStep === lodStep && target.skirtDepth > 0 === skirtDepth > 0;
+	const indices = reuseIndices ? target.indices : new Uint32Array(totalIndices);
+	const h = options.heights;
+	let minY = 1e400;
+	let maxY = -1e400;
+	const readH = (r, c) => {
+		var _h5;
+		const rr = r < 0 ? 0 : r >= rows ? rows - 1 : r;
+		const cc = c < 0 ? 0 : c >= cols ? cols - 1 : c;
+		return (_h5 = h[rr * cols + cc]) !== null && _h5 !== void 0 ? _h5 : 0;
+	};
+	for (let ri = 0; ri < nr; ri++) {
+		const r = rList[ri];
+		const z = minZ + r * cs;
+		const vCoord = r / (rows - 1) * uvRepV;
+		for (let ci = 0; ci < nc; ci++) {
+			const c = cList[ci];
+			const x = minX + c * cs;
+			const y = readH(r, c);
+			if (y < minY) minY = y;
+			if (y > maxY) maxY = y;
+			const hL = readH(r, c - 1);
+			const hR = readH(r, c + 1);
+			const hD = readH(r - 1, c);
+			const hU = readH(r + 1, c);
+			const dxSpan = ((c < cols - 1 ? 1 : 0) + (c > 0 ? 1 : 0)) * cs || cs;
+			const dzSpan = ((r < rows - 1 ? 1 : 0) + (r > 0 ? 1 : 0)) * cs || cs;
+			const nxRaw = (hL - hR) / dxSpan;
+			const nzRaw = (hD - hU) / dzSpan;
+			const nLen = Math.hypot(nxRaw, 1, nzRaw) || 1;
+			const vo = (ri * nc + ci) * 8;
+			vertices[vo] = x;
+			vertices[vo + 1] = y;
+			vertices[vo + 2] = z;
+			vertices[vo + 3] = nxRaw / nLen;
+			vertices[vo + 4] = 1 / nLen;
+			vertices[vo + 5] = nzRaw / nLen;
+			vertices[vo + 6] = c / (cols - 1) * uvRepU;
+			vertices[vo + 7] = vCoord;
+		}
+	}
+	if (!Number.isFinite(minY)) {
+		minY = 0;
+		maxY = 0;
+	}
+	let skOff = baseVertCount;
+	let northBase = 0;
+	let southBase = 0;
+	let westBase = 0;
+	let eastBase = 0;
+	if (skirtDepth > 0) {
+		minY -= skirtDepth;
+		const copyDropSkirt = (srcIdx) => {
+			const dstIdx = skOff++;
+			const s = srcIdx * 8;
+			const d = dstIdx * 8;
+			vertices[d] = vertices[s];
+			vertices[d + 1] = vertices[s + 1] - skirtDepth;
+			vertices[d + 2] = vertices[s + 2];
+			vertices[d + 3] = vertices[s + 3];
+			vertices[d + 4] = vertices[s + 4];
+			vertices[d + 5] = vertices[s + 5];
+			vertices[d + 6] = vertices[s + 6];
+			vertices[d + 7] = vertices[s + 7];
+			return dstIdx;
+		};
+		northBase = skOff;
+		for (let ci = 0; ci < nc; ci++) copyDropSkirt(ci);
+		southBase = skOff;
+		for (let ci = 0; ci < nc; ci++) copyDropSkirt((nr - 1) * nc + ci);
+		westBase = skOff;
+		for (let ri = 0; ri < nr; ri++) copyDropSkirt(ri * nc);
+		eastBase = skOff;
+		for (let ri = 0; ri < nr; ri++) copyDropSkirt(ri * nc + (nc - 1));
+	}
+	if (!reuseIndices) {
+		let io = 0;
+		for (let ri = 0; ri < nr - 1; ri++) {
+			const row0 = ri * nc;
+			const row1 = (ri + 1) * nc;
+			for (let ci = 0; ci < nc - 1; ci++) {
+				const v00 = row0 + ci;
+				const v10 = row0 + ci + 1;
+				const v01 = row1 + ci;
+				const v11 = row1 + ci + 1;
+				indices[io++] = v00;
+				indices[io++] = v01;
+				indices[io++] = v10;
+				indices[io++] = v10;
+				indices[io++] = v01;
+				indices[io++] = v11;
+			}
+		}
+		if (skirtDepth > 0) {
+			for (let ci = 0; ci < nc - 1; ci++) {
+				const t0 = ci, t1 = ci + 1;
+				const b0 = northBase + ci, b1 = northBase + ci + 1;
+				indices[io++] = t0;
+				indices[io++] = t1;
+				indices[io++] = b0;
+				indices[io++] = t1;
+				indices[io++] = b1;
+				indices[io++] = b0;
+			}
+			for (let ci = 0; ci < nc - 1; ci++) {
+				const t0 = (nr - 1) * nc + ci, t1 = t0 + 1;
+				const b0 = southBase + ci, b1 = southBase + ci + 1;
+				indices[io++] = t0;
+				indices[io++] = b0;
+				indices[io++] = t1;
+				indices[io++] = t1;
+				indices[io++] = b0;
+				indices[io++] = b1;
+			}
+			for (let ri = 0; ri < nr - 1; ri++) {
+				const t0 = ri * nc, t1 = (ri + 1) * nc;
+				const b0 = westBase + ri, b1 = westBase + ri + 1;
+				indices[io++] = t0;
+				indices[io++] = b0;
+				indices[io++] = t1;
+				indices[io++] = t1;
+				indices[io++] = b0;
+				indices[io++] = b1;
+			}
+			for (let ri = 0; ri < nr - 1; ri++) {
+				const t0 = ri * nc + (nc - 1), t1 = (ri + 1) * nc + (nc - 1);
+				const b0 = eastBase + ri, b1 = eastBase + ri + 1;
+				indices[io++] = t0;
+				indices[io++] = t1;
+				indices[io++] = b0;
+				indices[io++] = t1;
+				indices[io++] = b1;
+				indices[io++] = b0;
+			}
+		}
+	}
+	if (target && reuseIndices && target.vertices === vertices) {
+		target.minY = minY;
+		target.maxY = maxY;
+		target.version++;
+		return target;
+	}
+	return {
+		vertices,
+		indices,
+		version: target ? target.version + 1 : 1,
+		rows,
+		cols,
+		cellSize: cs,
+		centerX: cx,
+		centerZ: cz,
+		minX,
+		maxX,
+		minZ,
+		maxZ,
+		minY,
+		maxY,
+		lodStep,
+		skirtDepth
+	};
+}
+/** Zero-allocation in-place heightfield vertex & normal refresh after runtime sculpting/erosion (`geometry.version++`). */
+function updateTerrainGeometry3D(geometry, heights) {
+	return createTerrainGeometry3D({
+		rows: geometry.rows,
+		cols: geometry.cols,
+		cellSize: geometry.cellSize,
+		centerX: geometry.centerX,
+		centerZ: geometry.centerZ,
+		heights,
+		lodStep: geometry.lodStep,
+		skirtDepth: geometry.skirtDepth
+	}, geometry);
+}
+/**
+* Fast `O(rows + cols)` 2D Grid-DDA heightfield raycaster (`50x..100x` faster than brute-force `O(rows * cols)` mesh triangle scanning!).
+* Steps strictly through the grid cells intersected by `rayWorld` and tests the exact two terrain triangles per cell.
+*/
+function raycastTerrain3D(rayWorld, terrain, worldMatrix, options = {}) {
+	var _terrain$centerX2, _terrain$centerZ2, _options$maxDistance, _options$minY, _options$maxY, _options$cullMode;
+	const rows = Math.max(2, terrain.rows | 0);
+	const cols = Math.max(2, terrain.cols | 0);
+	const cs = Math.max(1e-4, terrain.cellSize);
+	const minX = ((_terrain$centerX2 = terrain.centerX) !== null && _terrain$centerX2 !== void 0 ? _terrain$centerX2 : 0) - (cols - 1) * cs * .5;
+	const maxX = minX + (cols - 1) * cs;
+	const minZ = ((_terrain$centerZ2 = terrain.centerZ) !== null && _terrain$centerZ2 !== void 0 ? _terrain$centerZ2 : 0) - (rows - 1) * cs * .5;
+	const maxZ = minZ + (rows - 1) * cs;
+	const h = terrain.heights;
+	let ox = rayWorld.origin[0], oy = rayWorld.origin[1], oz = rayWorld.origin[2];
+	let wx = rayWorld.direction[0], wy = rayWorld.direction[1], wz = rayWorld.direction[2];
+	const wLen = Math.hypot(wx, wy, wz);
+	if (wLen < 1e-10) return null;
+	wx /= wLen;
+	wy /= wLen;
+	wz /= wLen;
+	let lox = ox, loy = oy, loz = oz;
+	let ldx = wx, ldy = wy, ldz = wz;
+	let localScale = 1;
+	let hasMatrix = false;
+	if (worldMatrix && worldMatrix.length >= 16) {
+		if (!(worldMatrix[0] === 1 && worldMatrix[5] === 1 && worldMatrix[10] === 1 && worldMatrix[12] === 0 && worldMatrix[13] === 0 && worldMatrix[14] === 0 && worldMatrix[1] === 0 && worldMatrix[2] === 0 && worldMatrix[4] === 0 && worldMatrix[6] === 0 && worldMatrix[8] === 0 && worldMatrix[9] === 0)) {
+			if (!mat4Invert3D(_rayInvWorldTmp, worldMatrix)) return null;
+			hasMatrix = true;
+			const inv = _rayInvWorldTmp;
+			lox = inv[0] * ox + inv[4] * oy + inv[8] * oz + inv[12];
+			loy = inv[1] * ox + inv[5] * oy + inv[9] * oz + inv[13];
+			loz = inv[2] * ox + inv[6] * oy + inv[10] * oz + inv[14];
+			const rdx = inv[0] * wx + inv[4] * wy + inv[8] * wz;
+			const rdy = inv[1] * wx + inv[5] * wy + inv[9] * wz;
+			const rdz = inv[2] * wx + inv[6] * wy + inv[10] * wz;
+			localScale = Math.hypot(rdx, rdy, rdz);
+			if (localScale < 1e-10) return null;
+			ldx = rdx / localScale;
+			ldy = rdy / localScale;
+			ldz = rdz / localScale;
+		}
+	}
+	const maxWorldDist = (_options$maxDistance = options.maxDistance) !== null && _options$maxDistance !== void 0 ? _options$maxDistance : 1e400;
+	if (!(maxWorldDist > 0)) return null;
+	const maxLocalDist = Number.isFinite(maxWorldDist) ? maxWorldDist * localScale : 1e400;
+	let minY = (_options$minY = options.minY) !== null && _options$minY !== void 0 ? _options$minY : 1e400;
+	let maxY = (_options$maxY = options.maxY) !== null && _options$maxY !== void 0 ? _options$maxY : -1e400;
+	if (!Number.isFinite(minY) || !Number.isFinite(maxY)) {
+		minY = 1e400;
+		maxY = -1e400;
+		const len = rows * cols;
+		for (let i = 0; i < len; i++) {
+			var _h$i;
+			const v = (_h$i = h[i]) !== null && _h$i !== void 0 ? _h$i : 0;
+			if (v < minY) minY = v;
+			if (v > maxY) maxY = v;
+		}
+		if (!Number.isFinite(minY)) {
+			minY = 0;
+			maxY = 0;
+		}
+	}
+	let tEnter = 0;
+	let tExit = maxLocalDist;
+	const bMin = [
+		minX - 1e-4,
+		minY - .001,
+		minZ - 1e-4
+	];
+	const bMax = [
+		maxX + 1e-4,
+		maxY + .001,
+		maxZ + 1e-4
+	];
+	const rO = [
+		lox,
+		loy,
+		loz
+	];
+	const rD = [
+		ldx,
+		ldy,
+		ldz
+	];
+	for (let a = 0; a < 3; a++) {
+		const o = rO[a], d = rD[a];
+		if (Math.abs(d) < 1e-10) {
+			if (o < bMin[a] || o > bMax[a]) return null;
+		} else {
+			const invD = 1 / d;
+			let t1 = (bMin[a] - o) * invD;
+			let t2 = (bMax[a] - o) * invD;
+			if (t1 > t2) {
+				const tmp = t1;
+				t1 = t2;
+				t2 = tmp;
+			}
+			if (t1 > tEnter) tEnter = t1;
+			if (t2 < tExit) tExit = t2;
+			if (tEnter > tExit) return null;
+		}
+	}
+	if (tExit < 0) return null;
+	const cullMode = (_options$cullMode = options.cullMode) !== null && _options$cullMode !== void 0 ? _options$cullMode : "none";
+	const startX = lox + ldx * Math.max(0, tEnter);
+	const startZ = loz + ldz * Math.max(0, tEnter);
+	let cellC = Math.max(0, Math.min(cols - 2, Math.floor((startX - minX) / cs)));
+	let cellR = Math.max(0, Math.min(rows - 2, Math.floor((startZ - minZ) / cs)));
+	const stepC = ldx > 1e-10 ? 1 : ldx < -1e-10 ? -1 : 0;
+	const stepR = ldz > 1e-10 ? 1 : ldz < -1e-10 ? -1 : 0;
+	const tDeltaC = stepC !== 0 ? Math.abs(cs / ldx) : 1e400;
+	const tDeltaR = stepR !== 0 ? Math.abs(cs / ldz) : 1e400;
+	let tMaxC = stepC > 0 ? (minX + (cellC + 1) * cs - lox) / ldx : stepC < 0 ? (minX + cellC * cs - lox) / ldx : 1e400;
+	let tMaxR = stepR > 0 ? (minZ + (cellR + 1) * cs - loz) / ldz : stepR < 0 ? (minZ + cellR * cs - loz) / ldz : 1e400;
+	let bestT = maxLocalDist;
+	let bestTri = -1;
+	let bestBary = [
+		1,
+		0,
+		0
+	];
+	let bestFront = true;
+	const testSingleTri = (ax, ay, az, bx, by, bz, cxT, cyT, czT, triIndex) => {
+		const e1x = bx - ax, e1y = by - ay, e1z = bz - az;
+		const e2x = cxT - ax, e2y = cyT - ay, e2z = czT - az;
+		const px = ldy * e2z - ldz * e2y;
+		const py = ldz * e2x - ldx * e2z;
+		const pz = ldx * e2y - ldy * e2x;
+		const det = e1x * px + e1y * py + e1z * pz;
+		if (cullMode === "back") {
+			if (det < 1e-8) return;
+		} else if (cullMode === "front") {
+			if (det > -1e-8) return;
+		} else if (Math.abs(det) < 1e-8) return;
+		const invDet = 1 / det;
+		const tx = lox - ax, ty = loy - ay, tz = loz - az;
+		const u = (tx * px + ty * py + tz * pz) * invDet;
+		if (u < -1e-6 || u > 1 + 1e-6) return;
+		const qx = ty * e1z - tz * e1y;
+		const qy = tz * e1x - tx * e1z;
+		const qz = tx * e1y - ty * e1x;
+		const v = (ldx * qx + ldy * qy + ldz * qz) * invDet;
+		if (v < -1e-6 || u + v > 1 + 1e-6) return;
+		const t = (e2x * qx + e2y * qy + e2z * qz) * invDet;
+		if (t >= 1e-6 && t < bestT) {
+			bestT = t;
+			bestTri = triIndex;
+			const cu = Math.max(0, Math.min(1, u));
+			const cv = Math.max(0, Math.min(1 - cu, v));
+			bestBary = [
+				1 - cu - cv,
+				cu,
+				cv
+			];
+			bestFront = det >= 0;
+		}
+	};
+	const maxSteps = (rows + cols) * 2 + 4;
+	let tCur = Math.max(0, tEnter);
+	for (let step = 0; step < maxSteps; step++) {
+		var _h6, _h7, _h8, _h9;
+		if (cellC < 0 || cellC >= cols - 1 || cellR < 0 || cellR >= rows - 1) break;
+		if (tCur > tExit + 1e-4 || tCur > bestT) break;
+		const x0 = minX + cellC * cs;
+		const x1 = x0 + cs;
+		const z0 = minZ + cellR * cs;
+		const z1 = z0 + cs;
+		const h00 = (_h6 = h[cellR * cols + cellC]) !== null && _h6 !== void 0 ? _h6 : 0;
+		const h10 = (_h7 = h[cellR * cols + cellC + 1]) !== null && _h7 !== void 0 ? _h7 : 0;
+		const h01 = (_h8 = h[(cellR + 1) * cols + cellC]) !== null && _h8 !== void 0 ? _h8 : 0;
+		const h11 = (_h9 = h[(cellR + 1) * cols + cellC + 1]) !== null && _h9 !== void 0 ? _h9 : 0;
+		const baseTri = (cellR * (cols - 1) + cellC) * 2;
+		testSingleTri(x0, h00, z0, x0, h01, z1, x1, h10, z0, baseTri);
+		testSingleTri(x1, h10, z0, x0, h01, z1, x1, h11, z1, baseTri + 1);
+		if (bestTri >= 0 && bestT <= Math.min(tMaxC, tMaxR) + 1e-5) break;
+		if (tMaxC < tMaxR) {
+			tCur = tMaxC;
+			tMaxC += tDeltaC;
+			cellC += stepC;
+		} else {
+			tCur = tMaxR;
+			tMaxR += tDeltaR;
+			cellR += stepR;
+		}
+	}
+	if (bestTri < 0) return null;
+	const lx = lox + ldx * bestT;
+	loy + ldy * bestT;
+	const lz = loz + ldz * bestT;
+	const localNorm = sampleTerrainNormal3D(terrain, lx, lz);
+	const uvU = Math.max(0, Math.min(1, (lx - minX) / Math.max(1e-5, maxX - minX)));
+	const uvV = Math.max(0, Math.min(1, (lz - minZ) / Math.max(1e-5, maxZ - minZ)));
+	const worldDist = bestT / localScale;
+	let wnx = localNorm[0], wny = localNorm[1], wnz = localNorm[2];
+	if (hasMatrix) {
+		const inv = _rayInvWorldTmp;
+		wnx = inv[0] * localNorm[0] + inv[1] * localNorm[1] + inv[2] * localNorm[2];
+		wny = inv[4] * localNorm[0] + inv[5] * localNorm[1] + inv[6] * localNorm[2];
+		wnz = inv[8] * localNorm[0] + inv[9] * localNorm[1] + inv[10] * localNorm[2];
+		const nl = Math.hypot(wnx, wny, wnz) || 1;
+		wnx /= nl;
+		wny /= nl;
+		wnz /= nl;
+	}
+	return {
+		distance: worldDist,
+		point: [
+			ox + wx * worldDist,
+			oy + wy * worldDist,
+			oz + wz * worldDist
+		],
+		normal: [
+			wnx,
+			wny,
+			wnz
+		],
+		uv: [uvU, uvV],
+		triangleIndex: bestTri,
+		instanceIndex: -1,
+		barycentric: bestBary,
+		frontFace: bestFront
+	};
+}
+/** Every key of `TerrainSplatOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const TERRAIN_SPLAT_OPTIONS_3D_KEYS = {
+	minHeight: true,
+	maxHeight: true,
+	cliffSlopeThreshold: true,
+	detailRepeat: true
+};
+/**
+* Deterministically evaluate normalized 4-biome terrain weights `[wSand, wGrass, wRock, wSnow]` (`sum === 1`)
+* matching the GPU `createTerrainMaterial3D` WGSL splat shader 1:1 (for foliage scattering, footstep audio, & gameplay!).
+*/
+function evaluateTerrainSplatWeights3D(worldY, normalY, options = {}) {
+	var _options$minHeight, _options$maxHeight, _options$cliffSlopeTh;
+	const minH = (_options$minHeight = options.minHeight) !== null && _options$minHeight !== void 0 ? _options$minHeight : 0;
+	const maxH = Math.max(minH + .1, (_options$maxHeight = options.maxHeight) !== null && _options$maxHeight !== void 0 ? _options$maxHeight : 8);
+	const cliffThresh = Math.max(.04, Math.min(.88, (_options$cliffSlopeTh = options.cliffSlopeThreshold) !== null && _options$cliffSlopeTh !== void 0 ? _options$cliffSlopeTh : .24));
+	const hNorm = Math.max(0, Math.min(1, (worldY - minH) / (maxH - minH)));
+	const slope = 1 - Math.max(0, Math.min(1, normalY));
+	const smooth = (e0, e1, x) => {
+		const t = Math.max(0, Math.min(1, (x - e0) / Math.max(1e-5, e1 - e0)));
+		return t * t * (3 - 2 * t);
+	};
+	const cliffW = smooth(cliffThresh * .68, Math.min(.96, cliffThresh * 1.65), slope);
+	const sandBase = 1 - smooth(.08, .24, hNorm);
+	const snowBase = smooth(.66, .84, hNorm) * (1 - cliffW * .72);
+	const grassBase = Math.max(0, 1 - sandBase - snowBase);
+	const nonRock = 1 - cliffW;
+	let w0 = sandBase * nonRock;
+	let w1 = grassBase * nonRock;
+	let w2 = cliffW;
+	let w3 = snowBase * nonRock + snowBase * cliffW * .18;
+	const sum = w0 + w1 + w2 + w3 || 1;
+	return [
+		w0 / sum,
+		w1 / sum,
+		w2 / sum,
+		w3 / sum
+	];
+}
+/** Every key of `ProceduralTerrainAtlasOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const PROCEDURAL_TERRAIN_ATLAS_OPTIONS_3D_KEYS = {
+	sandColor: true,
+	grassColor: true,
+	rockColor: true,
+	snowColor: true,
+	tileSize: true
+};
+function hash2Periodic(ix, iy, period, seed) {
+	const px = (ix % period + period) % period;
+	const py = (iy % period + period) % period;
+	let n = px * 374761393 + py * 668265263 + seed * 0x55fdc781 | 0;
+	n = (n ^ n >>> 13) * 0x4bf19f61;
+	return ((n ^ n >>> 16) >>> 0) / 0xffffffff;
+}
+function periodicValueNoise(u, v, freq, seed) {
+	const x = u * freq;
+	const y = v * freq;
+	const x0 = Math.floor(x);
+	const y0 = Math.floor(y);
+	const tx = x - x0;
+	const ty = y - y0;
+	const sx = tx * tx * (3 - 2 * tx);
+	const sy = ty * ty * (3 - 2 * ty);
+	const n00 = hash2Periodic(x0, y0, freq, seed);
+	const n10 = hash2Periodic(x0 + 1, y0, freq, seed);
+	const n01 = hash2Periodic(x0, y0 + 1, freq, seed);
+	const n11 = hash2Periodic(x0 + 1, y0 + 1, freq, seed);
+	const a = n00 + (n10 - n00) * sx;
+	return a + (n01 + (n11 - n01) * sx - a) * sy;
+}
+function linChannelToSrgbByte(lin) {
+	const c = Math.max(0, Math.min(1, lin));
+	const s = c <= .0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - .055;
+	return Math.max(0, Math.min(255, Math.round(s * 255)));
+}
+/**
+* Synthesize a seamless periodic `2x2` 4-biome detail texture atlas (`Sand | Grass / Rock | Snow`)
+* for `createTerrainMaterial3D` (`0` external image files required!).
+*/
+function createProceduralTerrainAtlas3D(options = {}) {
+	var _options$sandColor, _options$grassColor, _options$rockColor, _options$snowColor;
+	const ts = Math.max(16, Math.min(256, options.tileSize ? options.tileSize | 0 : 64));
+	const width = ts * 2;
+	const height = ts * 2;
+	const data = new Uint8Array(width * height * 4);
+	const cSand = colorToLinearRgb((_options$sandColor = options.sandColor) !== null && _options$sandColor !== void 0 ? _options$sandColor : 0xe8ca8c);
+	const cGrass = colorToLinearRgb((_options$grassColor = options.grassColor) !== null && _options$grassColor !== void 0 ? _options$grassColor : 5147717);
+	const cRock = colorToLinearRgb((_options$rockColor = options.rockColor) !== null && _options$rockColor !== void 0 ? _options$rockColor : 7170144);
+	const cSnow = colorToLinearRgb((_options$snowColor = options.snowColor) !== null && _options$snowColor !== void 0 ? _options$snowColor : 0xf3f7fc);
+	const writeQuadrant = (qx, qy, base, kind) => {
+		for (let y = 0; y < ts; y++) {
+			const v = (y + .5) / ts;
+			for (let x = 0; x < ts; x++) {
+				const u = (x + .5) / ts;
+				const n1 = periodicValueNoise(u, v, 8, 11 + kind * 37);
+				const n2 = periodicValueNoise(u, v, 16, 29 + kind * 53);
+				let gain = 1;
+				let warmShift = 0;
+				if (kind === 0) {
+					const ripple = .5 + .5 * Math.sin((u * 4 + v * 1.5 + n1 * .55) * Math.PI * 2);
+					gain = .88 + ripple * .14 + (n2 - .5) * .12;
+					warmShift = (ripple - .5) * .03;
+				} else if (kind === 1) {
+					const patch = periodicValueNoise(u, v, 4, 97);
+					gain = .8 + patch * .24 + (n2 - .5) * .18;
+					warmShift = (patch - .5) * .06;
+				} else if (kind === 2) {
+					const strata = .5 + .5 * Math.sin((v * 6 + n1 * .85) * Math.PI * 2);
+					const crack = Math.pow(n2, 2.2);
+					gain = .72 + strata * .28 + (crack - .35) * .22;
+				} else gain = .92 + (n1 - .5) * .09 + (n2 - .5) * .07;
+				const px = qx * ts + x;
+				const off = ((qy * ts + y) * width + px) * 4;
+				data[off] = linChannelToSrgbByte(base[0] * gain + warmShift);
+				data[off + 1] = linChannelToSrgbByte(base[1] * gain + warmShift * .4);
+				data[off + 2] = linChannelToSrgbByte(base[2] * gain - warmShift * .5);
+				data[off + 3] = 255;
+			}
+		}
+	};
+	writeQuadrant(0, 0, cSand, 0);
+	writeQuadrant(1, 0, cGrass, 1);
+	writeQuadrant(0, 1, cRock, 2);
+	writeQuadrant(1, 1, cSnow, 3);
+	return {
+		width,
+		height,
+		data,
+		addressModeU: "clamp-to-edge",
+		addressModeV: "clamp-to-edge",
+		version: 1
+	};
+}
+const TERRAIN_SPLAT_DECL_WGSL = `
+fn sampleTerrainQuadrantLinear3D(qx: f32, qy: f32, worldXz: vec2<f32>, rep: f32) -> vec3<f32> {
+  let tileUv = fract(worldXz * rep);
+  // Inset [0.04..0.46] inside each 0.5x0.5 atlas quadrant so bilinear filtering NEVER bleeds across biome tiles!
+  let atlasUv = vec2<f32>(qx * 0.5 + 0.04 + tileUv.x * 0.42, qy * 0.5 + 0.04 + tileUv.y * 0.42);
+  let raw = textureSampleLevel(baseColorTex, linearSamp, atlasUv, 0.0).rgb;
+  return pow(max(raw, vec3<f32>(0.0)), vec3<f32>(2.2));
+}
+`;
+const TERRAIN_SPLAT_FS_HOOK_WGSL = `
+  {
+    let tMinH = meshU.hookParams.x;
+    let tMaxH = max(tMinH + 0.1, meshU.hookParams.y);
+    let rawSlopeCfg = meshU.hookParams.z;
+    let useExplicitSplat = rawSlopeCfg < 0.0;
+    let cliffThresh = clamp(abs(rawSlopeCfg), 0.04, 0.88);
+    let detRep = max(0.02, meshU.hookParams.w);
+
+    let hNorm = clamp((in.worldPos.y - tMinH) / (tMaxH - tMinH), 0.0, 1.0);
+    let slope = 1.0 - clamp(n.y, 0.0, 1.0);
+
+    let cliffW = smoothstep(cliffThresh * 0.68, min(0.96, cliffThresh * 1.65), slope);
+    let sandBase = 1.0 - smoothstep(0.08, 0.24, hNorm);
+    let snowBase = smoothstep(0.66, 0.84, hNorm) * (1.0 - cliffW * 0.72);
+    let grassBase = max(0.0, 1.0 - sandBase - snowBase);
+    let nonRock = 1.0 - cliffW;
+
+    var wSand = sandBase * nonRock;
+    var wGrass = grassBase * nonRock;
+    var wRock = cliffW;
+    var wSnow = snowBase * nonRock + snowBase * cliffW * 0.18;
+
+    if (useExplicitSplat && meshU.texCfg.z > 0.5) {
+      let sp = textureSampleLevel(emissiveTex, linearSamp, clamp(in.uv, vec2<f32>(0.001), vec2<f32>(0.999)), 0.0);
+      let spSum = sp.r + sp.g + sp.b + sp.a;
+      if (spSum > 1e-4) {
+        wSand = sp.r / spSum;
+        wGrass = sp.g / spSum;
+        wRock = sp.b / spSum;
+        wSnow = sp.a / spSum;
+      }
+    } else {
+      let wSum = max(1e-4, wSand + wGrass + wRock + wSnow);
+      wSand = wSand / wSum;
+      wGrass = wGrass / wSum;
+      wRock = wRock / wSum;
+      wSnow = wSnow / wSum;
+    }
+
+    let xz = in.worldPos.xz;
+    let colSand = sampleTerrainQuadrantLinear3D(0.0, 0.0, xz, detRep * 1.15);
+    let colGrass = sampleTerrainQuadrantLinear3D(1.0, 0.0, xz, detRep);
+    let colRock = sampleTerrainQuadrantLinear3D(0.0, 1.0, xz + vec2<f32>(in.worldPos.y * 0.65, in.worldPos.y * 0.35), detRep * 0.85);
+    let colSnow = sampleTerrainQuadrantLinear3D(1.0, 1.0, xz, detRep * 0.9);
+
+    // Wet shoreline darkening & specular gloss where sand meets water (tMinH)
+    let wetBand = (1.0 - smoothstep(-0.15, 0.48, in.worldPos.y - tMinH)) * wSand;
+    let sandLit = mix(colSand, colSand * vec3<f32>(0.54, 0.49, 0.42), wetBand * 0.82);
+
+    albedo = (sandLit * wSand + colGrass * wGrass + colRock * wRock + colSnow * wSnow) * meshU.baseColor.rgb;
+    let baseRough = 0.72 * wSand + 0.84 * wGrass + 0.64 * wRock + 0.36 * wSnow;
+    roughness = clamp(mix(baseRough, 0.16, wetBand * 0.88), 0.08, 0.98);
+    metalness = 0.02;
+    ao = clamp(ao * (1.0 - cliffW * 0.14), 0.2, 1.0);
+  }
+`;
+/** Every key of `TerrainMaterialOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
+const TERRAIN_MATERIAL_OPTIONS_3D_KEYS = {
+	...TERRAIN_SPLAT_OPTIONS_3D_KEYS,
+	...PROCEDURAL_TERRAIN_ATLAS_OPTIONS_3D_KEYS,
+	atlasMap: true,
+	splatMap: true,
+	receiveShadow: true,
+	cullMode: true
+};
+/**
+* Create a 4-layer splat-blended 3D Terrain `PhysicalMaterial3D` inheriting Stage's full Dual-Cascade CSM shadows,
+* 64 punctual lights, 8 `RectAreaLight`s, physical Rayleigh/Mie sky IBL, wet-sand shoreline gloss, and height-fog!
+*/
+function createTerrainMaterial3D(options = {}) {
+	var _options$atlasMap, _options$splatMap, _options$minHeight2, _options$maxHeight2, _options$cliffSlopeTh2, _options$detailRepeat, _options$receiveShado, _options$cullMode2;
+	const atlas = (_options$atlasMap = options.atlasMap) !== null && _options$atlasMap !== void 0 ? _options$atlasMap : createProceduralTerrainAtlas3D(options);
+	const splat = (_options$splatMap = options.splatMap) !== null && _options$splatMap !== void 0 ? _options$splatMap : null;
+	const minH = (_options$minHeight2 = options.minHeight) !== null && _options$minHeight2 !== void 0 ? _options$minHeight2 : 0;
+	const maxH = Math.max(minH + .1, (_options$maxHeight2 = options.maxHeight) !== null && _options$maxHeight2 !== void 0 ? _options$maxHeight2 : 8);
+	const cliff = Math.max(.04, Math.min(.88, (_options$cliffSlopeTh2 = options.cliffSlopeThreshold) !== null && _options$cliffSlopeTh2 !== void 0 ? _options$cliffSlopeTh2 : .24));
+	const rep = Math.max(.02, (_options$detailRepeat = options.detailRepeat) !== null && _options$detailRepeat !== void 0 ? _options$detailRepeat : .28);
+	return new PhysicalMaterial3D({
+		color: 0xffffff,
+		map: atlas,
+		emissive: 0,
+		emissiveIntensity: 0,
+		emissiveMap: splat,
+		roughness: .78,
+		metalness: .02,
+		receiveShadow: (_options$receiveShado = options.receiveShadow) !== null && _options$receiveShado !== void 0 ? _options$receiveShado : true,
+		cullMode: (_options$cullMode2 = options.cullMode) !== null && _options$cullMode2 !== void 0 ? _options$cullMode2 : "back",
+		shaderHook: {
+			declarationsWgsl: TERRAIN_SPLAT_DECL_WGSL,
+			fragmentBodyWgsl: TERRAIN_SPLAT_FS_HOOK_WGSL,
+			params: [
+				minH,
+				maxH,
+				splat ? -cliff : cliff,
+				rep
+			]
+		}
+	});
+}
+/**
+* Deterministically scatter `InstancedMesh3D` grass/wildflower/shrub matrices & per-instance tint colors across a
+* 3D heightfield terrain, automatically rejecting underwater beaches, steep rock cliffs, non-matching biome splats,
+* and building exclusion circles (`0` child `Entity` overhead).
+*/
+function scatterTerrainFoliage3D(options) {
+	var _options$count, _options$seed, _options$terrainOffse, _options$terrainOffse2, _options$terrainOffse3, _options$terrainOffse4, _options$terrainOffse5, _options$terrainOffse6, _options$waterLevel, _options$minHeightAbo, _options$maxSlopeDeg, _options$minBiomeWeig, _options$scaleRange$, _options$scaleRange, _options$scaleRange$2, _options$scaleRange2, _options$normalAlign, _options$baseColor, _options$colorVariati, _options$excludeCircl, _options$splatWidth, _options$splatHeight;
+	const maxCount = Math.max(0, ((_options$count = options.count) !== null && _options$count !== void 0 ? _options$count : 2048) | 0);
+	if (maxCount === 0) return {
+		matrices: /* @__PURE__ */ new Float32Array(0),
+		colors: /* @__PURE__ */ new Float32Array(0),
+		count: 0
+	};
+	const rng = createMulberry32Prng((_options$seed = options.seed) !== null && _options$seed !== void 0 ? _options$seed : 4207);
+	const offX = (_options$terrainOffse = (_options$terrainOffse2 = options.terrainOffset) === null || _options$terrainOffse2 === void 0 ? void 0 : _options$terrainOffse2[0]) !== null && _options$terrainOffse !== void 0 ? _options$terrainOffse : 0;
+	const offY = (_options$terrainOffse3 = (_options$terrainOffse4 = options.terrainOffset) === null || _options$terrainOffse4 === void 0 ? void 0 : _options$terrainOffse4[1]) !== null && _options$terrainOffse3 !== void 0 ? _options$terrainOffse3 : 0;
+	const offZ = (_options$terrainOffse5 = (_options$terrainOffse6 = options.terrainOffset) === null || _options$terrainOffse6 === void 0 ? void 0 : _options$terrainOffse6[2]) !== null && _options$terrainOffse5 !== void 0 ? _options$terrainOffse5 : 0;
+	const halfW = options.width * .5;
+	const halfD = options.depth * .5;
+	const waterY = ((_options$waterLevel = options.waterLevel) !== null && _options$waterLevel !== void 0 ? _options$waterLevel : 0) + ((_options$minHeightAbo = options.minHeightAboveWater) !== null && _options$minHeightAbo !== void 0 ? _options$minHeightAbo : .25);
+	const minCosSlope = Math.cos(((_options$maxSlopeDeg = options.maxSlopeDeg) !== null && _options$maxSlopeDeg !== void 0 ? _options$maxSlopeDeg : 34) * Math.PI / 180);
+	const channelIdx = options.biomeChannel === "sand" ? 0 : options.biomeChannel === "rock" ? 2 : options.biomeChannel === "snow" ? 3 : 1;
+	const minWeight = (_options$minBiomeWeig = options.minBiomeWeight) !== null && _options$minBiomeWeig !== void 0 ? _options$minBiomeWeig : .42;
+	const minS = (_options$scaleRange$ = (_options$scaleRange = options.scaleRange) === null || _options$scaleRange === void 0 ? void 0 : _options$scaleRange[0]) !== null && _options$scaleRange$ !== void 0 ? _options$scaleRange$ : .75;
+	const maxS = Math.max(minS, (_options$scaleRange$2 = (_options$scaleRange2 = options.scaleRange) === null || _options$scaleRange2 === void 0 ? void 0 : _options$scaleRange2[1]) !== null && _options$scaleRange$2 !== void 0 ? _options$scaleRange$2 : 1.35);
+	const nAlign = Math.max(0, Math.min(1, (_options$normalAlign = options.normalAlign) !== null && _options$normalAlign !== void 0 ? _options$normalAlign : .35));
+	const baseRgb = colorToLinearRgb((_options$baseColor = options.baseColor) !== null && _options$baseColor !== void 0 ? _options$baseColor : 0xffffff);
+	const colVar = Math.max(0, (_options$colorVariati = options.colorVariation) !== null && _options$colorVariati !== void 0 ? _options$colorVariati : .18);
+	const excl = (_options$excludeCircl = options.excludeCircles) !== null && _options$excludeCircl !== void 0 ? _options$excludeCircl : [];
+	const matricesTmp = new Float32Array(maxCount * 16);
+	const colorsTmp = new Float32Array(maxCount * 4);
+	let placed = 0;
+	const maxAttempts = Math.max(64, maxCount * 6);
+	const gridSide = Math.max(1, Math.ceil(Math.sqrt(maxAttempts)));
+	const splat = options.splatData;
+	const spW = (_options$splatWidth = options.splatWidth) !== null && _options$splatWidth !== void 0 ? _options$splatWidth : options.cols;
+	const spH = (_options$splatHeight = options.splatHeight) !== null && _options$splatHeight !== void 0 ? _options$splatHeight : options.rows;
+	const terrainData = {
+		rows: options.rows,
+		cols: options.cols,
+		cellSize: options.width / Math.max(1, options.cols - 1),
+		heights: options.heights
+	};
+	for (let att = 0; att < maxAttempts && placed < maxCount; att++) {
+		const gx = att % gridSide;
+		const gz = Math.floor(att / gridSide) % gridSide;
+		const u = Math.min(.996, Math.max(.004, (gx + rng()) / gridSide));
+		const v = Math.min(.996, Math.max(.004, (gz + rng()) / gridSide));
+		const lx = (u - .5) * options.width;
+		const lz = (v - .5) * options.depth;
+		const wx = lx + offX;
+		const wz = lz + offZ;
+		let excluded = false;
+		for (let ei = 0; ei < excl.length; ei++) {
+			const c = excl[ei];
+			const dx = wx - c[0];
+			const dz = wz - c[1];
+			if (dx * dx + dz * dz < c[2] * c[2]) {
+				excluded = true;
+				break;
+			}
+		}
+		if (excluded) continue;
+		const ly = sampleTerrainHeight3D(terrainData, lx, lz);
+		const wy = ly + offY;
+		if (wy < waterY) continue;
+		const nrm = sampleTerrainNormal3D(terrainData, lx, lz);
+		if (nrm[1] < minCosSlope) continue;
+		let biomeW = 0;
+		if (splat && spW > 0 && spH > 0 && splat.length >= spW * spH * 4) {
+			const sx = Math.min(spW - 1, Math.max(0, Math.round((lx + halfW) / options.width * (spW - 1))));
+			const si = (Math.min(spH - 1, Math.max(0, Math.round((lz + halfD) / options.depth * (spH - 1)))) * spW + sx) * 4;
+			const sum = splat[si] + splat[si + 1] + splat[si + 2] + splat[si + 3] || 1;
+			biomeW = splat[si + channelIdx] / sum;
+		} else biomeW = evaluateTerrainSplatWeights3D(ly, nrm[1], options)[channelIdx];
+		if (biomeW < minWeight) continue;
+		const sXZ = minS + rng() * (maxS - minS);
+		const sY = sXZ * (.85 + rng() * .35);
+		const yaw = rng() * Math.PI * 2;
+		const cy = Math.cos(yaw);
+		const sy = Math.sin(yaw);
+		let ux = nrm[0] * nAlign;
+		let uy = 1 - nAlign + nrm[1] * nAlign;
+		let uz = nrm[2] * nAlign;
+		const ul = Math.hypot(ux, uy, uz) || 1;
+		ux /= ul;
+		uy /= ul;
+		uz /= ul;
+		let tx = uy;
+		let ty = -ux;
+		let tz = 0;
+		if (Math.hypot(tx, ty, tz) < 1e-4) {
+			tx = 1;
+			ty = 0;
+			tz = 0;
+		} else {
+			const tl = Math.hypot(tx, ty, tz);
+			tx /= tl;
+			ty /= tl;
+			tz /= tl;
+		}
+		const bx = uy * tz - uz * ty;
+		const by = uz * tx - ux * tz;
+		const bz = ux * ty - uy * tx;
+		const rx = tx * cy + bx * sy;
+		const ry = ty * cy + by * sy;
+		const rz = tz * cy + bz * sy;
+		const fx = uy * rz - uz * ry;
+		const fy = uz * rx - ux * rz;
+		const fz = ux * ry - uy * rx;
+		const mo = placed * 16;
+		matricesTmp[mo + 0] = rx * sXZ;
+		matricesTmp[mo + 1] = ry * sXZ;
+		matricesTmp[mo + 2] = rz * sXZ;
+		matricesTmp[mo + 3] = 0;
+		matricesTmp[mo + 4] = ux * sY;
+		matricesTmp[mo + 5] = uy * sY;
+		matricesTmp[mo + 6] = uz * sY;
+		matricesTmp[mo + 7] = 0;
+		matricesTmp[mo + 8] = fx * sXZ;
+		matricesTmp[mo + 9] = fy * sXZ;
+		matricesTmp[mo + 10] = fz * sXZ;
+		matricesTmp[mo + 11] = 0;
+		matricesTmp[mo + 12] = wx;
+		matricesTmp[mo + 13] = wy - .015;
+		matricesTmp[mo + 14] = wz;
+		matricesTmp[mo + 15] = 1;
+		const warmShift = (rng() * 2 - 1) * colVar;
+		const valShift = 1 + (rng() * 2 - 1) * colVar * .85;
+		const co = placed * 4;
+		colorsTmp[co + 0] = Math.max(.02, baseRgb[0] * valShift * (1 + warmShift * .65));
+		colorsTmp[co + 1] = Math.max(.02, baseRgb[1] * valShift);
+		colorsTmp[co + 2] = Math.max(.02, baseRgb[2] * valShift * (1 - warmShift * .45));
+		colorsTmp[co + 3] = 1;
+		placed++;
+	}
+	return {
+		matrices: placed === maxCount ? matricesTmp : matricesTmp.slice(0, placed * 16),
+		colors: placed === maxCount ? colorsTmp : colorsTmp.slice(0, placed * 4),
+		count: placed
+	};
+}
+// src/pbr3d/option-keys.ts
+/** Own-property test against an `OptionKeys3D` table (ignores `Object.prototype` names such as `constructor`). */
+function isKnownOptionKey3D(keys, key) {
+	return Object.prototype.hasOwnProperty.call(keys, key);
+}
+/**
+* Allowed-key tables of the scene / component option bags the engine validates for unknown keys.
+* Each table is declared directly below its interface (`OptionKeys3D<T>`); this object only groups them.
+*/
+const SCENE_OPTION_KEYS_3D = {
+	postProcessing: POST_PROCESSING_OPTIONS_3D_KEYS,
+	postProcessingEntries: {
+		ssao: SSAO_OPTIONS_3D_KEYS,
+		contactShadows: CONTACT_SHADOWS_OPTIONS_3D_KEYS,
+		godRays: GOD_RAYS_OPTIONS_3D_KEYS,
+		ssr: SSR_OPTIONS_3D_KEYS,
+		ssgi: SSGI_OPTIONS_3D_KEYS,
+		dof: DOF_OPTIONS_3D_KEYS,
+		outline: OUTLINE_OPTIONS_3D_KEYS,
+		taa: TAA_OPTIONS_3D_KEYS,
+		motionBlur: MOTION_BLUR_OPTIONS_3D_KEYS,
+		autoExposure: AUTO_EXPOSURE_OPTIONS_3D_KEYS,
+		lensDistortion: LENS_DISTORTION_OPTIONS_3D_KEYS,
+		sharpen: SHARPEN_OPTIONS_3D_KEYS,
+		colorBlindness: COLOR_BLINDNESS_OPTIONS_3D_KEYS,
+		dithering: DITHERING_OPTIONS_3D_KEYS,
+		duotone: DUOTONE_OPTIONS_3D_KEYS,
+		halation: HALATION_OPTIONS_3D_KEYS,
+		retroCrt: RETRO_CRT_OPTIONS_3D_KEYS,
+		tiltShift: TILT_SHIFT_OPTIONS_3D_KEYS,
+		kuwahara: KUWAHARA_OPTIONS_3D_KEYS,
+		crosshatch: CROSSHATCH_OPTIONS_3D_KEYS,
+		halftone: HALFTONE_OPTIONS_3D_KEYS,
+		stainedGlass: STAINED_GLASS_OPTIONS_3D_KEYS,
+		woodblock: WOODBLOCK_OPTIONS_3D_KEYS,
+		tacticalVision: TACTICAL_VISION_OPTIONS_3D_KEYS,
+		rainLens: RAIN_LENS_OPTIONS_3D_KEYS,
+		speedLines: SPEED_LINES_OPTIONS_3D_KEYS,
+		heatHaze: HEAT_HAZE_OPTIONS_3D_KEYS,
+		celShade: CEL_SHADE_OPTIONS_3D_KEYS,
+		wetSurface: WET_SURFACE_OPTIONS_3D_KEYS,
+		chromaticAberration: CHROMATIC_ABERRATION_OPTIONS_3D_KEYS,
+		splitToning: SPLIT_TONING_OPTIONS_3D_KEYS,
+		filmGrain: FILM_GRAIN_OPTIONS_3D_KEYS,
+		toneMapping: null,
+		colorGrading: COLOR_GRADING_OPTIONS_3D_KEYS,
+		vignette: VIGNETTE_OPTIONS_3D_KEYS,
+		fxaa: FXAA_OPTIONS_3D_KEYS,
+		passes: null
+	},
+	fog: FOG_OPTIONS_3D_KEYS,
+	shadows: SHADOW_MAP_OPTIONS_KEYS,
+	contactShadows: CONTACT_SHADOWS_OPTIONS_3D_KEYS,
+	sky: SKY_ATMOSPHERE_OPTIONS_3D_KEYS,
+	skyClouds: SKY_CLOUD_OPTIONS_3D_KEYS,
+	bloom: BLOOM_OPTIONS_3D_KEYS,
+	terrainMaterial: TERRAIN_MATERIAL_OPTIONS_3D_KEYS,
+	chibiFaceRecipe: CHIBI_FACE_RECIPE_3D_KEYS
+};
 // src/pbr3d/postfx-cpu.ts
 /**
 * Deterministically evaluate the exact screen-pixel `[vxPx, vyPx]` velocity vector of `worldPoint`
@@ -24080,6 +26346,7 @@ struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
 		height,
 		backend,
 		device,
+		supports: (feature) => backendSupports3D("webgpu", feature),
 		_outSrgbTex: outSrgbTex,
 		_outSrgbView: outSrgbView,
 		_submitToOwnSrgb(scene, camera) {
@@ -27056,842 +29323,6 @@ function createSdfTextTexture3D(text, options = {}) {
 		version: 1
 	};
 }
-// src/pbr3d/terrain.ts
-/** Sample bilinearly interpolated elevation `y` from `terrain` at local `(x, z)` (matching `createGridHeightfieldShape3D` 1:1). */
-function sampleTerrainHeight3D(terrain, x, z) {
-	var _terrain$centerX, _terrain$centerZ, _h, _h2, _h3, _h4;
-	const rows = Math.max(2, terrain.rows | 0);
-	const cols = Math.max(2, terrain.cols | 0);
-	const cs = Math.max(1e-4, terrain.cellSize);
-	const minX = ((_terrain$centerX = terrain.centerX) !== null && _terrain$centerX !== void 0 ? _terrain$centerX : 0) - (cols - 1) * cs * .5;
-	const minZ = ((_terrain$centerZ = terrain.centerZ) !== null && _terrain$centerZ !== void 0 ? _terrain$centerZ : 0) - (rows - 1) * cs * .5;
-	const fx = Math.max(0, Math.min(cols - 1, (x - minX) / cs));
-	const fz = Math.max(0, Math.min(rows - 1, (z - minZ) / cs));
-	const c0 = Math.min(cols - 2, Math.floor(fx));
-	const r0 = Math.min(rows - 2, Math.floor(fz));
-	const tx = fx - c0;
-	const tz = fz - r0;
-	const h = terrain.heights;
-	const h00 = (_h = h[r0 * cols + c0]) !== null && _h !== void 0 ? _h : 0;
-	const h10 = (_h2 = h[r0 * cols + c0 + 1]) !== null && _h2 !== void 0 ? _h2 : 0;
-	const h01 = (_h3 = h[(r0 + 1) * cols + c0]) !== null && _h3 !== void 0 ? _h3 : 0;
-	const h11 = (_h4 = h[(r0 + 1) * cols + c0 + 1]) !== null && _h4 !== void 0 ? _h4 : 0;
-	const top = h00 + (h10 - h00) * tx;
-	return top + (h01 + (h11 - h01) * tx - top) * tz;
-}
-/** Sample smooth central-difference unit surface normal `[nx, ny, nz]` (`ny > 0`) on `terrain` at local `(x, z)`. */
-function sampleTerrainNormal3D(terrain, x, z) {
-	const cs = Math.max(1e-4, terrain.cellSize);
-	const hL = sampleTerrainHeight3D(terrain, x - cs, z);
-	const hR = sampleTerrainHeight3D(terrain, x + cs, z);
-	const hD = sampleTerrainHeight3D(terrain, x, z - cs);
-	const hU = sampleTerrainHeight3D(terrain, x, z + cs);
-	const nx = hL - hR;
-	const ny = 2 * cs;
-	const nz = hD - hU;
-	const len = Math.hypot(nx, ny, nz) || 1;
-	return [
-		nx / len,
-		ny / len,
-		nz / len
-	];
-}
-function buildSampleAxisIndices(total, step) {
-	const out = [];
-	for (let i = 0; i < total - 1; i += step) out.push(i);
-	out.push(total - 1);
-	return new Int32Array(out);
-}
-/**
-* Build or update a crack-free 3D heightfield `TerrainGeometry3D` with smooth analytical normals,
-* exact perimeter `lodStep` snapping, and optional downward perimeter `skirtDepth` strips hiding chunk LOD seams.
-*/
-function createTerrainGeometry3D(options, target) {
-	var _options$centerX, _options$centerZ, _options$skirtDepth, _options$uvRepeat$, _options$uvRepeat, _options$uvRepeat$2, _options$uvRepeat2;
-	const rows = Math.max(2, options.rows | 0);
-	const cols = Math.max(2, options.cols | 0);
-	const cs = Math.max(1e-4, options.cellSize);
-	const cx = (_options$centerX = options.centerX) !== null && _options$centerX !== void 0 ? _options$centerX : 0;
-	const cz = (_options$centerZ = options.centerZ) !== null && _options$centerZ !== void 0 ? _options$centerZ : 0;
-	const widthX = (cols - 1) * cs;
-	const depthZ = (rows - 1) * cs;
-	const minX = cx - widthX * .5;
-	const maxX = cx + widthX * .5;
-	const minZ = cz - depthZ * .5;
-	const maxZ = cz + depthZ * .5;
-	const lodStep = Math.max(1, Math.min(Math.max(rows - 1, cols - 1), options.lodStep ? options.lodStep | 0 : 1));
-	const skirtDepth = Math.max(0, (_options$skirtDepth = options.skirtDepth) !== null && _options$skirtDepth !== void 0 ? _options$skirtDepth : 0);
-	const uvRepU = (_options$uvRepeat$ = (_options$uvRepeat = options.uvRepeat) === null || _options$uvRepeat === void 0 ? void 0 : _options$uvRepeat[0]) !== null && _options$uvRepeat$ !== void 0 ? _options$uvRepeat$ : 1;
-	const uvRepV = (_options$uvRepeat$2 = (_options$uvRepeat2 = options.uvRepeat) === null || _options$uvRepeat2 === void 0 ? void 0 : _options$uvRepeat2[1]) !== null && _options$uvRepeat$2 !== void 0 ? _options$uvRepeat$2 : 1;
-	const rList = buildSampleAxisIndices(rows, lodStep);
-	const cList = buildSampleAxisIndices(cols, lodStep);
-	const nr = rList.length;
-	const nc = cList.length;
-	const baseVertCount = nr * nc;
-	const baseQuadCount = (nr - 1) * (nc - 1);
-	const skirtVertCount = skirtDepth > 0 ? 2 * nc + 2 * nr : 0;
-	const skirtQuadCount = skirtDepth > 0 ? 2 * (nc - 1) + 2 * (nr - 1) : 0;
-	const totalVerts = baseVertCount + skirtVertCount;
-	const totalIndices = (baseQuadCount + skirtQuadCount) * 6;
-	const vertices = target && target.vertices.length === totalVerts * 8 ? target.vertices : new Float32Array(totalVerts * 8);
-	const reuseIndices = target && target.indices.length === totalIndices && target.rows === rows && target.cols === cols && target.lodStep === lodStep && target.skirtDepth > 0 === skirtDepth > 0;
-	const indices = reuseIndices ? target.indices : new Uint32Array(totalIndices);
-	const h = options.heights;
-	let minY = 1e400;
-	let maxY = -1e400;
-	const readH = (r, c) => {
-		var _h5;
-		const rr = r < 0 ? 0 : r >= rows ? rows - 1 : r;
-		const cc = c < 0 ? 0 : c >= cols ? cols - 1 : c;
-		return (_h5 = h[rr * cols + cc]) !== null && _h5 !== void 0 ? _h5 : 0;
-	};
-	for (let ri = 0; ri < nr; ri++) {
-		const r = rList[ri];
-		const z = minZ + r * cs;
-		const vCoord = r / (rows - 1) * uvRepV;
-		for (let ci = 0; ci < nc; ci++) {
-			const c = cList[ci];
-			const x = minX + c * cs;
-			const y = readH(r, c);
-			if (y < minY) minY = y;
-			if (y > maxY) maxY = y;
-			const hL = readH(r, c - 1);
-			const hR = readH(r, c + 1);
-			const hD = readH(r - 1, c);
-			const hU = readH(r + 1, c);
-			const dxSpan = ((c < cols - 1 ? 1 : 0) + (c > 0 ? 1 : 0)) * cs || cs;
-			const dzSpan = ((r < rows - 1 ? 1 : 0) + (r > 0 ? 1 : 0)) * cs || cs;
-			const nxRaw = (hL - hR) / dxSpan;
-			const nzRaw = (hD - hU) / dzSpan;
-			const nLen = Math.hypot(nxRaw, 1, nzRaw) || 1;
-			const vo = (ri * nc + ci) * 8;
-			vertices[vo] = x;
-			vertices[vo + 1] = y;
-			vertices[vo + 2] = z;
-			vertices[vo + 3] = nxRaw / nLen;
-			vertices[vo + 4] = 1 / nLen;
-			vertices[vo + 5] = nzRaw / nLen;
-			vertices[vo + 6] = c / (cols - 1) * uvRepU;
-			vertices[vo + 7] = vCoord;
-		}
-	}
-	if (!Number.isFinite(minY)) {
-		minY = 0;
-		maxY = 0;
-	}
-	let skOff = baseVertCount;
-	let northBase = 0;
-	let southBase = 0;
-	let westBase = 0;
-	let eastBase = 0;
-	if (skirtDepth > 0) {
-		minY -= skirtDepth;
-		const copyDropSkirt = (srcIdx) => {
-			const dstIdx = skOff++;
-			const s = srcIdx * 8;
-			const d = dstIdx * 8;
-			vertices[d] = vertices[s];
-			vertices[d + 1] = vertices[s + 1] - skirtDepth;
-			vertices[d + 2] = vertices[s + 2];
-			vertices[d + 3] = vertices[s + 3];
-			vertices[d + 4] = vertices[s + 4];
-			vertices[d + 5] = vertices[s + 5];
-			vertices[d + 6] = vertices[s + 6];
-			vertices[d + 7] = vertices[s + 7];
-			return dstIdx;
-		};
-		northBase = skOff;
-		for (let ci = 0; ci < nc; ci++) copyDropSkirt(ci);
-		southBase = skOff;
-		for (let ci = 0; ci < nc; ci++) copyDropSkirt((nr - 1) * nc + ci);
-		westBase = skOff;
-		for (let ri = 0; ri < nr; ri++) copyDropSkirt(ri * nc);
-		eastBase = skOff;
-		for (let ri = 0; ri < nr; ri++) copyDropSkirt(ri * nc + (nc - 1));
-	}
-	if (!reuseIndices) {
-		let io = 0;
-		for (let ri = 0; ri < nr - 1; ri++) {
-			const row0 = ri * nc;
-			const row1 = (ri + 1) * nc;
-			for (let ci = 0; ci < nc - 1; ci++) {
-				const v00 = row0 + ci;
-				const v10 = row0 + ci + 1;
-				const v01 = row1 + ci;
-				const v11 = row1 + ci + 1;
-				indices[io++] = v00;
-				indices[io++] = v01;
-				indices[io++] = v10;
-				indices[io++] = v10;
-				indices[io++] = v01;
-				indices[io++] = v11;
-			}
-		}
-		if (skirtDepth > 0) {
-			for (let ci = 0; ci < nc - 1; ci++) {
-				const t0 = ci, t1 = ci + 1;
-				const b0 = northBase + ci, b1 = northBase + ci + 1;
-				indices[io++] = t0;
-				indices[io++] = t1;
-				indices[io++] = b0;
-				indices[io++] = t1;
-				indices[io++] = b1;
-				indices[io++] = b0;
-			}
-			for (let ci = 0; ci < nc - 1; ci++) {
-				const t0 = (nr - 1) * nc + ci, t1 = t0 + 1;
-				const b0 = southBase + ci, b1 = southBase + ci + 1;
-				indices[io++] = t0;
-				indices[io++] = b0;
-				indices[io++] = t1;
-				indices[io++] = t1;
-				indices[io++] = b0;
-				indices[io++] = b1;
-			}
-			for (let ri = 0; ri < nr - 1; ri++) {
-				const t0 = ri * nc, t1 = (ri + 1) * nc;
-				const b0 = westBase + ri, b1 = westBase + ri + 1;
-				indices[io++] = t0;
-				indices[io++] = b0;
-				indices[io++] = t1;
-				indices[io++] = t1;
-				indices[io++] = b0;
-				indices[io++] = b1;
-			}
-			for (let ri = 0; ri < nr - 1; ri++) {
-				const t0 = ri * nc + (nc - 1), t1 = (ri + 1) * nc + (nc - 1);
-				const b0 = eastBase + ri, b1 = eastBase + ri + 1;
-				indices[io++] = t0;
-				indices[io++] = t1;
-				indices[io++] = b0;
-				indices[io++] = t1;
-				indices[io++] = b1;
-				indices[io++] = b0;
-			}
-		}
-	}
-	if (target && reuseIndices && target.vertices === vertices) {
-		target.minY = minY;
-		target.maxY = maxY;
-		target.version++;
-		return target;
-	}
-	return {
-		vertices,
-		indices,
-		version: target ? target.version + 1 : 1,
-		rows,
-		cols,
-		cellSize: cs,
-		centerX: cx,
-		centerZ: cz,
-		minX,
-		maxX,
-		minZ,
-		maxZ,
-		minY,
-		maxY,
-		lodStep,
-		skirtDepth
-	};
-}
-/** Zero-allocation in-place heightfield vertex & normal refresh after runtime sculpting/erosion (`geometry.version++`). */
-function updateTerrainGeometry3D(geometry, heights) {
-	return createTerrainGeometry3D({
-		rows: geometry.rows,
-		cols: geometry.cols,
-		cellSize: geometry.cellSize,
-		centerX: geometry.centerX,
-		centerZ: geometry.centerZ,
-		heights,
-		lodStep: geometry.lodStep,
-		skirtDepth: geometry.skirtDepth
-	}, geometry);
-}
-/**
-* Fast `O(rows + cols)` 2D Grid-DDA heightfield raycaster (`50x..100x` faster than brute-force `O(rows * cols)` mesh triangle scanning!).
-* Steps strictly through the grid cells intersected by `rayWorld` and tests the exact two terrain triangles per cell.
-*/
-function raycastTerrain3D(rayWorld, terrain, worldMatrix, options = {}) {
-	var _terrain$centerX2, _terrain$centerZ2, _options$maxDistance, _options$minY, _options$maxY, _options$cullMode;
-	const rows = Math.max(2, terrain.rows | 0);
-	const cols = Math.max(2, terrain.cols | 0);
-	const cs = Math.max(1e-4, terrain.cellSize);
-	const minX = ((_terrain$centerX2 = terrain.centerX) !== null && _terrain$centerX2 !== void 0 ? _terrain$centerX2 : 0) - (cols - 1) * cs * .5;
-	const maxX = minX + (cols - 1) * cs;
-	const minZ = ((_terrain$centerZ2 = terrain.centerZ) !== null && _terrain$centerZ2 !== void 0 ? _terrain$centerZ2 : 0) - (rows - 1) * cs * .5;
-	const maxZ = minZ + (rows - 1) * cs;
-	const h = terrain.heights;
-	let ox = rayWorld.origin[0], oy = rayWorld.origin[1], oz = rayWorld.origin[2];
-	let wx = rayWorld.direction[0], wy = rayWorld.direction[1], wz = rayWorld.direction[2];
-	const wLen = Math.hypot(wx, wy, wz);
-	if (wLen < 1e-10) return null;
-	wx /= wLen;
-	wy /= wLen;
-	wz /= wLen;
-	let lox = ox, loy = oy, loz = oz;
-	let ldx = wx, ldy = wy, ldz = wz;
-	let localScale = 1;
-	let hasMatrix = false;
-	if (worldMatrix && worldMatrix.length >= 16) {
-		if (!(worldMatrix[0] === 1 && worldMatrix[5] === 1 && worldMatrix[10] === 1 && worldMatrix[12] === 0 && worldMatrix[13] === 0 && worldMatrix[14] === 0 && worldMatrix[1] === 0 && worldMatrix[2] === 0 && worldMatrix[4] === 0 && worldMatrix[6] === 0 && worldMatrix[8] === 0 && worldMatrix[9] === 0)) {
-			if (!mat4Invert3D(_rayInvWorldTmp, worldMatrix)) return null;
-			hasMatrix = true;
-			const inv = _rayInvWorldTmp;
-			lox = inv[0] * ox + inv[4] * oy + inv[8] * oz + inv[12];
-			loy = inv[1] * ox + inv[5] * oy + inv[9] * oz + inv[13];
-			loz = inv[2] * ox + inv[6] * oy + inv[10] * oz + inv[14];
-			const rdx = inv[0] * wx + inv[4] * wy + inv[8] * wz;
-			const rdy = inv[1] * wx + inv[5] * wy + inv[9] * wz;
-			const rdz = inv[2] * wx + inv[6] * wy + inv[10] * wz;
-			localScale = Math.hypot(rdx, rdy, rdz);
-			if (localScale < 1e-10) return null;
-			ldx = rdx / localScale;
-			ldy = rdy / localScale;
-			ldz = rdz / localScale;
-		}
-	}
-	const maxWorldDist = (_options$maxDistance = options.maxDistance) !== null && _options$maxDistance !== void 0 ? _options$maxDistance : 1e400;
-	if (!(maxWorldDist > 0)) return null;
-	const maxLocalDist = Number.isFinite(maxWorldDist) ? maxWorldDist * localScale : 1e400;
-	let minY = (_options$minY = options.minY) !== null && _options$minY !== void 0 ? _options$minY : 1e400;
-	let maxY = (_options$maxY = options.maxY) !== null && _options$maxY !== void 0 ? _options$maxY : -1e400;
-	if (!Number.isFinite(minY) || !Number.isFinite(maxY)) {
-		minY = 1e400;
-		maxY = -1e400;
-		const len = rows * cols;
-		for (let i = 0; i < len; i++) {
-			var _h$i;
-			const v = (_h$i = h[i]) !== null && _h$i !== void 0 ? _h$i : 0;
-			if (v < minY) minY = v;
-			if (v > maxY) maxY = v;
-		}
-		if (!Number.isFinite(minY)) {
-			minY = 0;
-			maxY = 0;
-		}
-	}
-	let tEnter = 0;
-	let tExit = maxLocalDist;
-	const bMin = [
-		minX - 1e-4,
-		minY - .001,
-		minZ - 1e-4
-	];
-	const bMax = [
-		maxX + 1e-4,
-		maxY + .001,
-		maxZ + 1e-4
-	];
-	const rO = [
-		lox,
-		loy,
-		loz
-	];
-	const rD = [
-		ldx,
-		ldy,
-		ldz
-	];
-	for (let a = 0; a < 3; a++) {
-		const o = rO[a], d = rD[a];
-		if (Math.abs(d) < 1e-10) {
-			if (o < bMin[a] || o > bMax[a]) return null;
-		} else {
-			const invD = 1 / d;
-			let t1 = (bMin[a] - o) * invD;
-			let t2 = (bMax[a] - o) * invD;
-			if (t1 > t2) {
-				const tmp = t1;
-				t1 = t2;
-				t2 = tmp;
-			}
-			if (t1 > tEnter) tEnter = t1;
-			if (t2 < tExit) tExit = t2;
-			if (tEnter > tExit) return null;
-		}
-	}
-	if (tExit < 0) return null;
-	const cullMode = (_options$cullMode = options.cullMode) !== null && _options$cullMode !== void 0 ? _options$cullMode : "none";
-	const startX = lox + ldx * Math.max(0, tEnter);
-	const startZ = loz + ldz * Math.max(0, tEnter);
-	let cellC = Math.max(0, Math.min(cols - 2, Math.floor((startX - minX) / cs)));
-	let cellR = Math.max(0, Math.min(rows - 2, Math.floor((startZ - minZ) / cs)));
-	const stepC = ldx > 1e-10 ? 1 : ldx < -1e-10 ? -1 : 0;
-	const stepR = ldz > 1e-10 ? 1 : ldz < -1e-10 ? -1 : 0;
-	const tDeltaC = stepC !== 0 ? Math.abs(cs / ldx) : 1e400;
-	const tDeltaR = stepR !== 0 ? Math.abs(cs / ldz) : 1e400;
-	let tMaxC = stepC > 0 ? (minX + (cellC + 1) * cs - lox) / ldx : stepC < 0 ? (minX + cellC * cs - lox) / ldx : 1e400;
-	let tMaxR = stepR > 0 ? (minZ + (cellR + 1) * cs - loz) / ldz : stepR < 0 ? (minZ + cellR * cs - loz) / ldz : 1e400;
-	let bestT = maxLocalDist;
-	let bestTri = -1;
-	let bestBary = [
-		1,
-		0,
-		0
-	];
-	let bestFront = true;
-	const testSingleTri = (ax, ay, az, bx, by, bz, cxT, cyT, czT, triIndex) => {
-		const e1x = bx - ax, e1y = by - ay, e1z = bz - az;
-		const e2x = cxT - ax, e2y = cyT - ay, e2z = czT - az;
-		const px = ldy * e2z - ldz * e2y;
-		const py = ldz * e2x - ldx * e2z;
-		const pz = ldx * e2y - ldy * e2x;
-		const det = e1x * px + e1y * py + e1z * pz;
-		if (cullMode === "back") {
-			if (det < 1e-8) return;
-		} else if (cullMode === "front") {
-			if (det > -1e-8) return;
-		} else if (Math.abs(det) < 1e-8) return;
-		const invDet = 1 / det;
-		const tx = lox - ax, ty = loy - ay, tz = loz - az;
-		const u = (tx * px + ty * py + tz * pz) * invDet;
-		if (u < -1e-6 || u > 1 + 1e-6) return;
-		const qx = ty * e1z - tz * e1y;
-		const qy = tz * e1x - tx * e1z;
-		const qz = tx * e1y - ty * e1x;
-		const v = (ldx * qx + ldy * qy + ldz * qz) * invDet;
-		if (v < -1e-6 || u + v > 1 + 1e-6) return;
-		const t = (e2x * qx + e2y * qy + e2z * qz) * invDet;
-		if (t >= 1e-6 && t < bestT) {
-			bestT = t;
-			bestTri = triIndex;
-			const cu = Math.max(0, Math.min(1, u));
-			const cv = Math.max(0, Math.min(1 - cu, v));
-			bestBary = [
-				1 - cu - cv,
-				cu,
-				cv
-			];
-			bestFront = det >= 0;
-		}
-	};
-	const maxSteps = (rows + cols) * 2 + 4;
-	let tCur = Math.max(0, tEnter);
-	for (let step = 0; step < maxSteps; step++) {
-		var _h6, _h7, _h8, _h9;
-		if (cellC < 0 || cellC >= cols - 1 || cellR < 0 || cellR >= rows - 1) break;
-		if (tCur > tExit + 1e-4 || tCur > bestT) break;
-		const x0 = minX + cellC * cs;
-		const x1 = x0 + cs;
-		const z0 = minZ + cellR * cs;
-		const z1 = z0 + cs;
-		const h00 = (_h6 = h[cellR * cols + cellC]) !== null && _h6 !== void 0 ? _h6 : 0;
-		const h10 = (_h7 = h[cellR * cols + cellC + 1]) !== null && _h7 !== void 0 ? _h7 : 0;
-		const h01 = (_h8 = h[(cellR + 1) * cols + cellC]) !== null && _h8 !== void 0 ? _h8 : 0;
-		const h11 = (_h9 = h[(cellR + 1) * cols + cellC + 1]) !== null && _h9 !== void 0 ? _h9 : 0;
-		const baseTri = (cellR * (cols - 1) + cellC) * 2;
-		testSingleTri(x0, h00, z0, x0, h01, z1, x1, h10, z0, baseTri);
-		testSingleTri(x1, h10, z0, x0, h01, z1, x1, h11, z1, baseTri + 1);
-		if (bestTri >= 0 && bestT <= Math.min(tMaxC, tMaxR) + 1e-5) break;
-		if (tMaxC < tMaxR) {
-			tCur = tMaxC;
-			tMaxC += tDeltaC;
-			cellC += stepC;
-		} else {
-			tCur = tMaxR;
-			tMaxR += tDeltaR;
-			cellR += stepR;
-		}
-	}
-	if (bestTri < 0) return null;
-	const lx = lox + ldx * bestT;
-	loy + ldy * bestT;
-	const lz = loz + ldz * bestT;
-	const localNorm = sampleTerrainNormal3D(terrain, lx, lz);
-	const uvU = Math.max(0, Math.min(1, (lx - minX) / Math.max(1e-5, maxX - minX)));
-	const uvV = Math.max(0, Math.min(1, (lz - minZ) / Math.max(1e-5, maxZ - minZ)));
-	const worldDist = bestT / localScale;
-	let wnx = localNorm[0], wny = localNorm[1], wnz = localNorm[2];
-	if (hasMatrix) {
-		const inv = _rayInvWorldTmp;
-		wnx = inv[0] * localNorm[0] + inv[1] * localNorm[1] + inv[2] * localNorm[2];
-		wny = inv[4] * localNorm[0] + inv[5] * localNorm[1] + inv[6] * localNorm[2];
-		wnz = inv[8] * localNorm[0] + inv[9] * localNorm[1] + inv[10] * localNorm[2];
-		const nl = Math.hypot(wnx, wny, wnz) || 1;
-		wnx /= nl;
-		wny /= nl;
-		wnz /= nl;
-	}
-	return {
-		distance: worldDist,
-		point: [
-			ox + wx * worldDist,
-			oy + wy * worldDist,
-			oz + wz * worldDist
-		],
-		normal: [
-			wnx,
-			wny,
-			wnz
-		],
-		uv: [uvU, uvV],
-		triangleIndex: bestTri,
-		instanceIndex: -1,
-		barycentric: bestBary,
-		frontFace: bestFront
-	};
-}
-/**
-* Deterministically evaluate normalized 4-biome terrain weights `[wSand, wGrass, wRock, wSnow]` (`sum === 1`)
-* matching the GPU `createTerrainMaterial3D` WGSL splat shader 1:1 (for foliage scattering, footstep audio, & gameplay!).
-*/
-function evaluateTerrainSplatWeights3D(worldY, normalY, options = {}) {
-	var _options$minHeight, _options$maxHeight, _options$cliffSlopeTh;
-	const minH = (_options$minHeight = options.minHeight) !== null && _options$minHeight !== void 0 ? _options$minHeight : 0;
-	const maxH = Math.max(minH + .1, (_options$maxHeight = options.maxHeight) !== null && _options$maxHeight !== void 0 ? _options$maxHeight : 8);
-	const cliffThresh = Math.max(.04, Math.min(.88, (_options$cliffSlopeTh = options.cliffSlopeThreshold) !== null && _options$cliffSlopeTh !== void 0 ? _options$cliffSlopeTh : .24));
-	const hNorm = Math.max(0, Math.min(1, (worldY - minH) / (maxH - minH)));
-	const slope = 1 - Math.max(0, Math.min(1, normalY));
-	const smooth = (e0, e1, x) => {
-		const t = Math.max(0, Math.min(1, (x - e0) / Math.max(1e-5, e1 - e0)));
-		return t * t * (3 - 2 * t);
-	};
-	const cliffW = smooth(cliffThresh * .68, Math.min(.96, cliffThresh * 1.65), slope);
-	const sandBase = 1 - smooth(.08, .24, hNorm);
-	const snowBase = smooth(.66, .84, hNorm) * (1 - cliffW * .72);
-	const grassBase = Math.max(0, 1 - sandBase - snowBase);
-	const nonRock = 1 - cliffW;
-	let w0 = sandBase * nonRock;
-	let w1 = grassBase * nonRock;
-	let w2 = cliffW;
-	let w3 = snowBase * nonRock + snowBase * cliffW * .18;
-	const sum = w0 + w1 + w2 + w3 || 1;
-	return [
-		w0 / sum,
-		w1 / sum,
-		w2 / sum,
-		w3 / sum
-	];
-}
-function hash2Periodic(ix, iy, period, seed) {
-	const px = (ix % period + period) % period;
-	const py = (iy % period + period) % period;
-	let n = px * 374761393 + py * 668265263 + seed * 0x55fdc781 | 0;
-	n = (n ^ n >>> 13) * 0x4bf19f61;
-	return ((n ^ n >>> 16) >>> 0) / 0xffffffff;
-}
-function periodicValueNoise(u, v, freq, seed) {
-	const x = u * freq;
-	const y = v * freq;
-	const x0 = Math.floor(x);
-	const y0 = Math.floor(y);
-	const tx = x - x0;
-	const ty = y - y0;
-	const sx = tx * tx * (3 - 2 * tx);
-	const sy = ty * ty * (3 - 2 * ty);
-	const n00 = hash2Periodic(x0, y0, freq, seed);
-	const n10 = hash2Periodic(x0 + 1, y0, freq, seed);
-	const n01 = hash2Periodic(x0, y0 + 1, freq, seed);
-	const n11 = hash2Periodic(x0 + 1, y0 + 1, freq, seed);
-	const a = n00 + (n10 - n00) * sx;
-	return a + (n01 + (n11 - n01) * sx - a) * sy;
-}
-function linChannelToSrgbByte(lin) {
-	const c = Math.max(0, Math.min(1, lin));
-	const s = c <= .0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - .055;
-	return Math.max(0, Math.min(255, Math.round(s * 255)));
-}
-/**
-* Synthesize a seamless periodic `2x2` 4-biome detail texture atlas (`Sand | Grass / Rock | Snow`)
-* for `createTerrainMaterial3D` (`0` external image files required!).
-*/
-function createProceduralTerrainAtlas3D(options = {}) {
-	var _options$sandColor, _options$grassColor, _options$rockColor, _options$snowColor;
-	const ts = Math.max(16, Math.min(256, options.tileSize ? options.tileSize | 0 : 64));
-	const width = ts * 2;
-	const height = ts * 2;
-	const data = new Uint8Array(width * height * 4);
-	const cSand = colorToLinearRgb((_options$sandColor = options.sandColor) !== null && _options$sandColor !== void 0 ? _options$sandColor : 0xe8ca8c);
-	const cGrass = colorToLinearRgb((_options$grassColor = options.grassColor) !== null && _options$grassColor !== void 0 ? _options$grassColor : 5147717);
-	const cRock = colorToLinearRgb((_options$rockColor = options.rockColor) !== null && _options$rockColor !== void 0 ? _options$rockColor : 7170144);
-	const cSnow = colorToLinearRgb((_options$snowColor = options.snowColor) !== null && _options$snowColor !== void 0 ? _options$snowColor : 0xf3f7fc);
-	const writeQuadrant = (qx, qy, base, kind) => {
-		for (let y = 0; y < ts; y++) {
-			const v = (y + .5) / ts;
-			for (let x = 0; x < ts; x++) {
-				const u = (x + .5) / ts;
-				const n1 = periodicValueNoise(u, v, 8, 11 + kind * 37);
-				const n2 = periodicValueNoise(u, v, 16, 29 + kind * 53);
-				let gain = 1;
-				let warmShift = 0;
-				if (kind === 0) {
-					const ripple = .5 + .5 * Math.sin((u * 4 + v * 1.5 + n1 * .55) * Math.PI * 2);
-					gain = .88 + ripple * .14 + (n2 - .5) * .12;
-					warmShift = (ripple - .5) * .03;
-				} else if (kind === 1) {
-					const patch = periodicValueNoise(u, v, 4, 97);
-					gain = .8 + patch * .24 + (n2 - .5) * .18;
-					warmShift = (patch - .5) * .06;
-				} else if (kind === 2) {
-					const strata = .5 + .5 * Math.sin((v * 6 + n1 * .85) * Math.PI * 2);
-					const crack = Math.pow(n2, 2.2);
-					gain = .72 + strata * .28 + (crack - .35) * .22;
-				} else gain = .92 + (n1 - .5) * .09 + (n2 - .5) * .07;
-				const px = qx * ts + x;
-				const off = ((qy * ts + y) * width + px) * 4;
-				data[off] = linChannelToSrgbByte(base[0] * gain + warmShift);
-				data[off + 1] = linChannelToSrgbByte(base[1] * gain + warmShift * .4);
-				data[off + 2] = linChannelToSrgbByte(base[2] * gain - warmShift * .5);
-				data[off + 3] = 255;
-			}
-		}
-	};
-	writeQuadrant(0, 0, cSand, 0);
-	writeQuadrant(1, 0, cGrass, 1);
-	writeQuadrant(0, 1, cRock, 2);
-	writeQuadrant(1, 1, cSnow, 3);
-	return {
-		width,
-		height,
-		data,
-		addressModeU: "clamp-to-edge",
-		addressModeV: "clamp-to-edge",
-		version: 1
-	};
-}
-const TERRAIN_SPLAT_DECL_WGSL = `
-fn sampleTerrainQuadrantLinear3D(qx: f32, qy: f32, worldXz: vec2<f32>, rep: f32) -> vec3<f32> {
-  let tileUv = fract(worldXz * rep);
-  // Inset [0.04..0.46] inside each 0.5x0.5 atlas quadrant so bilinear filtering NEVER bleeds across biome tiles!
-  let atlasUv = vec2<f32>(qx * 0.5 + 0.04 + tileUv.x * 0.42, qy * 0.5 + 0.04 + tileUv.y * 0.42);
-  let raw = textureSampleLevel(baseColorTex, linearSamp, atlasUv, 0.0).rgb;
-  return pow(max(raw, vec3<f32>(0.0)), vec3<f32>(2.2));
-}
-`;
-const TERRAIN_SPLAT_FS_HOOK_WGSL = `
-  {
-    let tMinH = meshU.hookParams.x;
-    let tMaxH = max(tMinH + 0.1, meshU.hookParams.y);
-    let rawSlopeCfg = meshU.hookParams.z;
-    let useExplicitSplat = rawSlopeCfg < 0.0;
-    let cliffThresh = clamp(abs(rawSlopeCfg), 0.04, 0.88);
-    let detRep = max(0.02, meshU.hookParams.w);
-
-    let hNorm = clamp((in.worldPos.y - tMinH) / (tMaxH - tMinH), 0.0, 1.0);
-    let slope = 1.0 - clamp(n.y, 0.0, 1.0);
-
-    let cliffW = smoothstep(cliffThresh * 0.68, min(0.96, cliffThresh * 1.65), slope);
-    let sandBase = 1.0 - smoothstep(0.08, 0.24, hNorm);
-    let snowBase = smoothstep(0.66, 0.84, hNorm) * (1.0 - cliffW * 0.72);
-    let grassBase = max(0.0, 1.0 - sandBase - snowBase);
-    let nonRock = 1.0 - cliffW;
-
-    var wSand = sandBase * nonRock;
-    var wGrass = grassBase * nonRock;
-    var wRock = cliffW;
-    var wSnow = snowBase * nonRock + snowBase * cliffW * 0.18;
-
-    if (useExplicitSplat && meshU.texCfg.z > 0.5) {
-      let sp = textureSampleLevel(emissiveTex, linearSamp, clamp(in.uv, vec2<f32>(0.001), vec2<f32>(0.999)), 0.0);
-      let spSum = sp.r + sp.g + sp.b + sp.a;
-      if (spSum > 1e-4) {
-        wSand = sp.r / spSum;
-        wGrass = sp.g / spSum;
-        wRock = sp.b / spSum;
-        wSnow = sp.a / spSum;
-      }
-    } else {
-      let wSum = max(1e-4, wSand + wGrass + wRock + wSnow);
-      wSand = wSand / wSum;
-      wGrass = wGrass / wSum;
-      wRock = wRock / wSum;
-      wSnow = wSnow / wSum;
-    }
-
-    let xz = in.worldPos.xz;
-    let colSand = sampleTerrainQuadrantLinear3D(0.0, 0.0, xz, detRep * 1.15);
-    let colGrass = sampleTerrainQuadrantLinear3D(1.0, 0.0, xz, detRep);
-    let colRock = sampleTerrainQuadrantLinear3D(0.0, 1.0, xz + vec2<f32>(in.worldPos.y * 0.65, in.worldPos.y * 0.35), detRep * 0.85);
-    let colSnow = sampleTerrainQuadrantLinear3D(1.0, 1.0, xz, detRep * 0.9);
-
-    // Wet shoreline darkening & specular gloss where sand meets water (tMinH)
-    let wetBand = (1.0 - smoothstep(-0.15, 0.48, in.worldPos.y - tMinH)) * wSand;
-    let sandLit = mix(colSand, colSand * vec3<f32>(0.54, 0.49, 0.42), wetBand * 0.82);
-
-    albedo = (sandLit * wSand + colGrass * wGrass + colRock * wRock + colSnow * wSnow) * meshU.baseColor.rgb;
-    let baseRough = 0.72 * wSand + 0.84 * wGrass + 0.64 * wRock + 0.36 * wSnow;
-    roughness = clamp(mix(baseRough, 0.16, wetBand * 0.88), 0.08, 0.98);
-    metalness = 0.02;
-    ao = clamp(ao * (1.0 - cliffW * 0.14), 0.2, 1.0);
-  }
-`;
-/**
-* Create a 4-layer splat-blended 3D Terrain `PhysicalMaterial3D` inheriting Stage's full Dual-Cascade CSM shadows,
-* 64 punctual lights, 8 `RectAreaLight`s, physical Rayleigh/Mie sky IBL, wet-sand shoreline gloss, and height-fog!
-*/
-function createTerrainMaterial3D(options = {}) {
-	var _options$atlasMap, _options$splatMap, _options$minHeight2, _options$maxHeight2, _options$cliffSlopeTh2, _options$detailRepeat, _options$receiveShado, _options$cullMode2;
-	const atlas = (_options$atlasMap = options.atlasMap) !== null && _options$atlasMap !== void 0 ? _options$atlasMap : createProceduralTerrainAtlas3D(options);
-	const splat = (_options$splatMap = options.splatMap) !== null && _options$splatMap !== void 0 ? _options$splatMap : null;
-	const minH = (_options$minHeight2 = options.minHeight) !== null && _options$minHeight2 !== void 0 ? _options$minHeight2 : 0;
-	const maxH = Math.max(minH + .1, (_options$maxHeight2 = options.maxHeight) !== null && _options$maxHeight2 !== void 0 ? _options$maxHeight2 : 8);
-	const cliff = Math.max(.04, Math.min(.88, (_options$cliffSlopeTh2 = options.cliffSlopeThreshold) !== null && _options$cliffSlopeTh2 !== void 0 ? _options$cliffSlopeTh2 : .24));
-	const rep = Math.max(.02, (_options$detailRepeat = options.detailRepeat) !== null && _options$detailRepeat !== void 0 ? _options$detailRepeat : .28);
-	return new PhysicalMaterial3D({
-		color: 0xffffff,
-		map: atlas,
-		emissive: 0,
-		emissiveIntensity: 0,
-		emissiveMap: splat,
-		roughness: .78,
-		metalness: .02,
-		receiveShadow: (_options$receiveShado = options.receiveShadow) !== null && _options$receiveShado !== void 0 ? _options$receiveShado : true,
-		cullMode: (_options$cullMode2 = options.cullMode) !== null && _options$cullMode2 !== void 0 ? _options$cullMode2 : "back",
-		shaderHook: {
-			declarationsWgsl: TERRAIN_SPLAT_DECL_WGSL,
-			fragmentBodyWgsl: TERRAIN_SPLAT_FS_HOOK_WGSL,
-			params: [
-				minH,
-				maxH,
-				splat ? -cliff : cliff,
-				rep
-			]
-		}
-	});
-}
-/**
-* Deterministically scatter `InstancedMesh3D` grass/wildflower/shrub matrices & per-instance tint colors across a
-* 3D heightfield terrain, automatically rejecting underwater beaches, steep rock cliffs, non-matching biome splats,
-* and building exclusion circles (`0` child `Entity` overhead).
-*/
-function scatterTerrainFoliage3D(options) {
-	var _options$count, _options$seed, _options$terrainOffse, _options$terrainOffse2, _options$terrainOffse3, _options$terrainOffse4, _options$terrainOffse5, _options$terrainOffse6, _options$waterLevel, _options$minHeightAbo, _options$maxSlopeDeg, _options$minBiomeWeig, _options$scaleRange$, _options$scaleRange, _options$scaleRange$2, _options$scaleRange2, _options$normalAlign, _options$baseColor, _options$colorVariati, _options$excludeCircl, _options$splatWidth, _options$splatHeight;
-	const maxCount = Math.max(0, ((_options$count = options.count) !== null && _options$count !== void 0 ? _options$count : 2048) | 0);
-	if (maxCount === 0) return {
-		matrices: /* @__PURE__ */ new Float32Array(0),
-		colors: /* @__PURE__ */ new Float32Array(0),
-		count: 0
-	};
-	const rng = createMulberry32Prng((_options$seed = options.seed) !== null && _options$seed !== void 0 ? _options$seed : 4207);
-	const offX = (_options$terrainOffse = (_options$terrainOffse2 = options.terrainOffset) === null || _options$terrainOffse2 === void 0 ? void 0 : _options$terrainOffse2[0]) !== null && _options$terrainOffse !== void 0 ? _options$terrainOffse : 0;
-	const offY = (_options$terrainOffse3 = (_options$terrainOffse4 = options.terrainOffset) === null || _options$terrainOffse4 === void 0 ? void 0 : _options$terrainOffse4[1]) !== null && _options$terrainOffse3 !== void 0 ? _options$terrainOffse3 : 0;
-	const offZ = (_options$terrainOffse5 = (_options$terrainOffse6 = options.terrainOffset) === null || _options$terrainOffse6 === void 0 ? void 0 : _options$terrainOffse6[2]) !== null && _options$terrainOffse5 !== void 0 ? _options$terrainOffse5 : 0;
-	const halfW = options.width * .5;
-	const halfD = options.depth * .5;
-	const waterY = ((_options$waterLevel = options.waterLevel) !== null && _options$waterLevel !== void 0 ? _options$waterLevel : 0) + ((_options$minHeightAbo = options.minHeightAboveWater) !== null && _options$minHeightAbo !== void 0 ? _options$minHeightAbo : .25);
-	const minCosSlope = Math.cos(((_options$maxSlopeDeg = options.maxSlopeDeg) !== null && _options$maxSlopeDeg !== void 0 ? _options$maxSlopeDeg : 34) * Math.PI / 180);
-	const channelIdx = options.biomeChannel === "sand" ? 0 : options.biomeChannel === "rock" ? 2 : options.biomeChannel === "snow" ? 3 : 1;
-	const minWeight = (_options$minBiomeWeig = options.minBiomeWeight) !== null && _options$minBiomeWeig !== void 0 ? _options$minBiomeWeig : .42;
-	const minS = (_options$scaleRange$ = (_options$scaleRange = options.scaleRange) === null || _options$scaleRange === void 0 ? void 0 : _options$scaleRange[0]) !== null && _options$scaleRange$ !== void 0 ? _options$scaleRange$ : .75;
-	const maxS = Math.max(minS, (_options$scaleRange$2 = (_options$scaleRange2 = options.scaleRange) === null || _options$scaleRange2 === void 0 ? void 0 : _options$scaleRange2[1]) !== null && _options$scaleRange$2 !== void 0 ? _options$scaleRange$2 : 1.35);
-	const nAlign = Math.max(0, Math.min(1, (_options$normalAlign = options.normalAlign) !== null && _options$normalAlign !== void 0 ? _options$normalAlign : .35));
-	const baseRgb = colorToLinearRgb((_options$baseColor = options.baseColor) !== null && _options$baseColor !== void 0 ? _options$baseColor : 0xffffff);
-	const colVar = Math.max(0, (_options$colorVariati = options.colorVariation) !== null && _options$colorVariati !== void 0 ? _options$colorVariati : .18);
-	const excl = (_options$excludeCircl = options.excludeCircles) !== null && _options$excludeCircl !== void 0 ? _options$excludeCircl : [];
-	const matricesTmp = new Float32Array(maxCount * 16);
-	const colorsTmp = new Float32Array(maxCount * 4);
-	let placed = 0;
-	const maxAttempts = Math.max(64, maxCount * 6);
-	const gridSide = Math.max(1, Math.ceil(Math.sqrt(maxAttempts)));
-	const splat = options.splatData;
-	const spW = (_options$splatWidth = options.splatWidth) !== null && _options$splatWidth !== void 0 ? _options$splatWidth : options.cols;
-	const spH = (_options$splatHeight = options.splatHeight) !== null && _options$splatHeight !== void 0 ? _options$splatHeight : options.rows;
-	const terrainData = {
-		rows: options.rows,
-		cols: options.cols,
-		cellSize: options.width / Math.max(1, options.cols - 1),
-		heights: options.heights
-	};
-	for (let att = 0; att < maxAttempts && placed < maxCount; att++) {
-		const gx = att % gridSide;
-		const gz = Math.floor(att / gridSide) % gridSide;
-		const u = Math.min(.996, Math.max(.004, (gx + rng()) / gridSide));
-		const v = Math.min(.996, Math.max(.004, (gz + rng()) / gridSide));
-		const lx = (u - .5) * options.width;
-		const lz = (v - .5) * options.depth;
-		const wx = lx + offX;
-		const wz = lz + offZ;
-		let excluded = false;
-		for (let ei = 0; ei < excl.length; ei++) {
-			const c = excl[ei];
-			const dx = wx - c[0];
-			const dz = wz - c[1];
-			if (dx * dx + dz * dz < c[2] * c[2]) {
-				excluded = true;
-				break;
-			}
-		}
-		if (excluded) continue;
-		const ly = sampleTerrainHeight3D(terrainData, lx, lz);
-		const wy = ly + offY;
-		if (wy < waterY) continue;
-		const nrm = sampleTerrainNormal3D(terrainData, lx, lz);
-		if (nrm[1] < minCosSlope) continue;
-		let biomeW = 0;
-		if (splat && spW > 0 && spH > 0 && splat.length >= spW * spH * 4) {
-			const sx = Math.min(spW - 1, Math.max(0, Math.round((lx + halfW) / options.width * (spW - 1))));
-			const si = (Math.min(spH - 1, Math.max(0, Math.round((lz + halfD) / options.depth * (spH - 1)))) * spW + sx) * 4;
-			const sum = splat[si] + splat[si + 1] + splat[si + 2] + splat[si + 3] || 1;
-			biomeW = splat[si + channelIdx] / sum;
-		} else biomeW = evaluateTerrainSplatWeights3D(ly, nrm[1], options)[channelIdx];
-		if (biomeW < minWeight) continue;
-		const sXZ = minS + rng() * (maxS - minS);
-		const sY = sXZ * (.85 + rng() * .35);
-		const yaw = rng() * Math.PI * 2;
-		const cy = Math.cos(yaw);
-		const sy = Math.sin(yaw);
-		let ux = nrm[0] * nAlign;
-		let uy = 1 - nAlign + nrm[1] * nAlign;
-		let uz = nrm[2] * nAlign;
-		const ul = Math.hypot(ux, uy, uz) || 1;
-		ux /= ul;
-		uy /= ul;
-		uz /= ul;
-		let tx = uy;
-		let ty = -ux;
-		let tz = 0;
-		if (Math.hypot(tx, ty, tz) < 1e-4) {
-			tx = 1;
-			ty = 0;
-			tz = 0;
-		} else {
-			const tl = Math.hypot(tx, ty, tz);
-			tx /= tl;
-			ty /= tl;
-			tz /= tl;
-		}
-		const bx = uy * tz - uz * ty;
-		const by = uz * tx - ux * tz;
-		const bz = ux * ty - uy * tx;
-		const rx = tx * cy + bx * sy;
-		const ry = ty * cy + by * sy;
-		const rz = tz * cy + bz * sy;
-		const fx = uy * rz - uz * ry;
-		const fy = uz * rx - ux * rz;
-		const fz = ux * ry - uy * rx;
-		const mo = placed * 16;
-		matricesTmp[mo + 0] = rx * sXZ;
-		matricesTmp[mo + 1] = ry * sXZ;
-		matricesTmp[mo + 2] = rz * sXZ;
-		matricesTmp[mo + 3] = 0;
-		matricesTmp[mo + 4] = ux * sY;
-		matricesTmp[mo + 5] = uy * sY;
-		matricesTmp[mo + 6] = uz * sY;
-		matricesTmp[mo + 7] = 0;
-		matricesTmp[mo + 8] = fx * sXZ;
-		matricesTmp[mo + 9] = fy * sXZ;
-		matricesTmp[mo + 10] = fz * sXZ;
-		matricesTmp[mo + 11] = 0;
-		matricesTmp[mo + 12] = wx;
-		matricesTmp[mo + 13] = wy - .015;
-		matricesTmp[mo + 14] = wz;
-		matricesTmp[mo + 15] = 1;
-		const warmShift = (rng() * 2 - 1) * colVar;
-		const valShift = 1 + (rng() * 2 - 1) * colVar * .85;
-		const co = placed * 4;
-		colorsTmp[co + 0] = Math.max(.02, baseRgb[0] * valShift * (1 + warmShift * .65));
-		colorsTmp[co + 1] = Math.max(.02, baseRgb[1] * valShift);
-		colorsTmp[co + 2] = Math.max(.02, baseRgb[2] * valShift * (1 - warmShift * .45));
-		colorsTmp[co + 3] = 1;
-		placed++;
-	}
-	return {
-		matrices: placed === maxCount ? matricesTmp : matricesTmp.slice(0, placed * 16),
-		colors: placed === maxCount ? colorsTmp : colorsTmp.slice(0, placed * 4),
-		count: placed
-	};
-}
 // src/pbr3d/foliage.ts
 /**
 * Build an `O(T)` triangle-area Cumulative Distribution Function (CDF) surface sampler (`Three.js MeshSurfaceSampler` parity)
@@ -29660,687 +31091,6 @@ function createBillboardMaterial3D(options = {}) {
 			]
 		}
 	});
-}
-// src/pbr3d/stylized-materials.ts
-const CHIBI_EYE_STYLES_3D = [
-	"neutral",
-	"happy-arc",
-	"fierce-glare",
-	"starry-eyed",
-	"wink-left",
-	"dizzy-spiral",
-	"teary",
-	"calm-focused",
-	"shock-wide",
-	"smug-half"
-];
-const CHIBI_BROW_STYLES_3D = [
-	"relaxed",
-	"determined",
-	"worried",
-	"angry-v",
-	"surprised-high",
-	"playful-tilt",
-	"sad-droop",
-	"stoic-flat"
-];
-const CHIBI_MOUTH_STYLES_3D = [
-	"smile",
-	"battle-shout",
-	"cat-omega",
-	"grin-teeth",
-	"o-surprise",
-	"smirk",
-	"pout",
-	"calm-line",
-	"pant-open",
-	"whistle-u"
-];
-const CHIBI_BLUSH_STYLES_3D = [
-	"peach-oval",
-	"anime-slash",
-	"battle-bandaid",
-	"sweat-drop",
-	"star-cheek",
-	"none"
-];
-/**
-* Zero-GC multi-layer UV facial decal compositor (`10 × 8 × 10 × 6 = 4,800` distinct chibi expressions + continuous
-* `blink` & `gazeX/gazeY`) writing straight into a reusable `Uint8ClampedArray` RGBA8 texture buffer (`0` mesh rebuilds!).
-*/
-function composeChibiFaceTextureRgba3D(recipe = {}, outRgba) {
-	var _recipe$size, _recipe$skinRgb$, _recipe$skinRgb, _recipe$skinRgb$2, _recipe$skinRgb2, _recipe$skinRgb$3, _recipe$skinRgb3, _recipe$eyeRgb$, _recipe$eyeRgb, _recipe$eyeRgb$2, _recipe$eyeRgb2, _recipe$eyeRgb$3, _recipe$eyeRgb3, _recipe$faceUvBox, _recipe$eyes, _recipe$brows, _recipe$mouth, _recipe$blush;
-	const S = Math.max(32, Math.min(512, Math.round((_recipe$size = recipe.size) !== null && _recipe$size !== void 0 ? _recipe$size : 128)));
-	const totalBytes = S * S * 4;
-	const buf = outRgba && outRgba.length === totalBytes ? outRgba : new Uint8ClampedArray(totalBytes);
-	const skinR = Math.max(0, Math.min(255, Math.round((_recipe$skinRgb$ = (_recipe$skinRgb = recipe.skinRgb) === null || _recipe$skinRgb === void 0 ? void 0 : _recipe$skinRgb[0]) !== null && _recipe$skinRgb$ !== void 0 ? _recipe$skinRgb$ : 248)));
-	const skinG = Math.max(0, Math.min(255, Math.round((_recipe$skinRgb$2 = (_recipe$skinRgb2 = recipe.skinRgb) === null || _recipe$skinRgb2 === void 0 ? void 0 : _recipe$skinRgb2[1]) !== null && _recipe$skinRgb$2 !== void 0 ? _recipe$skinRgb$2 : 220)));
-	const skinB = Math.max(0, Math.min(255, Math.round((_recipe$skinRgb$3 = (_recipe$skinRgb3 = recipe.skinRgb) === null || _recipe$skinRgb3 === void 0 ? void 0 : _recipe$skinRgb3[2]) !== null && _recipe$skinRgb$3 !== void 0 ? _recipe$skinRgb$3 : 200)));
-	const irisR = Math.max(0, Math.min(255, Math.round((_recipe$eyeRgb$ = (_recipe$eyeRgb = recipe.eyeRgb) === null || _recipe$eyeRgb === void 0 ? void 0 : _recipe$eyeRgb[0]) !== null && _recipe$eyeRgb$ !== void 0 ? _recipe$eyeRgb$ : 78)));
-	const irisG = Math.max(0, Math.min(255, Math.round((_recipe$eyeRgb$2 = (_recipe$eyeRgb2 = recipe.eyeRgb) === null || _recipe$eyeRgb2 === void 0 ? void 0 : _recipe$eyeRgb2[1]) !== null && _recipe$eyeRgb$2 !== void 0 ? _recipe$eyeRgb$2 : 108)));
-	const irisB = Math.max(0, Math.min(255, Math.round((_recipe$eyeRgb$3 = (_recipe$eyeRgb3 = recipe.eyeRgb) === null || _recipe$eyeRgb3 === void 0 ? void 0 : _recipe$eyeRgb3[2]) !== null && _recipe$eyeRgb$3 !== void 0 ? _recipe$eyeRgb$3 : 214)));
-	for (let y = 0; y < S; y++) {
-		const vf = y / (S - 1);
-		const shade = 1 - .045 * Math.abs(vf - .48);
-		const sr = Math.min(255, Math.round(skinR * shade));
-		const sg = Math.min(255, Math.round(skinG * shade));
-		const sb = Math.min(255, Math.round(skinB * shade));
-		for (let x = 0; x < S; x++) {
-			const i4 = (y * S + x) * 4;
-			buf[i4] = sr;
-			buf[i4 + 1] = sg;
-			buf[i4 + 2] = sb;
-			buf[i4 + 3] = 255;
-		}
-	}
-	const [u0, v0, u1, v1] = (_recipe$faceUvBox = recipe.faceUvBox) !== null && _recipe$faceUvBox !== void 0 ? _recipe$faceUvBox : [
-		.1,
-		.22,
-		.4,
-		.78
-	];
-	const mapX = (fx) => (u0 + (fx * .5 + .5) * (u1 - u0)) * (S - 1);
-	const mapY = (fy) => (v0 + (.5 - fy * .5) * (v1 - v0)) * (S - 1);
-	const rxScale = (u1 - u0) * .5 * S;
-	const ryScale = (v1 - v0) * .5 * S;
-	const blendPx = (px, py, r, g, b, a01) => {
-		if (px < 0 || px >= S || py < 0 || py >= S || a01 <= .004) return;
-		const a = a01 > 1 ? 1 : a01;
-		const i4 = (py * S + px) * 4;
-		buf[i4] = Math.round(buf[i4] * (1 - a) + r * a);
-		buf[i4 + 1] = Math.round(buf[i4 + 1] * (1 - a) + g * a);
-		buf[i4 + 2] = Math.round(buf[i4 + 2] * (1 - a) + b * a);
-	};
-	const fillEllipse = (fx, fy, frx, fry, r, g, b, alpha = 1) => {
-		const cx = mapX(fx);
-		const cy = mapY(fy);
-		const rx = Math.max(1, frx * rxScale);
-		const ry = Math.max(1, fry * ryScale);
-		const xMin = Math.max(0, Math.floor(cx - rx - 1.5));
-		const xMax = Math.min(S - 1, Math.ceil(cx + rx + 1.5));
-		const yMin = Math.max(0, Math.floor(cy - ry - 1.5));
-		const yMax = Math.min(S - 1, Math.ceil(cy + ry + 1.5));
-		for (let py = yMin; py <= yMax; py++) for (let px = xMin; px <= xMax; px++) {
-			const d = Math.hypot((px - cx) / rx, (py - cy) / ry);
-			if (d < 1.08) {
-				const cov = Math.max(0, Math.min(1, (1.04 - d) * Math.min(rx, ry)));
-				blendPx(px, py, r, g, b, cov * alpha);
-			}
-		}
-	};
-	const drawStroke = (fx0, fy0, fx1, fy1, archFy, thickness, r, g, b, alpha = 1) => {
-		const x0 = mapX(fx0);
-		const y0 = mapY(fy0);
-		const x1 = mapX(fx1);
-		const y1 = mapY(fy1);
-		const xm = mapX((fx0 + fx1) * .5);
-		const ym = mapY((fy0 + fy1) * .5 + archFy);
-		const rad = Math.max(.85, thickness * Math.min(rxScale, ryScale));
-		const steps = Math.max(12, Math.ceil(Math.hypot(x1 - x0, y1 - y0) * 1.8));
-		for (let s = 0; s <= steps; s++) {
-			const t = s / steps;
-			const omt = 1 - t;
-			const qx = omt * omt * x0 + 2 * omt * t * xm + t * t * x1;
-			const qy = omt * omt * y0 + 2 * omt * t * ym + t * t * y1;
-			const bx0 = Math.max(0, Math.floor(qx - rad - 1));
-			const bx1 = Math.min(S - 1, Math.ceil(qx + rad + 1));
-			const by0 = Math.max(0, Math.floor(qy - rad - 1));
-			const by1 = Math.min(S - 1, Math.ceil(qy + rad + 1));
-			for (let py = by0; py <= by1; py++) for (let px = bx0; px <= bx1; px++) {
-				const dist = Math.hypot(px - qx, py - qy);
-				if (dist < rad + .75) {
-					const cov = Math.max(0, Math.min(1, rad + .5 - dist));
-					blendPx(px, py, r, g, b, cov * alpha);
-				}
-			}
-		}
-	};
-	const eyes = (_recipe$eyes = recipe.eyes) !== null && _recipe$eyes !== void 0 ? _recipe$eyes : "neutral";
-	const brows = (_recipe$brows = recipe.brows) !== null && _recipe$brows !== void 0 ? _recipe$brows : "relaxed";
-	const mouth = (_recipe$mouth = recipe.mouth) !== null && _recipe$mouth !== void 0 ? _recipe$mouth : "smile";
-	const blush = (_recipe$blush = recipe.blush) !== null && _recipe$blush !== void 0 ? _recipe$blush : "peach-oval";
-	const blink = Math.max(0, Math.min(1, fin25D(recipe.blink, 0)));
-	const gx = Math.max(-1, Math.min(1, fin25D(recipe.gazeX, 0))) * .055;
-	const gy = Math.max(-1, Math.min(1, fin25D(recipe.gazeY, 0))) * .04;
-	if (blush === "peach-oval") {
-		fillEllipse(-.48, -.1, .17, .09, 246, 138, 146, .52);
-		fillEllipse(.48, -.1, .17, .09, 246, 138, 146, .52);
-	} else if (blush === "anime-slash") for (const d of [
-		-.05,
-		0,
-		.05
-	]) {
-		drawStroke(-.53 + d, -.14, -.45 + d, -.06, 0, .018, 238, 102, 122, .72);
-		drawStroke(.45 + d, -.14, .53 + d, -.06, 0, .018, 238, 102, 122, .72);
-	}
-	else if (blush === "battle-bandaid") {
-		fillEllipse(.46, -.08, .16, .07, 245, 235, 220, .95);
-		drawStroke(.36, -.11, .56, -.05, 0, .015, 208, 168, 136, .85);
-	} else if (blush === "sweat-drop") {
-		fillEllipse(.58, .36, .065, .11, 132, 214, 255, .92);
-		fillEllipse(.56, .39, .025, .035, 255, 255, 255, .95);
-	} else if (blush === "star-cheek") {
-		fillEllipse(-.5, -.1, .08, .08, 255, 206, 86, .92);
-		fillEllipse(.5, -.1, .08, .08, 255, 206, 86, .92);
-	}
-	const drawSingleEye = (side) => {
-		const cx = side * .36;
-		const cy = .1;
-		if (blink > .78 || eyes === "happy-arc" || eyes === "wink-left" && side === -1) {
-			const arch = eyes === "happy-arc" || eyes === "wink-left" && side === -1 ? .12 : -.05;
-			drawStroke(cx - .16, .08, cx + .16, .08, arch, .034, 42, 28, 34, 1);
-			return;
-		}
-		if (eyes === "dizzy-spiral") {
-			drawStroke(cx - .13, .18, cx + .13, .020000000000000004, 0, .03, 46, 32, 38, 1);
-			drawStroke(cx - .13, .020000000000000004, cx + .13, .18, 0, .03, 46, 32, 38, 1);
-			return;
-		}
-		const openScale = (1 - blink * .85) * (eyes === "shock-wide" ? 1.18 : eyes === "smug-half" ? .68 : 1);
-		fillEllipse(cx, cy, .175, .165 * openScale, 252, 252, 255, 1);
-		const irScale = eyes === "shock-wide" ? .68 : 1;
-		const ix = cx + gx;
-		const iy = cy + gy * openScale;
-		fillEllipse(ix, iy, .115 * irScale, .135 * openScale * irScale, irisR, irisG, irisB, 1);
-		fillEllipse(ix, iy - .01, .062 * irScale, .075 * openScale * irScale, 26, 22, 36, 1);
-		fillEllipse(ix - .038, iy + .045 * openScale, .036, .036, 255, 255, 255, 1);
-		if (eyes === "starry-eyed") fillEllipse(ix + .025, iy - .02 * openScale, .038, .038, 255, 228, 108, 1);
-		else if (eyes === "teary") fillEllipse(cx + side * .08, cy - .12 * openScale, .05, .04, 155, 228, 255, .95);
-		const lashTilt = eyes === "fierce-glare" ? -side * .06 : .02;
-		drawStroke(cx - .18, cy + (.11 + (side < 0 ? -lashTilt : lashTilt)) * openScale, cx + .18, cy + (.11 + (side < 0 ? lashTilt : -lashTilt)) * openScale, .08 * openScale, .034, 38, 24, 30, 1);
-	};
-	drawSingleEye(-1);
-	drawSingleEye(1);
-	for (const side of [-1, 1]) {
-		const cx = side * .36;
-		let yOuter = .35;
-		let yInner = .35;
-		let arch = .04;
-		if (brows === "determined") {
-			yOuter = .39;
-			yInner = .31;
-			arch = .02;
-		} else if (brows === "angry-v") {
-			yOuter = .43;
-			yInner = .28;
-			arch = -.01;
-		} else if (brows === "worried") {
-			yOuter = .31;
-			yInner = .4;
-			arch = .02;
-		} else if (brows === "sad-droop") {
-			yOuter = .28;
-			yInner = .39;
-			arch = -.02;
-		} else if (brows === "surprised-high") {
-			yOuter = .44;
-			yInner = .44;
-			arch = .08;
-		} else if (brows === "playful-tilt") {
-			yOuter = side < 0 ? .42 : .33;
-			yInner = side < 0 ? .38 : .33;
-			arch = .05;
-		} else if (brows === "stoic-flat") {
-			yOuter = .35;
-			yInner = .35;
-			arch = 0;
-		}
-		const xL = side < 0 ? cx - .16 : cx - .14;
-		const xR = side < 0 ? cx + .14 : cx + .16;
-		drawStroke(xL, side < 0 ? yOuter : yInner, xR, side < 0 ? yInner : yOuter, arch, .028, 62, 40, 34, .96);
-	}
-	if (mouth === "smile") drawStroke(-.15, -.24, .15, -.24, -.1, .026, 92, 42, 48, 1);
-	else if (mouth === "battle-shout" || mouth === "pant-open") {
-		const h = mouth === "battle-shout" ? .13 : .095;
-		fillEllipse(0, -.27, .15, h, 118, 34, 48, 1);
-		fillEllipse(0, -.31, .11, h * .55, 234, 112, 126, 1);
-		fillEllipse(0, -.18, .11, .032, 252, 250, 250, 1);
-	} else if (mouth === "cat-omega") {
-		drawStroke(-.16, -.24, 0, -.26, -.08, .025, 86, 40, 46, 1);
-		drawStroke(0, -.26, .16, -.24, -.08, .025, 86, 40, 46, 1);
-	} else if (mouth === "grin-teeth") {
-		fillEllipse(0, -.26, .17, .095, 252, 252, 255, 1);
-		drawStroke(-.17, -.25, .17, -.25, -.02, .02, 74, 38, 42, 1);
-	} else if (mouth === "o-surprise" || mouth === "whistle-u") fillEllipse(0, -.27, mouth === "whistle-u" ? .065 : .1, .11, 122, 38, 52, 1);
-	else if (mouth === "smirk") drawStroke(-.12, -.27, .16, -.21, -.05, .026, 88, 40, 46, 1);
-	else if (mouth === "pout") drawStroke(-.11, -.28, .11, -.28, .06, .026, 110, 46, 54, 1);
-	else drawStroke(-.12, -.26, .12, -.26, 0, .024, 86, 44, 48, 1);
-	return {
-		width: S,
-		height: S,
-		data: buf
-	};
-}
-const MATCAP_PRESETS_3D = [
-	"jade-celadon",
-	"burnished-gold",
-	"sculpting-clay",
-	"chrome-studio",
-	"anime-rim",
-	"obsidian-pearl"
-];
-/**
-* Evaluate Three.js `MeshMatcapMaterial`-parity perspective-correct spherical MatCap UVs `[u, v]` in `[0, 1]^2`
-* directly from world-space surface normal `worldNormal` and world-space view vector `viewDirToCamera`
-* (`normalize(cameraPos - worldPos)`), requiring zero camera `viewMatrix` uniform!
-*/
-function evaluateMatcapUv3D(worldNormal, viewDirToCamera) {
-	let nx = worldNormal[0], ny = worldNormal[1], nz = worldNormal[2];
-	const nLen = Math.hypot(nx, ny, nz) || 1;
-	nx /= nLen;
-	ny /= nLen;
-	nz /= nLen;
-	let vx = viewDirToCamera[0], vy = viewDirToCamera[1], vz = viewDirToCamera[2];
-	const vLen = Math.hypot(vx, vy, vz) || 1;
-	vx /= vLen;
-	vy /= vLen;
-	vz /= vLen;
-	let xx = 1, xy = 0, xz = 0;
-	if (Math.abs(vy) <= .9995) {
-		const xl = Math.hypot(vz, -vx) || 1;
-		xx = vz / xl;
-		xy = 0;
-		xz = -vx / xl;
-	}
-	const yx = vy * xz - vz * xy;
-	const yy = vz * xx - vx * xz;
-	const yz = vx * xy - vy * xx;
-	return [Math.max(.004, Math.min(.996, (xx * nx + xy * ny + xz * nz) * .492 + .5)), Math.max(.004, Math.min(.996, .5 - (yx * nx + yy * ny + yz * nz) * .492))];
-}
-/** Bilinearly sample a `Texture2DData` MatCap sphere in linear RGB `[r, g, b]` using `evaluateMatcapUv3D`. */
-function sampleMatcapTextureLinear3D(tex, worldNormal, viewDirToCamera) {
-	var _d$i, _d$i2, _d$i3, _d$i4, _d, _d2, _d3, _d4, _d5, _d6, _d7, _d8;
-	if (!tex || tex.width <= 0 || tex.height <= 0 || !tex.data || tex.data.length < 4) return [
-		1,
-		1,
-		1
-	];
-	const [u, v] = evaluateMatcapUv3D(worldNormal, viewDirToCamera);
-	const w = tex.width | 0;
-	const h = tex.height | 0;
-	const fx = Math.max(0, Math.min(w - 1, u * w - .5));
-	const fy = Math.max(0, Math.min(h - 1, v * h - .5));
-	const x0 = Math.floor(fx);
-	const y0 = Math.floor(fy);
-	const x1 = Math.min(w - 1, x0 + 1);
-	const y1 = Math.min(h - 1, y0 + 1);
-	const tx = fx - x0;
-	const ty = fy - y0;
-	const d = tex.data;
-	const i00 = (y0 * w + x0) * 4;
-	const i10 = (y0 * w + x1) * 4;
-	const i01 = (y1 * w + x0) * 4;
-	const i11 = (y1 * w + x1) * 4;
-	const w00 = (1 - tx) * (1 - ty);
-	const w10 = tx * (1 - ty);
-	const w01 = (1 - tx) * ty;
-	const w11 = tx * ty;
-	const sr = (((_d$i = d[i00]) !== null && _d$i !== void 0 ? _d$i : 255) * w00 + ((_d$i2 = d[i10]) !== null && _d$i2 !== void 0 ? _d$i2 : 255) * w10 + ((_d$i3 = d[i01]) !== null && _d$i3 !== void 0 ? _d$i3 : 255) * w01 + ((_d$i4 = d[i11]) !== null && _d$i4 !== void 0 ? _d$i4 : 255) * w11) / 255;
-	const sg = (((_d = d[i00 + 1]) !== null && _d !== void 0 ? _d : 255) * w00 + ((_d2 = d[i10 + 1]) !== null && _d2 !== void 0 ? _d2 : 255) * w10 + ((_d3 = d[i01 + 1]) !== null && _d3 !== void 0 ? _d3 : 255) * w01 + ((_d4 = d[i11 + 1]) !== null && _d4 !== void 0 ? _d4 : 255) * w11) / 255;
-	const sb = (((_d5 = d[i00 + 2]) !== null && _d5 !== void 0 ? _d5 : 255) * w00 + ((_d6 = d[i10 + 2]) !== null && _d6 !== void 0 ? _d6 : 255) * w10 + ((_d7 = d[i01 + 2]) !== null && _d7 !== void 0 ? _d7 : 255) * w01 + ((_d8 = d[i11 + 2]) !== null && _d8 !== void 0 ? _d8 : 255) * w11) / 255;
-	if (tex.linear) return [
-		sr,
-		sg,
-		sb
-	];
-	return [
-		Math.pow(Math.max(0, sr), 2.2),
-		Math.pow(Math.max(0, sg), 2.2),
-		Math.pow(Math.max(0, sb), 2.2)
-	];
-}
-/**
-* Procedurally synthesize an artist-grade `RGBA8` sRGB spherical Material-Capture (`MatCap`) studio texture
-* with rim-dilated border padding (preventing dark silhouette seam bleeding under bilinear/mipmap filtering).
-* Pairs directly with `new PhysicalMaterial3D({ matcap, unlit: true })` or shadowed `unlit: false` across
-* `WebGPU`, `WebGL2`, and `2D Software` tiers!
-*/
-function createProceduralMatcapTexture3D(presetOrOptions = "sculpting-clay") {
-	var _opts$preset, _opts$size, _opts$rimIntensity, _opts$specularPower, _opts$keyDirection;
-	const opts = typeof presetOrOptions === "string" ? { preset: presetOrOptions } : presetOrOptions;
-	const preset = (_opts$preset = opts.preset) !== null && _opts$preset !== void 0 ? _opts$preset : "sculpting-clay";
-	const S = Math.max(16, Math.min(512, Math.round((_opts$size = opts.size) !== null && _opts$size !== void 0 ? _opts$size : 128)));
-	const rimMul = Math.max(0, (_opts$rimIntensity = opts.rimIntensity) !== null && _opts$rimIntensity !== void 0 ? _opts$rimIntensity : 1);
-	const specMul = Math.max(.25, (_opts$specularPower = opts.specularPower) !== null && _opts$specularPower !== void 0 ? _opts$specularPower : 1);
-	const kd = (_opts$keyDirection = opts.keyDirection) !== null && _opts$keyDirection !== void 0 ? _opts$keyDirection : [
-		-.42,
-		.56,
-		.71
-	];
-	const kl = Math.hypot(kd[0], kd[1], kd[2]) || 1;
-	const kx = kd[0] / kl, ky = kd[1] / kl, kz = kd[2] / kl;
-	const hl = Math.hypot(kx, ky, kz + 1) || 1;
-	const hx = kx / hl, hy = ky / hl, hz = (kz + 1) / hl;
-	const fx = .58, fy = -.44, fz = .684;
-	const fhl = Math.hypot(fx, fy, 1.6840000000000002) || 1;
-	const fhx = fx / fhl, fhy = fy / fhl, fhz = 1.6840000000000002 / fhl;
-	const data = new Uint8Array(S * S * 4);
-	const smoothstep = (e0, e1, x) => {
-		const t = Math.max(0, Math.min(1, (x - e0) / Math.max(1e-6, e1 - e0)));
-		return t * t * (3 - 2 * t);
-	};
-	for (let py = 0; py < S; py++) {
-		const sy = 1 - (py + .5) / S * 2;
-		for (let px = 0; px < S; px++) {
-			const sx = (px + .5) / S * 2 - 1;
-			const r2 = sx * sx + sy * sy;
-			let nx = sx;
-			let ny = sy;
-			let nz = 0;
-			if (r2 < 1) nz = Math.sqrt(1 - r2);
-			else {
-				const r = Math.sqrt(r2) || 1;
-				nx = sx / r;
-				ny = sy / r;
-				nz = 0;
-			}
-			const ndl = Math.max(0, nx * kx + ny * ky + nz * kz);
-			const wrap = Math.max(0, (nx * kx + ny * ky + nz * kz + .45) / 1.45);
-			const ndf = Math.max(0, nx * fx + ny * fy + nz * fz);
-			const ndh = Math.max(0, nx * hx + ny * hy + nz * hz);
-			const ndfh = Math.max(0, nx * fhx + ny * fhy + nz * fhz);
-			const fres = Math.pow(Math.max(0, 1 - nz), 2.8) * rimMul;
-			const ry = 2 * nz * ny;
-			let lr = .5, lg = .5, lb = .5;
-			if (preset === "sculpting-clay") {
-				const cavityRim = 1 - .34 * Math.pow(Math.max(0, 1 - nz), 2.2);
-				const sheen = Math.pow(ndh, 16 * specMul) * .24 + Math.pow(ndh, 54 * specMul) * .08;
-				lr = (.11 + .56 * wrap + .14 * ndl + .05 * ndf) * cavityRim + sheen * 1.05 + fres * .06;
-				lg = (.048 + .25 * wrap + .07 * ndl + .045 * ndf) * cavityRim + sheen * .86 + fres * .04;
-				lb = (.038 + .17 * wrap + .045 * ndl + .065 * ndf) * cavityRim + sheen * .74 + fres * .05;
-			} else if (preset === "jade-celadon") {
-				const sss = Math.pow(wrap, .78);
-				const backRim = Math.pow(Math.max(0, 1 - nz), 2.1) * (.45 + .55 * Math.max(0, ny * .5 + .5)) * rimMul;
-				const spec = Math.pow(ndh, 64 * specMul) * .72 + Math.pow(ndfh, 28 * specMul) * .14;
-				lr = .035 + .22 * sss + .18 * backRim + spec * .96;
-				lg = .12 + .56 * sss + .38 * backRim + spec * 1;
-				lb = .095 + .42 * sss + .28 * backRim + spec * .94;
-			} else if (preset === "burnished-gold") {
-				const dome = .5 + .5 * ry;
-				const broad = Math.pow(ndh, 9 * specMul) * .68;
-				const crisp = Math.pow(ndh, 72 * specMul) * 1.25;
-				const kick = Math.pow(ndfh, 20 * specMul) * .36;
-				const band = .65 + .35 * Math.sin(ry * 4.2 + nx * 1.4);
-				lr = .16 + .58 * wrap * band + .22 * dome + broad * 1.05 + crisp * 1 + kick * .95 + fres * .26;
-				lg = .085 + .39 * wrap * band + .14 * dome + broad * .8 + crisp * .92 + kick * .68 + fres * .18;
-				lb = .018 + .1 * wrap * band + .04 * dome + broad * .28 + crisp * .64 + kick * .22 + fres * .06;
-			} else if (preset === "chrome-studio") {
-				const skyT = smoothstep(.02, .32, ry);
-				const groundT = smoothstep(-.02, -.38, ry);
-				const horizonBand = Math.max(0, 1 - skyT - groundT);
-				const sb1 = Math.pow(ndh, 96 * specMul) * 1.55 + Math.pow(ndh, 18 * specMul) * .28;
-				const sb2 = Math.pow(ndfh, 52 * specMul) * .58;
-				lr = skyT * (.46 + .36 * Math.max(0, ry)) + groundT * .38 + horizonBand * .025 + sb1 + sb2 + fres * .22;
-				lg = skyT * (.58 + .36 * Math.max(0, ry)) + groundT * .3 + horizonBand * .03 + sb1 + sb2 + fres * .25;
-				lb = skyT * (.76 + .28 * Math.max(0, ry)) + groundT * .22 + horizonBand * .042 + sb1 + sb2 + fres * .3;
-			} else if (preset === "anime-rim") {
-				const band1 = smoothstep(.16, .22, ndl);
-				const band2 = smoothstep(.58, .64, ndl);
-				const cel = .26 + .38 * band1 + .3 * band2;
-				const dot = smoothstep(.935, .965, ndh) * .85;
-				const rimStep = smoothstep(.42, .76, 1 - nz) * rimMul;
-				lr = .88 * cel + dot + rimStep * .32;
-				lg = .52 * cel + dot + rimStep * .78;
-				lb = .72 * cel + dot + rimStep * .96;
-			} else {
-				const phase = (1 - nz) * 5.2 + ny * .85;
-				const iridR = .5 + .5 * Math.cos(phase + .2);
-				const iridG = .5 + .5 * Math.cos(phase + 2.15);
-				const iridB = .5 + .5 * Math.cos(phase + 4.1);
-				const coat = Math.pow(ndh, 110 * specMul) * 1.45 + Math.pow(ndfh, 42 * specMul) * .32;
-				const pearl = Math.pow(Math.max(0, 1 - nz), 1.85) * .62 * rimMul;
-				lr = .018 + .06 * wrap + pearl * (.28 + .72 * iridR) + coat;
-				lg = .02 + .065 * wrap + pearl * (.24 + .76 * iridG) + coat;
-				lb = .032 + .09 * wrap + pearl * (.38 + .62 * iridB) + coat;
-			}
-			const mapSrgb = (lin) => {
-				const c = Math.max(0, lin);
-				const tm = c / (1 + c * .28);
-				return Math.max(0, Math.min(255, Math.round(Math.pow(Math.min(1, tm), 1 / 2.2) * 255)));
-			};
-			const off = (py * S + px) * 4;
-			data[off] = mapSrgb(lr);
-			data[off + 1] = mapSrgb(lg);
-			data[off + 2] = mapSrgb(lb);
-			data[off + 3] = 255;
-		}
-	}
-	return {
-		width: S,
-		height: S,
-		data,
-		filter: "linear",
-		addressModeU: "clamp-to-edge",
-		addressModeV: "clamp-to-edge",
-		version: 1
-	};
-}
-const TOON_RAMP_PRESETS_3D = [
-	"cel-2band",
-	"anime-skin-warm",
-	"ghibli-soft-3band",
-	"comic-ink-4band",
-	"pastel-peach",
-	"cyber-neon-cel"
-];
-/**
-* Synthesize an artist-curated `RGBA8` (`width × 4`, `clamp-to-edge`) gradient ramp texture
-* for `PhysicalMaterial3D.toonGradientMap` across `WebGPU`, `WebGL2`, and `2D Software` tiers.
-*/
-function createProceduralToonRampTexture3D(presetOrOptions = "ghibli-soft-3band") {
-	var _opts$preset2, _opts$width;
-	const opts = typeof presetOrOptions === "string" ? { preset: presetOrOptions } : presetOrOptions;
-	const preset = (_opts$preset2 = opts.preset) !== null && _opts$preset2 !== void 0 ? _opts$preset2 : "ghibli-soft-3band";
-	const W = Math.max(16, Math.min(512, Math.round((_opts$width = opts.width) !== null && _opts$width !== void 0 ? _opts$width : 128)));
-	const H = 4;
-	const data = new Uint8Array(W * H * 4);
-	const sstep = (e0, e1, x) => {
-		const t = Math.max(0, Math.min(1, (x - e0) / Math.max(1e-5, e1 - e0)));
-		return t * t * (3 - 2 * t);
-	};
-	for (let x = 0; x < W; x++) {
-		const u = (x + .5) / W;
-		let r = u, g = u, b = u;
-		if (opts.steps !== void 0) {
-			var _opts$smoothness;
-			const st = Math.max(2, Math.min(8, Math.round(opts.steps)));
-			const sm = Math.max(.005, Math.min(.48, (_opts$smoothness = opts.smoothness) !== null && _opts$smoothness !== void 0 ? _opts$smoothness : .08));
-			const sc = u * (st - 1);
-			const idx = Math.floor(sc);
-			const fr = sc - idx;
-			const v = Math.max(0, Math.min(1, (idx + sstep(.5 - sm, .5 + sm, fr)) / Math.max(1, st - 1)));
-			r = v;
-			g = v;
-			b = v;
-		} else if (preset === "cel-2band") {
-			const b1 = sstep(.46, .5, u);
-			r = .16 + .84 * b1;
-			g = .14 + .86 * b1;
-			b = .22 + .78 * b1;
-		} else if (preset === "anime-skin-warm") {
-			const sssBand = Math.exp(-Math.pow((u - .47) / .075, 2));
-			const lit = sstep(.44, .56, u);
-			r = Math.min(1, .36 + .64 * lit + .22 * sssBand);
-			g = Math.min(1, .22 + .76 * lit + .04 * sssBand);
-			b = Math.min(1, .26 + .72 * lit - .04 * sssBand);
-		} else if (preset === "ghibli-soft-3band") {
-			const b1 = sstep(.28, .38, u);
-			const b2 = sstep(.64, .74, u);
-			r = .2 + .44 * b1 + .36 * b2;
-			g = .22 + .44 * b1 + .34 * b2;
-			b = .3 + .4 * b1 + .3 * b2;
-		} else if (preset === "comic-ink-4band") {
-			const b0 = sstep(.16, .19, u);
-			const b1 = sstep(.42, .45, u);
-			const b2 = sstep(.72, .75, u);
-			const v = .05 + .28 * b0 + .34 * b1 + .33 * b2;
-			r = v;
-			g = v;
-			b = v;
-		} else if (preset === "pastel-peach") {
-			const b1 = sstep(.32, .48, u);
-			const b2 = sstep(.68, .82, u);
-			r = .44 + .34 * b1 + .22 * b2;
-			g = .34 + .38 * b1 + .28 * b2;
-			b = .46 + .28 * b1 + .26 * b2;
-		} else {
-			const b1 = sstep(.34, .39, u);
-			const b2 = sstep(.72, .77, u);
-			r = .14 + .2 * b1 + .66 * b2;
-			g = .08 + .64 * b1 + .28 * b2;
-			b = .32 + .52 * b1 + .16 * b2;
-		}
-		const sr = Math.max(0, Math.min(255, Math.round(r * 255)));
-		const sg = Math.max(0, Math.min(255, Math.round(g * 255)));
-		const sb = Math.max(0, Math.min(255, Math.round(b * 255)));
-		for (let y = 0; y < H; y++) {
-			const off = (y * W + x) * 4;
-			data[off] = sr;
-			data[off + 1] = sg;
-			data[off + 2] = sb;
-			data[off + 3] = 255;
-		}
-	}
-	return {
-		width: W,
-		height: H,
-		data,
-		filter: "linear",
-		addressModeU: "clamp-to-edge",
-		addressModeV: "clamp-to-edge",
-		version: 1
-	};
-}
-/** Sample a 1D/2D `Texture2DData` toon ramp along horizontal coordinate `t01` (`0..1`) in linear RGB. */
-function sampleToonRampLinear3D(tex, t01) {
-	var _tex$data$i, _tex$data$i2, _tex$data, _tex$data2, _tex$data3, _tex$data4;
-	if (!tex || tex.width <= 0 || tex.height <= 0 || !tex.data || tex.data.length < 4) {
-		const c = Math.max(0, Math.min(1, t01));
-		return [
-			c,
-			c,
-			c
-		];
-	}
-	const w = tex.width | 0;
-	const y = (tex.height | 0) >> 1;
-	const u = Math.max(.004, Math.min(.996, t01));
-	const fx = Math.max(0, Math.min(w - 1, u * w - .5));
-	const x0 = Math.floor(fx);
-	const x1 = Math.min(w - 1, x0 + 1);
-	const tx = fx - x0;
-	const i0 = (y * w + x0) * 4;
-	const i1 = (y * w + x1) * 4;
-	const sr = (((_tex$data$i = tex.data[i0]) !== null && _tex$data$i !== void 0 ? _tex$data$i : 255) * (1 - tx) + ((_tex$data$i2 = tex.data[i1]) !== null && _tex$data$i2 !== void 0 ? _tex$data$i2 : 255) * tx) / 255;
-	const sg = (((_tex$data = tex.data[i0 + 1]) !== null && _tex$data !== void 0 ? _tex$data : 255) * (1 - tx) + ((_tex$data2 = tex.data[i1 + 1]) !== null && _tex$data2 !== void 0 ? _tex$data2 : 255) * tx) / 255;
-	const sb = (((_tex$data3 = tex.data[i0 + 2]) !== null && _tex$data3 !== void 0 ? _tex$data3 : 255) * (1 - tx) + ((_tex$data4 = tex.data[i1 + 2]) !== null && _tex$data4 !== void 0 ? _tex$data4 : 255) * tx) / 255;
-	if (tex.linear) return [
-		sr,
-		sg,
-		sb
-	];
-	return [
-		Math.pow(Math.max(0, sr), 2.2),
-		Math.pow(Math.max(0, sg), 2.2),
-		Math.pow(Math.max(0, sb), 2.2)
-	];
-}
-/**
-* Deterministic Jimenez Interleaved Gradient Noise (`IGN`) triangular-PDF dither in `[-1 / 255, +1 / 255]`
-* (zero mean, TPDF optimal 8-bit quantization linearizer), eliminating 8-bit `RGBA8` sky, fog, and shadow Mach-band stripes.
-*/
-function evaluateIgnTriangularDither3D(x, y) {
-	const fractPos = (v) => v - Math.floor(v);
-	return (fractPos(52.9829189 * fractPos(.06711056 * x + .00583715 * y)) - fractPos(52.9829189 * fractPos(.06711056 * (x + 5.588238) + .00583715 * (y + 5.588238)))) * (1 / 255);
-}
-/**
-* Deterministic CPU reference evaluator for per-material `MToon` / `MeshToonMaterial` shading
-* (quantized half-Lambert diffuse ramp + tinted shadow hemisphere + crisp specular dot + light-gated Fresnel rim).
-*/
-function evaluateToonShading3D(input) {
-	var _input$lightColorLine, _input$shadowVisibili, _input$ao, _input$steps, _input$smoothness, _input$shadowColor, _input$rimColor, _input$rimIntensity, _input$rimPower, _input$specularSize, _input$roughness;
-	let nx = input.worldNormal[0], ny = input.worldNormal[1], nz = input.worldNormal[2];
-	const nl = Math.hypot(nx, ny, nz) || 1;
-	nx /= nl;
-	ny /= nl;
-	nz /= nl;
-	let vx = input.viewDirToCamera[0], vy = input.viewDirToCamera[1], vz = input.viewDirToCamera[2];
-	const vl = Math.hypot(vx, vy, vz) || 1;
-	vx /= vl;
-	vy /= vl;
-	vz /= vl;
-	let lx = input.lightDirection[0], ly = input.lightDirection[1], lz = input.lightDirection[2];
-	const ll = Math.hypot(lx, ly, lz) || 1;
-	lx /= ll;
-	ly /= ll;
-	lz /= ll;
-	const keyCol = (_input$lightColorLine = input.lightColorLinear) !== null && _input$lightColorLine !== void 0 ? _input$lightColorLine : [
-		1,
-		1,
-		1
-	];
-	const shadowVis = Math.max(0, Math.min(1, (_input$shadowVisibili = input.shadowVisibility) !== null && _input$shadowVisibili !== void 0 ? _input$shadowVisibili : 1));
-	const ao = Math.max(0, Math.min(1, (_input$ao = input.ao) !== null && _input$ao !== void 0 ? _input$ao : 1));
-	const steps = Math.max(2, Math.min(8, Math.round((_input$steps = input.steps) !== null && _input$steps !== void 0 ? _input$steps : 3)));
-	const smooth = Math.max(.01, Math.min(.49, ((_input$smoothness = input.smoothness) !== null && _input$smoothness !== void 0 ? _input$smoothness : .12) * .48 + .015));
-	const shTint = colorToLinearRgb((_input$shadowColor = input.shadowColor) !== null && _input$shadowColor !== void 0 ? _input$shadowColor : 6049149);
-	const rimCol = colorToLinearRgb((_input$rimColor = input.rimColor) !== null && _input$rimColor !== void 0 ? _input$rimColor : 0xfff3d6);
-	const rimInt = Math.max(0, (_input$rimIntensity = input.rimIntensity) !== null && _input$rimIntensity !== void 0 ? _input$rimIntensity : .45);
-	const rimPow = Math.max(1, (_input$rimPower = input.rimPower) !== null && _input$rimPower !== void 0 ? _input$rimPower : 3.2);
-	const specSize = Math.max(0, Math.min(1, (_input$specularSize = input.specularSize) !== null && _input$specularSize !== void 0 ? _input$specularSize : .25));
-	const rough = Math.max(.03, Math.min(1, (_input$roughness = input.roughness) !== null && _input$roughness !== void 0 ? _input$roughness : .25));
-	const sstep = (e0, e1, x) => {
-		const t = Math.max(0, Math.min(1, (x - e0) / Math.max(1e-5, e1 - e0)));
-		return t * t * (3 - 2 * t);
-	};
-	const halfL = Math.max(0, Math.min(1, nx * lx * .5 + ny * ly * .5 + nz * lz * .5 + .5)) * (.28 + .72 * shadowVis);
-	const shR = input.albedoLinear[0] * shTint[0] * (.55 + .45 * ao);
-	const shG = input.albedoLinear[1] * shTint[1] * (.55 + .45 * ao);
-	const shB = input.albedoLinear[2] * shTint[2] * (.55 + .45 * ao);
-	const litR = input.albedoLinear[0] * Math.min(1.45, keyCol[0] * .72 + .34) * ao;
-	const litG = input.albedoLinear[1] * Math.min(1.45, keyCol[1] * .72 + .34) * ao;
-	const litB = input.albedoLinear[2] * Math.min(1.45, keyCol[2] * .72 + .34) * ao;
-	let bandT = 0;
-	let outR = 0, outG = 0, outB = 0;
-	if (input.gradientMap && input.gradientMap.data && input.gradientMap.data.length >= 4) {
-		const rLin = sampleToonRampLinear3D(input.gradientMap, halfL);
-		bandT = Math.max(0, Math.min(1, rLin[0] * .299 + rLin[1] * .587 + rLin[2] * .114));
-		outR = shR + (litR - shR) * rLin[0];
-		outG = shG + (litG - shG) * rLin[1];
-		outB = shB + (litB - shB) * rLin[2];
-	} else {
-		const scaled = halfL * (steps - 1);
-		const idx = Math.floor(scaled);
-		const frac = scaled - idx;
-		bandT = Math.max(0, Math.min(1, (idx + sstep(.5 - smooth, .5 + smooth, frac)) / Math.max(1, steps - 1)));
-		outR = shR + (litR - shR) * bandT;
-		outG = shG + (litG - shG) * bandT;
-		outB = shB + (litB - shB) * bandT;
-	}
-	if (specSize > .005) {
-		let hx = vx + lx, hy = vy + ly, hz = vz + lz;
-		const hl = Math.hypot(hx, hy, hz) || 1;
-		hx /= hl;
-		hy /= hl;
-		hz /= hl;
-		const ndh = Math.max(0, nx * hx + ny * hy + nz * hz);
-		const specCut = 1 - specSize * specSize * .65 * .28;
-		const gain = sstep(specCut - .012, specCut + .012, ndh) * shadowVis * (.42 + .35 * (1 - rough));
-		outR += keyCol[0] * gain;
-		outG += keyCol[1] * gain;
-		outB += keyCol[2] * gain;
-	}
-	const ndv = Math.max(.001, nx * vx + ny * vy + nz * vz);
-	const rimMask = Math.pow(Math.max(0, Math.min(1, 1 - ndv)), rimPow) * (.32 + .68 * bandT);
-	const rimStep = sstep(.24 - smooth * .35, .34 + smooth * .35, rimMask) * rimInt;
-	outR += rimCol[0] * rimStep;
-	outG += rimCol[1] * rimStep;
-	outB += rimCol[2] * rimStep;
-	return [
-		outR,
-		outG,
-		outB
-	];
 }
 // src/pbr3d/software-fallback.ts
 /**
@@ -67642,6 +68392,7 @@ function createWebGl2PbrRenderer(options = {}) {
 		},
 		backend: "webgl2",
 		device: deviceShim,
+		supports: (feature) => backendSupports3D("webgl2", feature),
 		get canvas() {
 			return ownCanvas;
 		},
@@ -67823,4 +68574,4 @@ function createWebGl2PbrRenderer(options = {}) {
 	};
 	return handle;
 }
-export { BatchedMesh3D, CHIBI_BLUSH_STYLES_3D, CHIBI_BROW_STYLES_3D, CHIBI_EYE_STYLES_3D, CHIBI_MOUTH_STYLES_3D, CUBEMAP_FACE_DIRECTIONS_3D, CatmullRomCurve3D, CubicBezierCurve3D, DEFAULT_OCEAN_WAVES_3D, DEFAULT_PORTRAIT_DEFORM_TUNE_25D, InstancedMesh3D, LineSegments3D, MATCAP_PRESETS_3D, MAX_BATCHED_INSTANCES_3D, MAX_BATCHED_POOL_VERTICES_3D, MAX_CROWD_CLIPS_3D, MAX_GPU_MORPH_TARGETS_3D, MAX_PUNCTUAL_LIGHTS_3D, MAX_RECT_AREA_LIGHTS_3D, Mesh3D, Node3D, OneEuroFilter25D, OrthographicCamera3D, PORTRAIT_DEFORM_TUNE_KEYS_25D, PerspectiveCamera3D, PhysicalMaterial3D, SH_BAND_COUNT_3D, SH_FLOAT_COUNT_3D, Scene3D, ShaderMaterial3D, SkinnedMesh3D, TOON_RAMP_PRESETS_3D, addDirectionalLightToSh3D, addGeometryGroup3D, angularVectorToQuat3D, applyMorphTargets3D, bakeEquirectHdrFromCubemapFaces3D, bakeNormalMapFromHeight3D, bakeSkinnedCrowd3D, buildMeshBvh3D, buildTrailGeometry3D, captureMocapNeutralCalibration25D, clearGeometryGroups3D, clearMeshBvh3D, clearProjectiles3D, clipGeometryByPlane3D, colorToLinearRgb, composeChibiFaceTextureRgba3D, computeAerodynamicFlightQuat3D, computeAirshipPortFocalPointLocal3D, computeAnamorphicBloomStepUv3D, computeArchiveFocalPointLocal3D, computeAtmosphericFogFactor3D, computeAtmosphericSkyColor3D, computeBoxParallaxDirection3D, computeBrownConradyAutoScale3D, computeCampFocalPointLocal3D, computeCanonicalGaitPhases3D, computeCatenaryAttachmentPointsLocal3D, computeCivicFocalPointLocal3D, computeConservatoryFocalPointLocal3D, computeDojoKitFocalPointLocal3D, computeFloraApexPointLocal3D, computeFootSlopeAlignmentQuat3D, computeForgeHearthPointLocal3D, computeGeometryBounds3D, computeHaltonJitter2D, computeHarborAnchorPointLocal3D, computeHitImpulseTorqueAxis3D, computeLensFlareElements3D, computeManifoldBasis3D, computeMarketFocalPointLocal3D, computeMechanismHandlePointLocal3D, computeNormalMat3Cols, computeObservatoryFocalPointLocal3D, computePagodaFocalPointLocal3D, computeParallelTransportFrames3D, computeQuarryFocalPointLocal3D, computeRailwayFocalPointLocal3D, computeRectAreaLight3D, computeReflectionCamera3D, computeReprojectedMotionVector3D, computeRoadsideFocalPointLocal3D, computeServiceCraftFocalPointLocal3D, computeSiegeMuzzlePointLocal3D, computeSignedMeshVolume3D, computeSpatialHudAnchor3D, computeSpotLightBoundingSphere3D, computeSunScreenProjection3D, computeTargetAutoExposure3D, computeThinLensCoc3D, computeTransitFocalPointLocal3D, computeTubeLight3D, computeUrbanBlockFocalPointLocal3D, computeVertexNormals, createActuatorMotionSample3D, createArcLengthSplineTable3D, createBeaconStakeRig3D, createBicycleDriftState3D, createBillboardMaterial3D, createBillboardQuadGeometry3D, createBladeClashOutcome3D, createBogieChordTrackSample3D, createBoidAgentGeometry3D, createBoidsFlock3D, createBoxGeometry, createBraidedRopeGeometry, createCapsuleGeometry, createCatenaryCableGeometry3D, createCinemaLut3D, createClothGeometry3D, createClothSimulation3D, createCombatMaaiDecision3D, createComputeKernel3D, createConeGeometry, createCylinderGeometry, createExplorerRig3D, createExtrudeSplineGeometry, createFatLineGeometry3D, createFatLineMaterial3D, createFoliageMaterial3D, createGeodesicCageLines, createGpuIndirectCuller3D, createGrassBladeGeometry3D, createHelicopterFlightState3D, createIcosphereGeometry, createIsoSurfaceScratch3D, createLatheGeometry, createLensFlareGeometry3D, createLensFlareMaterial3D, createLive2DMocapFilterBank25D, createMeshSurfaceSampler3D, createMetaballGeometry3D, createModularBuildingGeometry3D, createOceanMaterial3D, createParametricSurfaceGeometry, createPlaneGeometry, createPortraitCompositeGeometry25D, createPortraitRigState25D, createPostProcessPass3D, createProceduralAirshipPortGeometry3D, createProceduralArchiveGeometry3D, createProceduralBillboardAtlas3D, createProceduralCampGeometry3D, createProceduralCivicKitGeometry3D, createProceduralConservatoryGeometry3D, createProceduralDojoKitGeometry3D, createProceduralFloraGeometry3D, createProceduralForgeGeometry3D, createProceduralHarborGeometry3D, createProceduralMarketGeometry3D, createProceduralMatcapTexture3D, createProceduralMechanismGeometry3D, createProceduralObservatoryGeometry3D, createProceduralPagodaGeometry3D, createProceduralPortraitBundle25D, createProceduralPropGeometry3D, createProceduralQuarryGeometry3D, createProceduralRailwayKitGeometry3D, createProceduralRoadsideKitGeometry3D, createProceduralRockGeometry3D, createProceduralServiceCraftGeometry3D, createProceduralSiegeGeometry3D, createProceduralStudioHdr3D, createProceduralTerrainAtlas3D, createProceduralToonRampTexture3D, createProceduralTransitGeometry3D, createProceduralTreeGeometry3D, createProceduralTriplanarTextures3D, createProceduralUrbanBlockGeometry3D, createProfileSweepGeometry3D, createProjectileGeometry3D, createProjectilePool3D, createRainLensDropletSample3D, createRenderTarget3D, createRingGeometry, createRoadTrackGeometry3D, createRopeCoilGeometry, createSdfTextTexture3D, createSoftwareFallbackGpuDeviceShim3D, createSolvedLive2DMocapPose25D, createSphereGeometry, createSphericalHarmonics3D, createStaircaseGeometry3D, createStorageBuffer3D, createStructuralPropagationScratch3D, createSurfaceCarrierSample3D, createTerrainGeometry3D, createTerrainMaterial3D, createText3DGeometry, createTorusGeometry, createTorusKnotGeometry, createTrafficSignalCycleSample3D, createTrailMaterial3D, createTriplanarMaterial3D, createTriplanarShaderHook3D, createTubeGeometry, createVolumetricSpotConeGeometry3D, createVolumetricSpotConeMaterial3D, createWaterMaterial3D, createWeatherGeometry3D, createWeatherMaterial3D, createWebGl2PbrRenderer, createWebGpuPbrRenderer, createWireBoxLines3D, csgBoolean3D, csgIntersect3D, csgSubtract3D, csgUnion3D, decodeBillboardTileOpacity3D, decodeBloomTintPacked3D, decodeCrowdAnimParam3D, deformGeometryByImpact3D, deformGeometryByRopeContact, deserializeCraftPortraitBundle25D, encodeBillboardTileOpacity3D, encodeBloomTintPacked3D, encodeCrowdAnimParam3D, encodeCubeLut3D, encodeHdrRgbe, evToExposureLinear3D, evalCatmullRom3D, evalCatmullRomTangent3D, evalCubicBezier3D, evalCubicBezierTangent3D, evalGerstnerOcean3D, evalHandOverHandHeave, evaluateActuatorMotion3D, evaluateArmReachIk3D, evaluateBayer8x8Threshold3D, evaluateBicycleDriftStep3D, evaluateBladeClashOutcome3D, evaluateBogieChordTrack3D, evaluateBrownConradyUv3D, evaluateCamLifter3D, evaluateCasSharpenCPU3D, evaluateCatenaryPoint3D, evaluateCelShadeBand3D, evaluateCelShadeCPU3D, evaluateColorBlindnessCPU3D, evaluateColorLut3D, evaluateCombatMaaiDecision3D, evaluateConstrainedLookAtQuat3D, evaluateCrosshatchDensity3D, evaluateCrosshatchInkCPU3D, evaluateCrowdVertexSampleCPU3D, evaluateDuotonePrintCPU3D, evaluateFilmHalationCPU3D, evaluateFootGroundIk3D, evaluateForceFieldVector3D, evaluateGaitPhaseFootTarget3D, evaluateGearTrainAngle3D, evaluateGerstnerWave3D, evaluateGpuSkinVertexCPU3D, evaluateGroundEffectGain3D, evaluateHalftoneDotCoverage3D, evaluateHalftoneScreenCPU3D, evaluateHeatHazeCPU3D, evaluateHeatHazeOffset3D, evaluateHelicopterFlightStep3D, evaluateIdmCarFollowing3D, evaluateIgnTriangularDither3D, evaluateJointVolumeCompensationScale3D, evaluateKuwaharaSectorWeights3D, evaluateMatcapUv3D, evaluateMetaballField3D, evaluateMultiBounceAo3D, evaluateMultiPontoonBuoyancy3D, evaluateOrderedDitherCPU3D, evaluatePendulumEscapement3D, evaluatePursuitInterceptSteering3D, evaluateRainLensCPU3D, evaluateRainLensDroplet3D, evaluateRetroCrtCPU3D, evaluateSceneForceFields3D, evaluateSceneMeteredLuminance3D, evaluateSceneSurfaceCarriers3D, evaluateScreenSpaceGiBounce3D, evaluateShBasis3D, evaluateShIrradiance3D, evaluateSliderCrank3D, evaluateSocialForceSteering3D, evaluateSpeedLinesCPU3D, evaluateSpeedLinesPattern3D, evaluateSphericalCapSubmergence3D, evaluateSplineFrenetFrame3D, evaluateStainedGlassCPU3D, evaluateStructuralLoadPropagation3D, evaluateSurfaceCarrierMotion3D, evaluateSyntheticMocapPerformance25D, evaluateTaaYCoCgClampCPU3D, evaluateTacticalVisionCPU3D, evaluateTerrainSplatWeights3D, evaluateTiltShiftFactor3D, evaluateToneMappingCPU3D, evaluateToonShading3D, evaluateTrafficSignalCycle3D, evaluateVisemeWeightsFromSpeech25D, evaluateVitalityWave3D, evaluateVoronoiFacet3D, evaluateWeatherParticlePosition3D, evaluateWetSurfaceCPU3D, evaluateWetSurfaceRipple3D, evaluateWoodblockPrintCPU3D, evaluateWoodblockQuantize3D, extractFrustumPlanes3D, extractHeadEulerFromTransformMatrix25D, extractIsoSurfaceGeometry3D, filterLive2DMocapPose25D, fireProjectile3D, fractureGeometry3D, generateAutoLodChain3D, isRgbaFrameBlank3D, isSphereOccluded3D, isSphereOccludedByBox3D, lerpSh3D, mat4ComposeBasis, mat4ComposeEulerXYZ, mat4ComposeQuaternionTRS, mat4Identity, mat4Invert3D, mat4LookAt, mat4Multiply, mat4OrthoZO, mat4PerspectiveZO, measureVectorText3D, mergeStaticMeshes3D, mergeSubMeshGeometries3D, meterRgbaLuminance3D, packL1ProbeExitanceCorners3D, packLutToHaldRgba8_3D, parseCubeLut3D, parseHdrRgbe, parsePortraitDeformTune25D, projectAtmosphericSkyToSh3D, projectDecalGeometry3D, projectHdrToSh3D, projectWorldToScreen3D, radicalInverseVdC3D, raycastAllBatchedMesh3D, raycastAllInstancedMesh3D, raycastBatchedMesh3D, raycastGeometry3D, raycastInstancedMesh3D, raycastMesh3D, raycastMeshBvh3D, raycastTerrain3D, renderPbrSceneToMp4, renderScene3DFallbackCanvas2D, renderScene3DFallbackRgba, resetDeformedGeometry3D, resetLive2DMocapFilterBank25D, resetPortraitRigState25D, resolvePortraitDeformTune25D, rgbToYCoCg3D, sampleMatcapTextureLinear3D, sampleTerrainHeight3D, sampleTerrainNormal3D, sampleToonRampLinear3D, scaleSh3D, scatterTerrainFoliage3D, screenToRay3D, serializeCraftPortraitBundleJson25D, simplifyGeometry3D, simplifyGeometryWithStats3D, solveArkitBlendshapesToLive2D25D, solveBallisticLaunchVelocity3D, solveFabrikChain3D, stepAutoExposureEv3D, stepBoidsFlock3D, stepClothSimulation3D, stepDampedAngularSpring3D, stepPortraitPhysics25D, stepProjectiles3D, structuralFailureCodeToReason3D, testSphereFrustum3D, transformBoundingSphere3D, tubeLightToAreaLight3D, updateBillboardMaterial3D, updateFatLineMaterial3D, updateFoliageTrample3D, updateGerstnerOceanGeometry, updateLensFlareMaterial3D, updatePortraitCompositeGeometry25D, updateTerrainGeometry3D, updateTrailMaterial3D, updateTriplanarMaterial3D, updateVolumetricSpotConeMaterial3D, updateWaterMaterial3D, updateWeatherMaterial3D, writeBoidsFlockToInstancedMesh3D, writeProjectilesToInstancedMesh3D, yCoCgToRgb3D };
+export { BACKEND_CAPABILITIES_3D, BatchedMesh3D, CHIBI_BLUSH_STYLES_3D, CHIBI_BROW_STYLES_3D, CHIBI_EYE_STYLES_3D, CHIBI_MOUTH_STYLES_3D, CUBEMAP_FACE_DIRECTIONS_3D, CatmullRomCurve3D, CubicBezierCurve3D, DEFAULT_OCEAN_WAVES_3D, DEFAULT_PORTRAIT_DEFORM_TUNE_25D, InstancedMesh3D, LineSegments3D, MATCAP_PRESETS_3D, MAX_BATCHED_INSTANCES_3D, MAX_BATCHED_POOL_VERTICES_3D, MAX_CROWD_CLIPS_3D, MAX_GPU_MORPH_TARGETS_3D, MAX_PUNCTUAL_LIGHTS_3D, MAX_RECT_AREA_LIGHTS_3D, Mesh3D, Node3D, OneEuroFilter25D, OrthographicCamera3D, PORTRAIT_DEFORM_TUNE_KEYS_25D, POSTFX_ENABLE_CONVENTION_3D, PerspectiveCamera3D, PhysicalMaterial3D, SCENE_OPTION_KEYS_3D, SH_BAND_COUNT_3D, SH_FLOAT_COUNT_3D, Scene3D, ShaderMaterial3D, SkinnedMesh3D, TOON_RAMP_PRESETS_3D, addDirectionalLightToSh3D, addGeometryGroup3D, angularVectorToQuat3D, applyMorphTargets3D, backendSupports3D, bakeEquirectHdrFromCubemapFaces3D, bakeNormalMapFromHeight3D, bakeSkinnedCrowd3D, buildMeshBvh3D, buildTrailGeometry3D, captureMocapNeutralCalibration25D, clearGeometryGroups3D, clearMeshBvh3D, clearProjectiles3D, clipGeometryByPlane3D, colorToLinearRgb, composeChibiFaceTextureRgba3D, computeAerodynamicFlightQuat3D, computeAirshipPortFocalPointLocal3D, computeAnamorphicBloomStepUv3D, computeArchiveFocalPointLocal3D, computeAtmosphericFogFactor3D, computeAtmosphericSkyColor3D, computeBoxParallaxDirection3D, computeBrownConradyAutoScale3D, computeCampFocalPointLocal3D, computeCanonicalGaitPhases3D, computeCatenaryAttachmentPointsLocal3D, computeCivicFocalPointLocal3D, computeConservatoryFocalPointLocal3D, computeDojoKitFocalPointLocal3D, computeFloraApexPointLocal3D, computeFootSlopeAlignmentQuat3D, computeForgeHearthPointLocal3D, computeGeometryBounds3D, computeHaltonJitter2D, computeHarborAnchorPointLocal3D, computeHitImpulseTorqueAxis3D, computeLensFlareElements3D, computeManifoldBasis3D, computeMarketFocalPointLocal3D, computeMechanismHandlePointLocal3D, computeNormalMat3Cols, computeObservatoryFocalPointLocal3D, computePagodaFocalPointLocal3D, computeParallelTransportFrames3D, computeQuarryFocalPointLocal3D, computeRailwayFocalPointLocal3D, computeRectAreaLight3D, computeReflectionCamera3D, computeReprojectedMotionVector3D, computeRoadsideFocalPointLocal3D, computeServiceCraftFocalPointLocal3D, computeSiegeMuzzlePointLocal3D, computeSignedMeshVolume3D, computeSpatialHudAnchor3D, computeSpotLightBoundingSphere3D, computeSunScreenProjection3D, computeTargetAutoExposure3D, computeThinLensCoc3D, computeTransitFocalPointLocal3D, computeTubeLight3D, computeUrbanBlockFocalPointLocal3D, computeVertexNormals, createActuatorMotionSample3D, createArcLengthSplineTable3D, createBeaconStakeRig3D, createBicycleDriftState3D, createBillboardMaterial3D, createBillboardQuadGeometry3D, createBladeClashOutcome3D, createBogieChordTrackSample3D, createBoidAgentGeometry3D, createBoidsFlock3D, createBoxGeometry, createBraidedRopeGeometry, createCapsuleGeometry, createCatenaryCableGeometry3D, createCinemaLut3D, createClothGeometry3D, createClothSimulation3D, createCombatMaaiDecision3D, createComputeKernel3D, createConeGeometry, createCylinderGeometry, createExplorerRig3D, createExtrudeSplineGeometry, createFatLineGeometry3D, createFatLineMaterial3D, createFoliageMaterial3D, createGeodesicCageLines, createGpuIndirectCuller3D, createGrassBladeGeometry3D, createHelicopterFlightState3D, createIcosphereGeometry, createIsoSurfaceScratch3D, createLatheGeometry, createLensFlareGeometry3D, createLensFlareMaterial3D, createLive2DMocapFilterBank25D, createMeshSurfaceSampler3D, createMetaballGeometry3D, createModularBuildingGeometry3D, createOceanMaterial3D, createParametricSurfaceGeometry, createPlaneGeometry, createPortraitCompositeGeometry25D, createPortraitRigState25D, createPostProcessPass3D, createProceduralAirshipPortGeometry3D, createProceduralArchiveGeometry3D, createProceduralBillboardAtlas3D, createProceduralCampGeometry3D, createProceduralCivicKitGeometry3D, createProceduralConservatoryGeometry3D, createProceduralDojoKitGeometry3D, createProceduralFloraGeometry3D, createProceduralForgeGeometry3D, createProceduralHarborGeometry3D, createProceduralMarketGeometry3D, createProceduralMatcapTexture3D, createProceduralMechanismGeometry3D, createProceduralObservatoryGeometry3D, createProceduralPagodaGeometry3D, createProceduralPortraitBundle25D, createProceduralPropGeometry3D, createProceduralQuarryGeometry3D, createProceduralRailwayKitGeometry3D, createProceduralRoadsideKitGeometry3D, createProceduralRockGeometry3D, createProceduralServiceCraftGeometry3D, createProceduralSiegeGeometry3D, createProceduralStudioHdr3D, createProceduralTerrainAtlas3D, createProceduralToonRampTexture3D, createProceduralTransitGeometry3D, createProceduralTreeGeometry3D, createProceduralTriplanarTextures3D, createProceduralUrbanBlockGeometry3D, createProfileSweepGeometry3D, createProjectileGeometry3D, createProjectilePool3D, createRainLensDropletSample3D, createRenderTarget3D, createRingGeometry, createRoadTrackGeometry3D, createRopeCoilGeometry, createSdfTextTexture3D, createSoftwareFallbackGpuDeviceShim3D, createSolvedLive2DMocapPose25D, createSphereGeometry, createSphericalHarmonics3D, createStaircaseGeometry3D, createStorageBuffer3D, createStructuralPropagationScratch3D, createSurfaceCarrierSample3D, createTerrainGeometry3D, createTerrainMaterial3D, createText3DGeometry, createTorusGeometry, createTorusKnotGeometry, createTrafficSignalCycleSample3D, createTrailMaterial3D, createTriplanarMaterial3D, createTriplanarShaderHook3D, createTubeGeometry, createVolumetricSpotConeGeometry3D, createVolumetricSpotConeMaterial3D, createWaterMaterial3D, createWeatherGeometry3D, createWeatherMaterial3D, createWebGl2PbrRenderer, createWebGpuPbrRenderer, createWireBoxLines3D, csgBoolean3D, csgIntersect3D, csgSubtract3D, csgUnion3D, decodeBillboardTileOpacity3D, decodeBloomTintPacked3D, decodeCrowdAnimParam3D, deformGeometryByImpact3D, deformGeometryByRopeContact, deserializeCraftPortraitBundle25D, encodeBillboardTileOpacity3D, encodeBloomTintPacked3D, encodeCrowdAnimParam3D, encodeCubeLut3D, encodeHdrRgbe, evToExposureLinear3D, evalCatmullRom3D, evalCatmullRomTangent3D, evalCubicBezier3D, evalCubicBezierTangent3D, evalGerstnerOcean3D, evalHandOverHandHeave, evaluateActuatorMotion3D, evaluateArmReachIk3D, evaluateBayer8x8Threshold3D, evaluateBicycleDriftStep3D, evaluateBladeClashOutcome3D, evaluateBogieChordTrack3D, evaluateBrownConradyUv3D, evaluateCamLifter3D, evaluateCasSharpenCPU3D, evaluateCatenaryPoint3D, evaluateCelShadeBand3D, evaluateCelShadeCPU3D, evaluateColorBlindnessCPU3D, evaluateColorLut3D, evaluateCombatMaaiDecision3D, evaluateConstrainedLookAtQuat3D, evaluateCrosshatchDensity3D, evaluateCrosshatchInkCPU3D, evaluateCrowdVertexSampleCPU3D, evaluateDuotonePrintCPU3D, evaluateFilmHalationCPU3D, evaluateFootGroundIk3D, evaluateForceFieldVector3D, evaluateGaitPhaseFootTarget3D, evaluateGearTrainAngle3D, evaluateGerstnerWave3D, evaluateGpuSkinVertexCPU3D, evaluateGroundEffectGain3D, evaluateHalftoneDotCoverage3D, evaluateHalftoneScreenCPU3D, evaluateHeatHazeCPU3D, evaluateHeatHazeOffset3D, evaluateHelicopterFlightStep3D, evaluateIdmCarFollowing3D, evaluateIgnTriangularDither3D, evaluateJointVolumeCompensationScale3D, evaluateKuwaharaSectorWeights3D, evaluateMatcapUv3D, evaluateMetaballField3D, evaluateMultiBounceAo3D, evaluateMultiPontoonBuoyancy3D, evaluateOrderedDitherCPU3D, evaluatePendulumEscapement3D, evaluatePursuitInterceptSteering3D, evaluateRainLensCPU3D, evaluateRainLensDroplet3D, evaluateRetroCrtCPU3D, evaluateSceneForceFields3D, evaluateSceneMeteredLuminance3D, evaluateSceneSurfaceCarriers3D, evaluateScreenSpaceGiBounce3D, evaluateShBasis3D, evaluateShIrradiance3D, evaluateSliderCrank3D, evaluateSocialForceSteering3D, evaluateSpeedLinesCPU3D, evaluateSpeedLinesPattern3D, evaluateSphericalCapSubmergence3D, evaluateSplineFrenetFrame3D, evaluateStainedGlassCPU3D, evaluateStructuralLoadPropagation3D, evaluateSurfaceCarrierMotion3D, evaluateSyntheticMocapPerformance25D, evaluateTaaYCoCgClampCPU3D, evaluateTacticalVisionCPU3D, evaluateTerrainSplatWeights3D, evaluateTiltShiftFactor3D, evaluateToneMappingCPU3D, evaluateToonShading3D, evaluateTrafficSignalCycle3D, evaluateVisemeWeightsFromSpeech25D, evaluateVitalityWave3D, evaluateVoronoiFacet3D, evaluateWeatherParticlePosition3D, evaluateWetSurfaceCPU3D, evaluateWetSurfaceRipple3D, evaluateWoodblockPrintCPU3D, evaluateWoodblockQuantize3D, extractFrustumPlanes3D, extractHeadEulerFromTransformMatrix25D, extractIsoSurfaceGeometry3D, filterLive2DMocapPose25D, fireProjectile3D, fractureGeometry3D, generateAutoLodChain3D, isKnownOptionKey3D, isRgbaFrameBlank3D, isSoftwareWebGpuAdapter3D, isSphereOccluded3D, isSphereOccludedByBox3D, lerpSh3D, mat4ComposeBasis, mat4ComposeEulerXYZ, mat4ComposeQuaternionTRS, mat4Identity, mat4Invert3D, mat4LookAt, mat4Multiply, mat4OrthoZO, mat4PerspectiveZO, measureVectorText3D, mergeStaticMeshes3D, mergeSubMeshGeometries3D, meterRgbaLuminance3D, packL1ProbeExitanceCorners3D, packLutToHaldRgba8_3D, parseCubeLut3D, parseHdrRgbe, parsePortraitDeformTune25D, projectAtmosphericSkyToSh3D, projectDecalGeometry3D, projectHdrToSh3D, projectWorldToScreen3D, radicalInverseVdC3D, raycastAllBatchedMesh3D, raycastAllInstancedMesh3D, raycastBatchedMesh3D, raycastGeometry3D, raycastInstancedMesh3D, raycastMesh3D, raycastMeshBvh3D, raycastTerrain3D, renderPbrSceneToMp4, renderScene3DFallbackCanvas2D, renderScene3DFallbackRgba, resetDeformedGeometry3D, resetLive2DMocapFilterBank25D, resetPortraitRigState25D, resolvePortraitDeformTune25D, rgbToYCoCg3D, sampleMatcapTextureLinear3D, sampleTerrainHeight3D, sampleTerrainNormal3D, sampleToonRampLinear3D, scaleSh3D, scatterTerrainFoliage3D, screenToRay3D, serializeCraftPortraitBundleJson25D, simplifyGeometry3D, simplifyGeometryWithStats3D, solveArkitBlendshapesToLive2D25D, solveBallisticLaunchVelocity3D, solveFabrikChain3D, stepAutoExposureEv3D, stepBoidsFlock3D, stepClothSimulation3D, stepDampedAngularSpring3D, stepPortraitPhysics25D, stepProjectiles3D, structuralFailureCodeToReason3D, testSphereFrustum3D, transformBoundingSphere3D, tubeLightToAreaLight3D, updateBillboardMaterial3D, updateFatLineMaterial3D, updateFoliageTrample3D, updateGerstnerOceanGeometry, updateLensFlareMaterial3D, updatePortraitCompositeGeometry25D, updateTerrainGeometry3D, updateTrailMaterial3D, updateTriplanarMaterial3D, updateVolumetricSpotConeMaterial3D, updateWaterMaterial3D, updateWeatherMaterial3D, writeBoidsFlockToInstancedMesh3D, writeProjectilesToInstancedMesh3D, yCoCgToRgb3D };
