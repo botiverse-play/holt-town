@@ -1,12 +1,13 @@
 // Holt Town: wiring. World, player, bicycle, cars, helicopter, ambient life, photo mode, input, UI.
 import { bootEngine, startLoop } from './boot.js';
-import { animateFloaters, buildWorld, fogForAltitude, setupEnvironment } from './world.js';
+import { animateFloaters, buildWorld, setupEnvironment } from './world.js';
+import { createSky } from './sky.js';
 import {
   createPlayer, placePlayer, playerCanShowMove, playerShowMove, playerSprinting, posePlayer, setPlayerVisible,
   stepPlayerAboard, stepPlayerOnFoot, stepPlayerRiding,
 } from './player.js';
 import { createBike, stepBike, syncBikeVisual } from './bike.js';
-import { carBlockers, createCar, driveCar, settleParkedCar, syncCarVisual } from './car.js';
+import { carBlockers, createCar, driveCar, setCarLamps, settleParkedCar, syncCarVisual } from './car.js';
 import { HELI_GROUND_RADIUS, createHeli, flyHeli, heliStatus, settleParkedHeli, shutDownHeli, syncHeliVisual } from './heli.js';
 import { createAmbient } from './ambient.js';
 import { createPhotoMode } from './photo-mode.js';
@@ -22,6 +23,9 @@ import {
 } from './logic/mount.js';
 import { CAMERA_RIGS, createFollowCamera, orbitCamera, updateFollowCamera } from './logic/camera.js';
 import { CARS, WORLD, deckAt, groundHeight, standHeight } from './logic/layout.js';
+import {
+  WEATHER_LABELS, createClock, createWeather, formatClock, nextWeather, skipTime, tickClock, tickWeather, weatherParams,
+} from './logic/weather.js';
 
 const DEG = Math.PI / 180;
 
@@ -57,7 +61,7 @@ async function main() {
     forceBackend: ['webgpu', 'webgl2', 'software'].includes(forced) ? forced : undefined,
   });
 
-  const { camera, camEntity } = setupEnvironment(scene);
+  const { camera, camEntity, sun, fill } = setupEnvironment(scene);
   const world = buildWorld(scene);
   const collision = createCollisionWorld(world.colliders);
 
@@ -70,6 +74,10 @@ async function main() {
   const mount = createMountState();
   const cam = createFollowCamera(player.yaw);
   const minimap = createMinimap(document.getElementById('stage'));
+  const sky = createSky(scene, world, { sun, fill });
+  const clock = createClock(10);
+  const weather = createWeather('clear');
+  let lampLevel = -1;
   let time = 0;
   let airView = 0;
   let jumpPressed = false;
@@ -170,6 +178,15 @@ async function main() {
     if (mount.mode === 'foot') jumpPressed = true;
   }
 
+  function changeWeather() {
+    ui.say(`天气：${WEATHER_LABELS[nextWeather(weather)]}`);
+  }
+
+  function fastForward() {
+    skipTime(clock);
+    ui.say('时间快进三小时');
+  }
+
   function nextFilter() {
     const label = photo.next();
     ui.say(label ? `滤镜：${label}` : '滤镜：关');
@@ -187,6 +204,8 @@ async function main() {
       if (action === 'photo') nextFilter();
       if (action === 'flourish') showMove();
       if (action === 'jump') jump();
+      if (action === 'weather') changeWeather();
+      if (action === 'time') fastForward();
     },
     onOrbit: (dx, dy) => orbitCamera(cam, dx, dy),
   });
@@ -194,6 +213,8 @@ async function main() {
   ui.onPhoto(nextFilter);
   ui.onFlourish(showMove);
   ui.onJump(jump);
+  ui.onWeather(changeWeather);
+  ui.onTime(fastForward);
 
   /** One frame. `draw: false` advances the game without rendering (used by the scripted boot check). */
   function step(dt, draw = true) {
@@ -264,11 +285,20 @@ async function main() {
     const groundY = mode === 'heli' ? heli.surface.floor : player.y;
     scene.shadows = { ...scene.shadows, focusTarget: [player.x, groundY, player.z] };
     const air = mode === 'heli' ? Math.max(0, Math.min(1, heli.height / 35)) : 0;
-    const eased = Math.abs(air - airView) < 0.004 ? air : airView + (air - airView) * Math.min(1, dt * 1.5);
-    if (eased !== airView) {
-      airView = eased;
-      scene.fog = fogForAltitude(airView);
+    airView = Math.abs(air - airView) < 0.004 ? air : airView + (air - airView) * Math.min(1, dt * 1.5);
+
+    // Time of day and weather: the clock runs, the weather turns by itself, and the sky follows both.
+    tickClock(clock, dt);
+    tickWeather(weather, dt);
+    // The driven car or the bicycle carries a light ahead of itself after dark.
+    const lit = car ? car.state : riding ? bike.state : null;
+    const beam = lit ? { x: lit.x + Math.sin(lit.yawRad) * 3.2, y: lit.y + 0.9, z: lit.z + Math.cos(lit.yawRad) * 3.2 } : null;
+    const look = sky.apply(clock.hour, weatherParams(weather), { air: airView, groundY: standHeight(player.x, player.z), beam });
+    if (Math.abs(look.lamps - lampLevel) > 0.01) {
+      lampLevel = look.lamps;
+      setCarLamps(lampLevel);
     }
+    ui.setSky(formatClock(clock.hour), WEATHER_LABELS[weather.id]);
 
     minimap.update(dt, player, things(), mount.id);
     if (draw) present();
@@ -301,6 +331,11 @@ async function main() {
     placePlayer: (x, z) => placePlayer(player, x, z, player.yaw),
     toggleMount,
     jump,
+    world,
+    clock,
+    weather,
+    changeWeather,
+    fastForward,
     nextFilter,
     showMove,
   };

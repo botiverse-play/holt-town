@@ -50,6 +50,11 @@ There are no other model, image or audio files in the repository.
 - A yellow pointer bobs above everything you can get on or into.
 - Ambient life from the engine's simulations: signalled traffic, pedestrians who wait at the zebra crossings,
   and a flock of gulls over the harbour.
+- A day and night cycle (one day is twelve minutes): the sun crosses the sky, dusk turns warm, the moon takes
+  over as the shadow-casting light, and street lamps, lit details on the buildings and car lamps come on.
+- Weather that turns by itself and can be switched: clear, overcast, rain (streaks, splash rings, a dark glossy
+  road that takes a minute to dry), fog (tens of metres of view) and snow (flakes, the ground whitening as it
+  settles). Clouds, haze, light and shadow depth follow; trees sway harder in wind on WebGPU.
 - Photo mode: cycle through the engine's stylized post-processing filters.
 
 ## Controls
@@ -63,6 +68,8 @@ There are no other model, image or audio files in the repository.
 | Get on the bicycle, into a car or the helicopter (stand next to it), and out again | `E` or `F` | the first button: 骑车 / 上车 / 登机, then 下车 / 离机 |
 | Show a combat move (on foot, standing still; press again for the next one; moving cancels) | `G` | 耍一套 button |
 | Photo filter | `P` | 滤镜 button |
+| Next weather (晴 → 阴 → 雨 → 雾 → 雪) | `T` | tap the weather in the top-right corner |
+| Run the clock forward three hours | `N` | tap the clock in the top-right corner |
 
 | | Keyboard | Touch |
 |---|---|---|
@@ -101,7 +108,7 @@ The engine build is vendored in `vendor/stage` (version in `vendor/stage/VERSION
 ## Tests
 
 Pure game logic (layout, collision, input mapping, mount state machine, driving, the powertrain, flying, walking / sprinting /
-jumping and what can be stood on, the light balance that keeps shadows visible, camera, filter cycle, stride phase, action state, poses, bicycle fit) is unit-tested with Node's built-in runner; the layout tests
+jumping and what can be stood on, the light balance that keeps shadows visible, the clock, sun path and weather state machine, camera, filter cycle, stride phase, action state, poses, bicycle fit) is unit-tested with Node's built-in runner; the layout tests
 measure the real engine-generated geometry, and `test/hero.test.mjs` runs the character rig against the real
 engine build and the real asset (feet stay planted while walking, feet and hands stay on the pedals and grips
 while riding). `test/drive.test.mjs` and `test/flight.test.mjs` drive a car and fly the helicopter with the
@@ -117,11 +124,12 @@ node scripts/smoke.mjs --chrome /path/to/chrome   # headless boot check: fails o
 ## Layout
 
 ```
-index.html            page, import map, the whole UI (hint line, joystick, three buttons, a jump button on touch
-                      screens, two more while flying)
+index.html            page, import map, the whole UI (hint line, clock and weather, joystick, three buttons, a jump
+                      button on touch screens, two more while flying)
 src/main.js           wiring and the frame step
 src/boot.js           engine creation, canvas ownership per backend, frame loop
 src/world.js          sky, sun, terrain, water, districts, trees
+src/sky.js            time of day and weather applied to the engine: light, clouds, haze, rain, snow, lamps
 src/hero.js           the player character: glTF load, gait + IK posing, combat clips
 src/character.js      primitive-built chibi for the ambient pedestrians
 src/player.js         on-foot (walk, sprint, jump) and riding movement, the show-a-move action
@@ -135,7 +143,7 @@ src/input.js          keyboard, joystick, drag
 src/ui.js             hint line and buttons
 src/logic/*.js        engine-free logic: layout table, collision, input, mount (one state machine for bicycle,
                       cars and helicopter), drive, powertrain (pedals, pull curve, steering limit), flight, foot (walk, sprint, jump,
-                      standable surfaces), light, attitude, camera, filter cycle, stride phase (gait),
+                      standable surfaces), light, weather (clock, sun, weather states), attitude, camera, filter cycle, stride phase (gait),
                       action state, body poses, bicycle fit
 assets/               the one bundled asset (player character, CC BY-NC 4.0)
 ```

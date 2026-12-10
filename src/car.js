@@ -165,6 +165,13 @@ export function settleParkedCar(car, collision, blockers) {
   }
 }
 
+/** Headlamps and tail lamps of every car: `level` 0 (day) .. 1 (night). */
+export function setCarLamps(level) {
+  const k = sharedKit();
+  k.head.emissiveIntensity = 1.4 + 5 * level;
+  k.tail.emissiveIntensity = 0.9 + 2.2 * level;
+}
+
 /** The circles other things collide with while the car stands or drives. */
 export function carBlockers(car) {
   return carCircles(car.state.x, car.state.z, car.state.yawRad);

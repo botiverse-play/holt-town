@@ -96,6 +96,28 @@
       #buttons button:not(:disabled):active {
         background: rgba(20, 28, 40, 0.7);
       }
+      #hud {
+        position: absolute;
+        right: calc(10px + env(safe-area-inset-right));
+        top: calc(12px + env(safe-area-inset-top));
+        display: flex;
+        gap: 6px;
+      }
+      #hud button {
+        height: 28px;
+        padding: 0 11px;
+        border: 1px solid rgba(255, 255, 255, 0.45);
+        border-radius: 999px;
+        background: rgba(20, 28, 40, 0.42);
+        color: #fff;
+        font: inherit;
+        font-size: 13px;
+        font-variant-numeric: tabular-nums;
+        cursor: pointer;
+      }
+      #hud button:active {
+        background: rgba(20, 28, 40, 0.7);
+      }
       #btn-jump {
         display: none;
       }
@@ -257,6 +279,10 @@
   <body>
     <div id="stage">
       <div id="hint" role="status"></div>
+      <div id="hud">
+        <button type="button" id="btn-time" tabindex="-1" aria-label="时间，点一下快进">10:00</button>
+        <button type="button" id="btn-weather" tabindex="-1" aria-label="天气，点一下切换">晴</button>
+      </div>
       <div id="stick" aria-hidden="true"><div id="knob"></div></div>
       <div id="lift">
         <button type="button" id="btn-up" tabindex="-1" aria-label="上升">升</button>

@@ -94,7 +94,7 @@ export function createInput({ host, stickEl, knobEl, liftUpEl, liftDownEl, handb
   let lastX = 0;
   let lastY = 0;
   host.addEventListener('pointerdown', (e) => {
-    if (e.target.closest('#stick, #buttons, #lift, #drive')) return;
+    if (e.target.closest('#stick, #buttons, #lift, #drive, #hud')) return;
     // Mouse: a click on the view captures the pointer, after which moving the mouse turns the view
     // (Esc lets go). Touch and pen keep drag-to-orbit; so does the mouse if capture is refused.
     // While the pointer is captured a click is not a drag (and capturing it again is an error).

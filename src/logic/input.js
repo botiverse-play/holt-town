@@ -20,6 +20,8 @@ export const ACTION_KEYS = {
   KeyR: 'camRight',
   // On foot. In the helicopter the same key is held to climb (FLIGHT_KEYS), and the press is ignored.
   Space: 'jump',
+  KeyT: 'weather',
+  KeyN: 'time',
 };
 
 /** Held on foot to sprint (and on the bicycle to pedal harder). In the helicopter the same keys descend. */

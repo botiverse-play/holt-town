@@ -1,5 +1,6 @@
-// The only UI: one fading hint line, a three-button row at the screen edge (plus a jump button on
-// touch screens and two more while flying), the loading veil.
+// The only UI: one fading hint line, the clock and the weather in a corner (both are buttons), a
+// three-button row at the screen edge (plus a jump button on touch screens and two more while flying),
+// the loading veil.
 export function createUi() {
   const hint = document.getElementById('hint');
   const mountBtn = document.getElementById('btn-mount');
@@ -7,6 +8,8 @@ export function createUi() {
   const flourishBtn = document.getElementById('btn-flourish');
   const jumpBtn = document.getElementById('btn-jump');
   const buttons = document.getElementById('buttons');
+  const timeBtn = document.getElementById('btn-time');
+  const weatherBtn = document.getElementById('btn-weather');
   const veil = document.getElementById('veil');
   const lift = document.getElementById('lift');
   const drive = document.getElementById('drive');
@@ -14,8 +17,9 @@ export function createUi() {
   const speedValue = document.getElementById('speedo-value');
   let lastSpeed = -1;
   // A clicked button keeps keyboard focus, and Space / Enter would press it again in flight.
-  for (const b of [mountBtn, photoBtn, flourishBtn]) b.addEventListener('click', () => b.blur());
+  for (const b of [mountBtn, photoBtn, flourishBtn, timeBtn, weatherBtn]) b.addEventListener('click', () => b.blur());
   let hintTimer = 0;
+  let skyText = '';
 
   function say(text, seconds = 2.4) {
     hint.textContent = text;
@@ -86,6 +90,16 @@ export function createUi() {
     setJump(enabled) {
       if (jumpBtn.disabled === enabled) jumpBtn.disabled = !enabled;
     },
+    onWeather: (fn) => weatherBtn.addEventListener('click', fn),
+    onTime: (fn) => timeBtn.addEventListener('click', fn),
+    /** The corner display: "14:30" and "晴". */
+    setSky(time, weatherLabel) {
+      const key = `${time}|${weatherLabel}`;
+      if (key === skyText) return;
+      skyText = key;
+      timeBtn.textContent = time;
+      weatherBtn.textContent = weatherLabel;
+    },
     setFlourish(enabled) {
       if (flourishBtn.disabled === enabled) flourishBtn.disabled = !enabled;
     },
@@ -93,8 +107,8 @@ export function createUi() {
       veil.classList.add('gone');
       say(
         touch()
-          ? '摇杆移动，推到底冲刺 ·「跳」能上矮台 · 拖动转视角 · 黄色光柱下有车，最高的是直升机'
-          : 'WASD 移动 · Shift 冲刺 · Space 跳 · 点一下画面后移动鼠标转视角（Esc 释放） · 黄色光柱下按 E 骑车、开车、开直升机 · G 耍一套 · P 滤镜',
+          ? '摇杆移动，推到底冲刺 ·「跳」能上矮台 · 拖动转视角 · 黄色光柱下有车和直升机 · 右上角点天气、点时钟'
+          : 'WASD 移动 · Shift 冲刺 · Space 跳 · 点一下画面后动鼠标转视角（Esc 释放）· 光柱下按 E 上车/直升机 · G 耍一套 · P 滤镜 · T 换天气 · N 快进时间',
         9,
       );
     },

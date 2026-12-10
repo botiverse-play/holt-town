@@ -66,15 +66,11 @@ export const KIT_COMPONENTS = {
   rock: ProceduralRockRenderer3D,
 };
 
-/** Ground-level haze. From the air the far edge is pushed out (see `fogForAltitude`). */
+/** Ground-level haze on a clear day. The weather and the height of the viewpoint change it every frame (src/sky.js). */
 export const FOG = { enabled: true, mode: 'linear', color: 0xcfe4f2, near: 90, far: 330 };
 /** Far clip plane: beyond the furthest fog distance, so the whole town and bay draw from the air. */
 export const CAMERA_FAR = 700;
 
-/** Fog for a viewpoint `air` (0 on the ground .. 1 high up): the higher, the further one sees. */
-export function fogForAltitude(air) {
-  return { ...FOG, near: FOG.near + 130 * air, far: FOG.far + 330 * air };
-}
 
 export function setupEnvironment(scene) {
   const hdr = createProceduralStudioHdr3D(128, 64, 'studio');
@@ -135,7 +131,32 @@ export function setupEnvironment(scene) {
   camera.fovDeg = 52;
   camera.near = 0.2;
   camera.far = CAMERA_FAR;
-  return { camera, camEntity };
+  return { camera, camEntity, sun, fill };
+}
+
+const TERRAIN_RANGE = { minHeight: -12, maxHeight: 40 };
+// The four terrain layers are re-themed: sand -> asphalt, rock -> paving stone, snow -> gravel path.
+const TERRAIN_COLORS = { sandColor: 0x62656d, grassColor: 0x6fa554, rockColor: 0xbfb39d, snowColor: 0xd8c7a0 };
+/** How far lying snow takes each layer toward white: it settles on grass before it does on the road. */
+const SNOW_TAKES = { sandColor: 0.35, grassColor: 0.75, rockColor: 0.5, snowColor: 0.6 };
+
+function terrainColors(cover) {
+  const out = {};
+  for (const [key, color] of Object.entries(TERRAIN_COLORS)) {
+    const k = cover * SNOW_TAKES[key];
+    const ch = (shift) => Math.round(((color >> shift) & 0xff) * (1 - k) + (shift === 0 ? 250 : 244) * k);
+    out[key] = (ch(16) << 16) | (ch(8) << 8) | ch(0);
+  }
+  return out;
+}
+
+/**
+ * Whiten the ground for lying snow, `cover` 0..1. This rebuilds the terrain's colour atlas (some tens of
+ * milliseconds), so call it for a few steps of cover, not every frame.
+ */
+export function coverTerrain(terrain, cover) {
+  // The height range has to be passed again: left out, configure() derives a new one from the heights.
+  terrain.configure({ ...TERRAIN_RANGE, ...terrainColors(cover) });
 }
 
 function buildTerrain(scene) {
@@ -155,16 +176,11 @@ function buildTerrain(scene) {
     cols: n,
     cellSize: cell,
     heights,
-    minHeight: -12,
-    maxHeight: 40,
+    ...TERRAIN_RANGE,
     skirtDepth: 3,
     detailRepeat: 0.3,
     castShadow: false,
-    // The four terrain layers are re-themed: sand -> asphalt, rock -> paving stone, snow -> gravel path.
-    sandColor: 0x62656d,
-    grassColor: 0x6fa554,
-    rockColor: 0xbfb39d,
-    snowColor: 0xd8c7a0,
+    ...terrainColors(0),
     splatMap: {
       width: res,
       height: res,
@@ -207,6 +223,10 @@ function buildStripes(scene) {
   imr.castShadow = false;
 }
 
+/** Pieces that are lamps, by preset name; the mesh shader on the fallback backend takes twelve point lights. */
+const LAMP_PRESETS = /lamp|lantern|beacon/;
+const MAX_LAMPS = 10;
+
 /**
  * Instantiate every piece of the layout table.
  * Returns colliders (from the real generated geometry), the per-signal accent materials and animated pieces.
@@ -217,6 +237,7 @@ function buildDistricts(scene) {
   const signalMaterials = { NS: [], EW: [] };
   const floaters = [];
   const operables = {};
+  const lamps = [];
   const sharedMaterials = new Map();
 
   for (const piece of flattenPieces()) {
@@ -256,26 +277,32 @@ function buildDistricts(scene) {
       comp.configure(opts);
       footprint = footprintOf(comp.getGeometry().vertices);
       if (piece.operable) operables[piece.operable] = { entity, comp, piece, y: base + piece.y };
+      // Anything that is a lamp by name gets a light at its head at night (see src/sky.js).
+      if (LAMP_PRESETS.test(piece.preset || '') && lamps.length < MAX_LAMPS) {
+        lamps.push({ x: piece.x, y: base + piece.y + footprint.maxY * piece.s * 0.86, z: piece.z });
+      }
     }
     colliders.push(...pieceColliders(piece, footprint));
     if (piece.bob || piece.hover) {
       floaters.push({ entity, x: piece.x, y: base + piece.y, z: piece.z, yaw: piece.yaw, hover: Boolean(piece.hover), seed: floaters.length * 1.7 });
     }
   }
-  return { colliders, signalMaterials, floaters, operables };
+  const accents = [...sharedMaterials.values()].map((m) => m.accent).filter(Boolean);
+  return { colliders, signalMaterials, floaters, operables, lamps, accents };
 }
 
 function buildTrees(scene) {
   const root = scene.createRootEntity('Trees');
   const colliders = [];
+  const trees = [];
   for (const t of scatterTrees(64)) {
     const entity = root.createChild('Tree');
     entity.transform.setPosition(t.x, groundHeight(t.x, t.z) - 0.05, t.z);
     entity.transform.setRotationEuler(0, t.yaw, 0);
-    entity.addComponent(ProceduralTreeRenderer3D).configure({ preset: t.preset, seed: t.seed, height: t.height, buildBvh: false });
+    trees.push(entity.addComponent(ProceduralTreeRenderer3D).configure({ preset: t.preset, seed: t.seed, height: t.height, buildBvh: false }));
     colliders.push({ kind: 'circle', x: t.x, z: t.z, r: 0.45, top: groundHeight(t.x, t.z) + t.height });
   }
-  return colliders;
+  return { colliders, trees };
 }
 
 export function buildWorld(scene) {
@@ -283,11 +310,14 @@ export function buildWorld(scene) {
   const water = buildWater(scene);
   buildStripes(scene);
   const districts = buildDistricts(scene);
-  const treeColliders = buildTrees(scene);
+  const forest = buildTrees(scene);
   return {
     terrain,
     water,
-    colliders: [...districts.colliders, ...treeColliders],
+    colliders: [...districts.colliders, ...forest.colliders],
+    trees: forest.trees,
+    lamps: districts.lamps,
+    accents: districts.accents,
     signalMaterials: districts.signalMaterials,
     floaters: districts.floaters,
     operables: districts.operables,
