@@ -234,7 +234,7 @@ test('the piers and the dojo platform are stood on; a parked car roof can be jum
   const dojo = pieceColliders.find((c) => c.piece === 'dojo:0');
   const b = createFootBody(dojo.x, 0, dojo.z + dojo.hz + 2);
   const seen = run(b, env, 1.2, { move: { x: 0, z: -1 }, jump: true });
-  assert.ok(seen.landed && b.y === topOf(dojo) && b.on === dojo);
+  assert.ok(seen.landed && b.on && b.on.piece === 'dojo:0' && b.y === topOf(b.on));
 
   const roof = [-1.1, 0, 1.1].map((o) => ({ kind: 'circle', x: 0, z: 6 + o, r: 1.05, top: 1.34 }));
   const c = createFootBody(-3, 0, 6);

@@ -2,17 +2,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import './helpers/engine.mjs';
-import { GENERATORS, pieceColliders, pieces } from './helpers/world.mjs';
+import { pieceColliders, pieceRoofs, pieces } from './helpers/world.mjs';
 import { createCollisionWorld } from '../src/logic/collision.js';
 import { HELI, HELI_TUNING, heliControls, heliSpeed, heliWalls, parkHeli, stepHeli, surfaceUnder } from '../src/logic/flight.js';
 import { angleDelta, flightInput, keysToFlight } from '../src/logic/input.js';
 import * as L from '../src/logic/layout.js';
 import { KINDS, createMountState, exitSpot, leaveBlock, pressMount, tickMount } from '../src/logic/mount.js';
 
-const { createHelicopterFlightState3D, evaluateHelicopterFlightStep3D } = await import('@holtjs/stage/entity');
+const { createHelicopterFlightState3D, evaluateHelicopterFlightStep3D, getSceneKitPresetFacts3D } = await import('@holtjs/stage/entity');
+const { computeKitShape3D, createProceduralCivicKitGeometry3D } = await import('@holtjs/stage/pbr3d');
 
 const trees = L.scatterTrees(64).map((t) => ({ kind: 'circle', x: t.x, z: t.z, r: 0.45, top: t.height }));
-const colliders = [...pieceColliders, ...trees];
+// What an aircraft meets: the walls on the ground and the roofs over them (src/main.js gives it both).
+const colliders = [...pieceColliders, ...pieceRoofs, ...trees];
+/** The widest wall of the pagoda, and the top of its spire. */
+const pagoda = pieceColliders.find((c) => c.piece === 'pagoda:0');
+const pagodaTop = Math.max(...colliders.filter((c) => c.piece === 'pagoda:0').map((c) => c.top));
 const collision = createCollisionWorld(colliders);
 const env = { collision };
 const DT = 1 / 60;
@@ -64,16 +69,14 @@ function pilotTo(tx, tz, altitude) {
 test('the helicopter starts landed on its rooftop pad, which is a landing deck', () => {
   assert.ok(heliPiece && pad, 'layout has an operable helicopter and a deck');
   assert.equal(pad.deck, heliPiece.y, 'skids sit on the deck');
-  // Measure the deck in the engine's pad geometry: the highest point around the touchdown centre.
+  // The deck in the engine's own description of the pad: the highest part over the touchdown centre.
   const padPiece = pieces.find((p) => p.deck != null);
-  const v = GENERATORS[padPiece.kit]({ preset: padPiece.preset }).vertices;
-  let deckTop = -Infinity;
-  for (let i = 0; i < v.length; i += 8) if (Math.hypot(v[i], v[i + 2]) < 1.2) deckTop = Math.max(deckTop, v[i + 1]);
+  const parts = computeKitShape3D(createProceduralCivicKitGeometry3D({ preset: padPiece.preset }), { scale: padPiece.s }).colliders;
+  const over = parts.filter((c) => (c.shape === 'cylinder' ? c.radius > 1.2 : c.min[0] <= 0 && c.max[0] >= 0 && c.min[2] <= 0 && c.max[2] >= 0));
+  const deckTop = Math.max(...over.map((c) => (c.shape === 'cylinder' ? c.center[1] + c.height : c.max[1])));
   assert.ok(Math.abs(deckTop * padPiece.s - padPiece.deck) < 0.02, `deck is at ${deckTop * padPiece.s}, table says ${padPiece.deck}`);
   // ... and the skids in the helicopter's: its lowest point is its origin.
-  const hv = GENERATORS[heliPiece.kit]({ preset: heliPiece.preset }).vertices;
-  let skid = Infinity;
-  for (let i = 0; i < hv.length; i += 8) skid = Math.min(skid, hv[i + 1]);
+  const skid = getSceneKitPresetFacts3D(heliPiece.kit, heliPiece.preset).baseY;
   assert.ok(Math.abs(skid * heliPiece.s) < 0.03, `skids are ${skid * heliPiece.s} m from the origin`);
   const s = surfaceUnder(heliPiece.x, heliPiece.z, heliPiece.y, near(heliPiece));
   assert.deepEqual(s, { floor: heliPiece.y, landable: true, kind: 'deck' });
@@ -207,12 +210,11 @@ test('over water it can hover low but never lands or sinks', () => {
 });
 
 test('descending onto a building stops above its roof; a slope is no landing ground either', () => {
-  const pagoda = colliders.find((c) => c.piece && c.piece.startsWith('pagoda:0'));
-  const s = createHelicopterFlightState3D({ x: pagoda.x, y: pagoda.top + 12, z: pagoda.z, yawRad: 0 });
+  const s = createHelicopterFlightState3D({ x: pagoda.x, y: pagodaTop + 12, z: pagoda.z, yawRad: 0 });
   const report = fly(s, 12, { climb: -1 });
   assert.equal(report.surface.kind, 'roof');
   assert.ok(!report.surface.landable && !s.isGrounded);
-  assert.ok(s.y >= pagoda.top + HELI.cushion - 0.4, `stopped at ${s.y}, roof at ${pagoda.top}`);
+  assert.ok(s.y >= pagodaTop + HELI.cushion - 0.4, `stopped at ${s.y}, roof at ${pagodaTop}`);
 
   const hill = createHelicopterFlightState3D({ x: -68 + 12, y: 20, z: -68, yawRad: 0 }); // the side of the observatory mound
   const slope = fly(hill, 12, { climb: -1 });
@@ -221,13 +223,12 @@ test('descending onto a building stops above its roof; a slope is no landing gro
 });
 
 test('flying low into a building is stopped by its wall; flying over it is not', () => {
-  const pagoda = colliders.find((c) => c.piece && c.piece.startsWith('pagoda:0'));
   const low = createHelicopterFlightState3D({ x: pagoda.x - 25, y: 4, z: pagoda.z, yawRad: Math.PI / 2 });
   const hit = fly(low, 8, (st) => ({ forward: 1, climb: (4 - st.y) * 0.5 }));
   assert.ok(low.x < pagoda.x - pagoda.hx * 0.5, `stopped at x=${low.x} (wall at ${pagoda.x - pagoda.hx})`);
   assert.ok(hit.hits > 0 && heliSpeed(low) < 1);
-  const high = createHelicopterFlightState3D({ x: pagoda.x - 25, y: pagoda.top + 6, z: pagoda.z, yawRad: Math.PI / 2 });
-  fly(high, 8, (st) => ({ forward: 1, climb: (pagoda.top + 6 - st.y) * 0.5 }));
+  const high = createHelicopterFlightState3D({ x: pagoda.x - 25, y: pagodaTop + 6, z: pagoda.z, yawRad: Math.PI / 2 });
+  fly(high, 8, (st) => ({ forward: 1, climb: (pagodaTop + 6 - st.y) * 0.5 }));
   assert.ok(high.x > pagoda.x + 10, 'passed over the roof');
 });
 

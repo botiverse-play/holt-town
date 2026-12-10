@@ -78,7 +78,8 @@ async function main() {
   const player = await createPlayer(scene, { ...WORLD.spawn, yaw: WORLD.spawn.yaw * DEG });
   const bike = createBike(scene, { ...WORLD.bikeSpawn, yaw: WORLD.bikeSpawn.yaw * DEG });
   const cars = CARS.map((spec) => createCar(scene, spec));
-  const heli = createHeli(scene, world.operables.heli, collision);
+  // The helicopter also meets what nobody on the ground does: roofs, canopies, the beams of gantries.
+  const heli = createHeli(scene, world.operables.heli, createCollisionWorld([...world.colliders, ...world.roofs]));
   const wrecks = createWrecks(scene, { cars, heli, collision, groundAt: standHeight });
   const ambient = createAmbient(scene, world);
   const knocks = createKnocks(scene, { ambient, cars, collision, groundAt: standHeight, wrecks });

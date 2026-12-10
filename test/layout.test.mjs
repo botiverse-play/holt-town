@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../src/logic/layout.js';
 import { createCollisionWorld } from '../src/logic/collision.js';
-import { footprint, pieceColliders as colliders, pieces } from './helpers/world.mjs';
+import { pieceColliders as colliders, pieceRoofs as roofs, pieces } from './helpers/world.mjs';
+
+const { getSceneKitPresetFacts3D } = await import('@holtjs/stage/entity');
 
 const world = createCollisionWorld(colliders);
 
@@ -12,10 +14,12 @@ test('at least 8 distinct engine kits are placed as districts', () => {
   assert.equal(kits.size, 18, 'all 18 kits are used');
 });
 
-test('every preset in the table exists in the engine (generator returns geometry)', () => {
+test('every preset in the table exists in the engine, and every solid piece got colliders from it', () => {
+  const solid = new Set([...colliders, ...roofs].map((c) => c.piece));
   for (const p of pieces) {
-    const fp = footprint(p);
-    assert.ok(Number.isFinite(fp.minX) && fp.maxX > fp.minX, `${p.id} ${p.kit}/${p.preset} produced no geometry`);
+    if (p.kit === 'box') continue;
+    if (p.kit !== 'rock') assert.ok(getSceneKitPresetFacts3D(p.kit, p.preset), `${p.id}: the engine has no ${p.kit}/${p.preset}`);
+    assert.equal(solid.has(p.id), p.collide !== 'none', `${p.id} ${p.kit}/${p.preset}`);
   }
 });
 
@@ -63,6 +67,7 @@ test('solid pieces do not overlap each other', () => {
     for (let j = i + 1; j < boxes.length; j++) {
       const a = boxes[i];
       const b = boxes[j];
+      if (a.piece === b.piece) continue; // the parts of one piece
       if (a.piece.split(':')[0] === 'railway' && b.piece.split(':')[0] === 'railway') continue; // train sits on its rails
       const d = Math.hypot(a.x - b.x, a.z - b.z);
       const inA = Math.min(a.hx, a.hz);

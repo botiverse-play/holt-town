@@ -4,7 +4,8 @@
 // Every district is a row in DISTRICTS: { id, name, kit, x, z, pieces[] }.
 // A piece is { preset, x, z, yaw, s, y, kit?, opts?, collide? } with x/z relative to the
 // district centre. `kit` on a piece overrides the district kit (to mix kits in one block).
-// collide: 'box' (default) | 'circle' | 'none' | { posts: [[lx, lz, r], ...] } in piece-local metres.
+// collide: 'box' (default) | 'circle': one collider around the piece | 'parts': one per solid part (gates,
+// canopies: what is overhead is walked under) | 'none'. All of them are measured by the engine (pieceColliders).
 // deck: height (m) of a flat roof an aircraft may land on. operable: the piece is driven by the player.
 
 export const WORLD = {
@@ -106,9 +107,9 @@ export const DISTRICTS = [
   {
     id: 'transit', name: '中央路口', kit: 'transit', x: 0, z: 0,
     pieces: [
-      // Mast sits at local x = -0.72 R; the signal lens faces local +Z (toward oncoming cars).
-      { preset: 'traffic-gantry', x: -2.9, z: 7.7, yaw: 0, s: 2.0, collide: { posts: [[-1.33, 0, 0.3]] }, signal: 'NS' },
-      { preset: 'traffic-gantry', x: -7.7, z: -2.9, yaw: -90, s: 2.0, collide: { posts: [[-1.33, 0, 0.3]] }, signal: 'EW' },
+      // The signal lens faces local +Z (toward oncoming cars).
+      { preset: 'traffic-gantry', x: -2.9, z: 7.7, yaw: 0, s: 2.0, collide: 'parts', signal: 'NS' },
+      { preset: 'traffic-gantry', x: -7.7, z: -2.9, yaw: -90, s: 2.0, collide: 'parts', signal: 'EW' },
       { preset: 'bus-shelter', x: 9, z: -18, yaw: -90, s: 1.5 },
       { preset: 'subway-entrance', x: -10, z: 31, yaw: 90, s: 1.6 },
       { preset: 'toll-booth-barrier', x: -8.5, z: 47, yaw: -90, s: 1.4 },
@@ -151,7 +152,7 @@ export const DISTRICTS = [
     id: 'pagoda', name: '塔院', kit: 'pagoda', x: -26, z: 26,
     pieces: [
       { preset: 'tiered-pagoda', x: -7, z: -4, s: 3.4 },
-      { preset: 'torii-archway', x: 2, z: -16, s: 2.2, collide: { posts: [[-1.42, 0, 0.3], [1.42, 0, 0.3]] } },
+      { preset: 'torii-archway', x: 2, z: -16, s: 2.2, collide: 'parts' },
       { preset: 'bell-belfry', x: 10, z: -4, yaw: -90, s: 2.2 },
       { preset: 'stone-lantern', x: -2, z: -13, s: 1.4, collide: 'circle' },
       { preset: 'stone-lantern', x: 6, z: -13, s: 1.4, collide: 'circle' },
@@ -213,8 +214,8 @@ export const DISTRICTS = [
       { preset: 'steam-locomotive', x: 2, z: 9, y: -0.2, yaw: 0, s: 1.8 },
       { preset: 'passenger-coach', x: 2, z: -0.5, y: -0.12, yaw: 0, s: 1.8 },
       { preset: 'passenger-coach', x: 2, z: -9.8, y: -0.12, yaw: 0, s: 1.8 },
-      { preset: 'station-canopy-clock', x: -9, z: 0, yaw: 90, s: 1.7, collide: { posts: [[-2.6, -1.5, 0.35], [2.6, -1.5, 0.35], [-2.6, 1.5, 0.35], [2.6, 1.5, 0.35]] } },
-      { preset: 'lattice-signal-gantry', x: 2, z: 22, s: 1.5, collide: { posts: [[-2.7, 0, 0.4], [2.7, 0, 0.4]] } },
+      { preset: 'station-canopy-clock', x: -9, z: 0, yaw: 90, s: 1.7, collide: 'parts' },
+      { preset: 'lattice-signal-gantry', x: 2, z: 22, s: 1.5, collide: 'parts' },
       { preset: 'turntable-roundhouse', x: 1, z: -30, s: 2.0 },
       { kit: 'box', x: 1.05, z: -1, size: [0.16, 0.14, 44], color: 0x4b5563 },
       { kit: 'box', x: 2.95, z: -1, size: [0.16, 0.14, 44], color: 0x4b5563 },
@@ -223,10 +224,10 @@ export const DISTRICTS = [
   {
     id: 'roadside', name: '公路站', kit: 'roadside', x: -68, z: -22,
     pieces: [
-      { preset: 'gas-station-canopy', x: 2, z: -12, yaw: 90, s: 1.6, collide: { posts: [[-2.2, 0, 0.5], [2.2, 0, 0.5]] } },
+      { preset: 'gas-station-canopy', x: 2, z: -12, yaw: 90, s: 1.6, collide: 'parts' },
       { preset: 'auto-repair-garage', x: -3, z: 2, yaw: 90, s: 1.7, opts: { phaseDeg: 70 } },
       { preset: 'drive-thru-diner', x: -3, z: 16, yaw: 90, s: 1.6, opts: { phaseDeg: 18 } },
-      { preset: 'billboard-gantry', x: 9, z: 24, yaw: 60, s: 1.4, collide: { posts: [[-2.2, 0, 0.4], [2.2, 0, 0.4]] } },
+      { preset: 'billboard-gantry', x: 9, z: 24, yaw: 60, s: 1.4, collide: 'parts' },
       { preset: 'car-wash-tunnel', x: -4, z: -25, yaw: 90, s: 1.6 },
     ],
   },
@@ -412,54 +413,39 @@ export function flattenPieces(districts = DISTRICTS) {
   return out;
 }
 
-/**
- * Colliders for one placed piece from its local XZ footprint {minX, maxX, minZ, maxZ} (unscaled).
- * The footprint comes from the engine-generated geometry, so the table never drifts from the art.
- */
-export function pieceColliders(piece, fp, shrink = 0.92) {
-  const mode = piece.collide || 'box';
-  if (mode === 'none') return [];
-  const s = piece.s;
-  const sin = Math.sin(piece.yaw);
-  const cos = Math.cos(piece.yaw);
-  const toWorld = (lx, lz) => [piece.x + (lx * cos + lz * sin) * s, piece.z + (-lx * sin + lz * cos) * s];
-  // Height of the highest point (m): aircraft are blocked below it and may pass above it.
-  const base = piece.onWater || piece.flat ? 0 : groundHeight(piece.x, piece.z);
-  const top = base + (piece.y || 0) + (Number.isFinite(fp.maxY) ? fp.maxY * s : 3);
-  const extra = piece.deck != null ? { top, deck: base + piece.deck } : { top };
-  if (typeof mode === 'object' && mode.posts) {
-    return mode.posts.map(([lx, lz, r]) => {
-      const [x, z] = toWorld(lx, lz);
-      return { kind: 'circle', x, z, r: r * s, piece: piece.id, top };
-    });
-  }
-  const cx = (fp.minX + fp.maxX) / 2;
-  const cz = (fp.minZ + fp.maxZ) / 2;
-  const hx = ((fp.maxX - fp.minX) / 2) * s * shrink;
-  const hz = ((fp.maxZ - fp.minZ) / 2) * s * shrink;
-  const [x, z] = toWorld(cx, cz);
-  if (mode === 'circle') return [{ kind: 'circle', x, z, r: Math.max(hx, hz), piece: piece.id, ...extra }];
-  return [{ kind: 'box', x, z, hx, hz, yaw: piece.yaw, piece: piece.id, ...extra }];
-}
+/** Room a walker needs overhead (m): a part of a piece whose underside is this far up is walked under. */
+export const HEADROOM = 1.8;
+/** One collider around a whole piece is drawn in this much: eaves, awnings and handles overhang what blocks. */
+export const SHRINK = 0.92;
 
-/** XZ footprint of interleaved vertices (stride 8, position first). */
-export function footprintOf(vertices, stride = 8) {
-  let minX = Infinity;
-  let maxX = -Infinity;
-  let minZ = Infinity;
-  let maxZ = -Infinity;
-  let maxY = -Infinity;
-  for (let i = 0; i < vertices.length; i += stride) {
-    const x = vertices[i];
-    const y = vertices[i + 1];
-    const z = vertices[i + 2];
-    if (x < minX) minX = x;
-    if (x > maxX) maxX = x;
-    if (z < minZ) minZ = z;
-    if (z > maxZ) maxZ = z;
-    if (y > maxY) maxY = y;
+/**
+ * Colliders for one placed piece from the engine's description of it in world space (`describeShape` with
+ * `space: 'world'`): one collider around all of it, or with `collide: 'parts'` one over each solid part.
+ * `baseY` is the height the piece stands at. Returns { walls, roofs }: a part that reaches down to head
+ * height is a wall from the ground to its top (the town's colliders have no underside); a part that
+ * starts above it is a roof, which only something that flies meets.
+ */
+export function pieceColliders(piece, shape, baseY) {
+  const out = { walls: [], roofs: [] };
+  const mode = piece.collide || 'box';
+  if (mode === 'none') return out;
+  const k = mode === 'parts' ? 1 : SHRINK;
+  for (const c of shape.colliders) {
+    const round = c.shape === 'cylinder';
+    const bottom = round ? c.center[1] : c.min[1];
+    const top = round ? bottom + c.height : c.max[1];
+    const x = round ? c.center[0] : (c.min[0] + c.max[0]) / 2;
+    const z = round ? c.center[2] : (c.min[2] + c.max[2]) / 2;
+    const hx = (round ? c.radius : (c.max[0] - c.min[0]) / 2) * k;
+    const hz = (round ? c.radius : (c.max[2] - c.min[2]) / 2) * k;
+    const col =
+      round || mode === 'circle'
+        ? { kind: 'circle', x, z, r: Math.max(hx, hz), piece: piece.id, top }
+        : { kind: 'box', x, z, hx, hz, yaw: c.yaw || 0, piece: piece.id, top };
+    if (piece.deck != null) col.deck = baseY + piece.deck;
+    (bottom - baseY >= HEADROOM ? out.roofs : out.walls).push(col);
   }
-  return { minX, maxX, minZ, maxZ, maxY };
+  return out;
 }
 
 /** Deck under a point, if any. */
@@ -593,12 +579,12 @@ export const TRAFFIC_LANES = [
 ];
 
 export const TRAFFIC_CARS = [
-  { lane: 'north-in', dist: 6, preset: 'patrol-cruiser', s: 1.55, halfLength: 2.3 },
-  { lane: 'west-loop', dist: 30, preset: 'broadcast-van', s: 1.5, halfLength: 2.25 },
-  { lane: 'west-loop', dist: 95, preset: 'delivery-scooter', s: 1.6, halfLength: 1.1 },
-  { lane: 'west-loop', dist: 150, preset: 'ambulance-van', s: 1.5, halfLength: 2.4 },
-  { lane: 'east-loop', dist: 40, preset: 'patrol-cruiser', s: 1.55, halfLength: 2.3 },
-  { lane: 'east-loop', dist: 110, preset: 'delivery-scooter', s: 1.6, halfLength: 1.1 },
+  { lane: 'north-in', dist: 6, preset: 'patrol-cruiser', s: 1.55 },
+  { lane: 'west-loop', dist: 30, preset: 'broadcast-van', s: 1.5 },
+  { lane: 'west-loop', dist: 95, preset: 'delivery-scooter', s: 1.6 },
+  { lane: 'west-loop', dist: 150, preset: 'ambulance-van', s: 1.5 },
+  { lane: 'east-loop', dist: 40, preset: 'patrol-cruiser', s: 1.55 },
+  { lane: 'east-loop', dist: 110, preset: 'delivery-scooter', s: 1.6 },
 ];
 
 const K = 6.6; // kerb line offset from the road centre

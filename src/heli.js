@@ -25,7 +25,7 @@ export function createHeli(scene, placed, collision) {
     rotorAngle: (comp.phaseDeg || 22) / RAD_TO_DEG,
     rotorPower: 0,
     marker: createMarker(scene, 'HeliMarker', 1.6, 60),
-    topY: 1.6 * piece.s,
+    topY: comp.describeShape({ space: 'world' }).size[1],
     home: { x: piece.x, y: placed.y, z: piece.z, yaw: piece.yaw },
     /** What damage has done to it (src/logic/damage.js heliCondition), and whether it is a wreck. */
     condition: SOUND_HELI,

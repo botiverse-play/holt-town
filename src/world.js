@@ -32,12 +32,12 @@ import {
   createProceduralStudioHdr3D,
   projectHdrToSh3D,
 } from '@holtjs/stage/entity';
+import { computeKitShape3D, transformKitShape3D } from '@holtjs/stage/pbr3d';
 import {
   WORLD,
   buildSplatMap,
   crosswalkStripes,
   flattenPieces,
-  footprintOf,
   groundHeight,
   pieceColliders,
   scatterTrees,
@@ -210,12 +210,25 @@ const LAMP_PRESETS = /lamp|lantern|beacon/;
 const MAX_LAMPS = 10;
 
 /**
- * Instantiate every piece of the layout table.
- * Returns colliders (from the real generated geometry), the per-signal accent materials and animated pieces.
+ * The engine's description of a placed piece in world space: its bounds, and boxes and upright cylinders over
+ * its solid parts. `collide: 'whole'` asks for one collider around all of it. (The rock is not one of the
+ * scene kits and has no `describeShape`: the same measurement is made on its mesh.)
  */
-function buildDistricts(scene) {
+function describePiece(piece, comp, entity) {
+  const options = piece.collide === 'parts' ? {} : { maxColliders: 1 };
+  if (comp.describeShape) return comp.describeShape({ space: 'world', ...options });
+  return transformKitShape3D(computeKitShape3D(comp.getGeometry(), { scale: piece.s, ...options }), entity.transform.worldMatrix);
+}
+
+/**
+ * Instantiate every piece of the layout table.
+ * Returns colliders (walls on the ground, and roofs only an aircraft meets), the per-signal accent materials
+ * and animated pieces.
+ */
+export function buildDistricts(scene) {
   const root = scene.createRootEntity('Districts');
   const colliders = [];
+  const roofs = [];
   const signalMaterials = { NS: [], EW: [] };
   const floaters = [];
   const operables = {};
@@ -225,9 +238,9 @@ function buildDistricts(scene) {
   for (const piece of flattenPieces()) {
     const entity = root.createChild(piece.id);
     const base = piece.onWater || piece.flat ? 0 : groundHeight(piece.x, piece.z);
-    entity.transform.setPosition(piece.x, base + piece.y, piece.z);
+    const y = base + piece.y;
+    entity.transform.setPosition(piece.x, y, piece.z);
     entity.transform.setRotationEuler(0, piece.yaw, 0);
-    let footprint;
     if (piece.kit === 'box') {
       const [w, h, d] = piece.size;
       const child = entity.createChild('Box');
@@ -235,8 +248,6 @@ function buildDistricts(scene) {
       const mr = child.addComponent(MeshRenderer);
       mr.geometry = createBoxGeometry(w, h, d);
       mr.material = new PhysicalMaterial3D({ color: piece.color, roughness: 0.6, metalness: 0.5 });
-      footprint = { minX: -w / 2, maxX: w / 2, minZ: -d / 2, maxZ: d / 2 };
-      piece.collide = piece.collide || 'none';
     } else {
       entity.transform.setScale(piece.s, piece.s, piece.s);
       const Component = KIT_COMPONENTS[piece.kit];
@@ -257,20 +268,23 @@ function buildDistricts(scene) {
         }
       }
       comp.configure(opts);
-      footprint = footprintOf(comp.getGeometry().vertices);
-      if (piece.operable) operables[piece.operable] = { entity, comp, piece, y: base + piece.y };
+      // Where the piece is and what of it is solid, as the engine measures it on the mesh it generated.
+      const shape = describePiece(piece, comp, entity);
+      const solid = pieceColliders(piece, shape, y);
+      colliders.push(...solid.walls);
+      roofs.push(...solid.roofs);
+      if (piece.operable) operables[piece.operable] = { entity, comp, piece, y };
       // Anything that is a lamp by name gets a light at its head at night (see src/sky.js).
       if (LAMP_PRESETS.test(piece.preset || '') && lamps.length < MAX_LAMPS) {
-        lamps.push({ x: piece.x, y: base + piece.y + footprint.maxY * piece.s * 0.86, z: piece.z });
+        lamps.push({ x: piece.x, y: y + (shape.bounds.max[1] - y) * 0.86, z: piece.z });
       }
     }
-    colliders.push(...pieceColliders(piece, footprint));
     if (piece.bob || piece.hover) {
-      floaters.push({ entity, x: piece.x, y: base + piece.y, z: piece.z, yaw: piece.yaw, hover: Boolean(piece.hover), seed: floaters.length * 1.7 });
+      floaters.push({ entity, x: piece.x, y, z: piece.z, yaw: piece.yaw, hover: Boolean(piece.hover), seed: floaters.length * 1.7 });
     }
   }
   const accents = [...sharedMaterials.values()].map((m) => m.accent).filter(Boolean);
-  return { colliders, signalMaterials, floaters, operables, lamps, accents };
+  return { colliders, roofs, signalMaterials, floaters, operables, lamps, accents };
 }
 
 function buildTrees(scene) {
@@ -297,6 +311,7 @@ export function buildWorld(scene) {
     terrain,
     water,
     colliders: [...districts.colliders, ...forest.colliders],
+    roofs: districts.roofs,
     trees: forest.trees,
     lamps: districts.lamps,
     accents: districts.accents,

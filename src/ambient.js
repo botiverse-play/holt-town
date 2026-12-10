@@ -33,19 +33,22 @@ function buildTraffic(scene) {
   const cars = TRAFFIC_CARS.map((spec, i) => {
     const entity = root.createChild(`Car${i}`);
     entity.transform.setScale(spec.s, spec.s, spec.s);
-    entity.addComponent(ProceduralServiceCraftRenderer3D).configure({ preset: spec.preset });
+    const kit = entity.addComponent(ProceduralServiceCraftRenderer3D).configure({ preset: spec.preset });
+    // How long the vehicle is and which way its nose points: the engine's measured facts of the preset.
+    const facts = kit.getPresetFacts();
+    const halfLength = (facts.size[2] / 2) * spec.s;
     const agent = entity.addComponent(TrafficAgent3D).configure({
       laneId: spec.lane,
       distanceOnLane: spec.dist,
       speed: 3,
       desiredSpeed: spec.preset === 'delivery-scooter' ? 6 : 7.5,
-      halfLength: spec.halfLength,
+      halfLength,
       minJamGap: 2.2,
-      forwardAxis: '+z',
+      forwardAxis: facts.front,
       routeSeed: i,
     });
     network.registerAgent(agent);
-    return { entity, agent, spec, r: Math.max(0.9, spec.halfLength * 0.72) };
+    return { entity, agent, spec, halfLength, r: Math.max(0.9, halfLength * 0.72) };
   });
   return { network, cars };
 }

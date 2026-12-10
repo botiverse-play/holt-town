@@ -1,42 +1,14 @@
-// Builds the town's static colliders in Node from the real engine geometry generators,
-// the same way src/world.js does in the browser.
-import assert from 'node:assert/strict';
+// The town's districts built in Node by src/world.js itself, on the engine's software backend: the same
+// components, placed the same way, describing their own shape, as in the browser.
 import * as L from '../../src/logic/layout.js';
-import { createCollisionWorld } from '../../src/logic/collision.js';
-import * as pbr from '../../vendor/stage/pbr3d.js';
+import { createTestScene } from './engine.mjs';
 
-/** Kit id -> engine geometry generator, so tests measure the real art footprints. */
-export const GENERATORS = {
-  harbor: pbr.createProceduralHarborGeometry3D,
-  market: pbr.createProceduralMarketGeometry3D,
-  pagoda: pbr.createProceduralPagodaGeometry3D,
-  railway: pbr.createProceduralRailwayKitGeometry3D,
-  camp: pbr.createProceduralCampGeometry3D,
-  civic: pbr.createProceduralCivicKitGeometry3D,
-  transit: pbr.createProceduralTransitGeometry3D,
-  roadside: pbr.createProceduralRoadsideKitGeometry3D,
-  forge: pbr.createProceduralForgeGeometry3D,
-  observatory: pbr.createProceduralObservatoryGeometry3D,
-  quarry: pbr.createProceduralQuarryGeometry3D,
-  conservatory: pbr.createProceduralConservatoryGeometry3D,
-  archive: pbr.createProceduralArchiveGeometry3D,
-  'airship-port': pbr.createProceduralAirshipPortGeometry3D,
-  'urban-block': pbr.createProceduralUrbanBlockGeometry3D,
-  dojo: pbr.createProceduralDojoKitGeometry3D,
-  siege: pbr.createProceduralSiegeGeometry3D,
-  'service-craft': pbr.createProceduralServiceCraftGeometry3D,
-  rock: pbr.createProceduralRockGeometry3D,
-};
+const { buildDistricts } = await import('../../src/world.js');
+const { scene } = await createTestScene();
 
-export function footprint(piece) {
-  if (piece.kit === 'box') {
-    const [w, , d] = piece.size;
-    return { minX: -w / 2, maxX: w / 2, minZ: -d / 2, maxZ: d / 2, maxY: piece.size[1] };
-  }
-  const gen = GENERATORS[piece.kit];
-  assert.ok(gen, `no generator for kit ${piece.kit}`);
-  return L.footprintOf(gen({ preset: piece.preset, ...(piece.opts || {}) }).vertices);
-}
-
+export const districts = buildDistricts(scene);
 export const pieces = L.flattenPieces();
-export const pieceColliders = pieces.flatMap((p) => L.pieceColliders(p, footprint(p)));
+/** What stands on the ground: walls for anything that walks, drives or flies. */
+export const pieceColliders = districts.colliders;
+/** Parts that start above head height: only an aircraft meets these. */
+export const pieceRoofs = districts.roofs;

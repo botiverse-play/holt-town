@@ -127,7 +127,7 @@ export function createKnocks(scene, { ambient, cars, collision, groundAt, wrecks
         v.holdDist = v.agent.distanceOnLane;
         v.holdSpeed = v.agent.desiredSpeed;
       }
-      shove(v.shove, -c.nx * ex.other, -c.nz * ex.other, spinFrom(ex.impulse, lever, m2, v.spec.halfLength * 2, 1.7));
+      shove(v.shove, -c.nx * ex.other, -c.nz * ex.other, spinFrom(ex.impulse, lever, m2, v.halfLength * 2, 1.7));
       v.hard = ex.other;
       puffs.emit(PUFF.spark, Math.min(14, Math.round(3 + ex.other * 1.5)), o.x + c.nx * o.r, s.y + 0.6, o.z + c.nz * o.r);
       puffs.emit(PUFF.dust, 4, o.x + c.nx * o.r, s.y + 0.3, o.z + c.nz * o.r);
