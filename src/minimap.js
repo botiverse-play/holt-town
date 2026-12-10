@@ -86,7 +86,7 @@ export function createMinimap(host) {
     for (const t of things) {
       if (t.id === operatedId) continue;
       const [px, py] = clampToMap(frame, ...frame.toMap(t.x, t.z));
-      ctx.fillStyle = ICON[t.kind] || '#ffffff';
+      ctx.fillStyle = t.wrecked ? '#4a4f57' : ICON[t.kind] || '#ffffff';
       ctx.strokeStyle = 'rgba(20, 28, 40, 0.9)';
       ctx.lineWidth = 1.2;
       ctx.beginPath();

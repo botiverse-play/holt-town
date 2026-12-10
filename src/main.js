@@ -14,12 +14,13 @@ import { createPhotoMode } from './photo-mode.js';
 import { createInput } from './input.js';
 import { createUi } from './ui.js';
 import { createMinimap } from './minimap.js';
+import { createWrecks } from './wrecks.js';
 import { createCollisionWorld, pushOut } from './logic/collision.js';
 import { footSurface, footWalls } from './logic/foot.js';
 import { parkCar } from './logic/drive.js';
 import { flightInput, stickToWorld } from './logic/input.js';
 import {
-  availableTarget, createMountState, currentThing, dismountSpot, exitSpot, leaveBlock, pressMount, tickMount,
+  availableTarget, createMountState, currentThing, dismountSpot, exitSpot, forceDismount, leaveBlock, pressMount, tickMount,
 } from './logic/mount.js';
 import { CAMERA_RIGS, createFollowCamera, orbitCamera, updateFollowCamera } from './logic/camera.js';
 import { CARS, WORLD, deckAt, groundHeight, standHeight } from './logic/layout.js';
@@ -69,6 +70,7 @@ async function main() {
   const bike = createBike(scene, { ...WORLD.bikeSpawn, yaw: WORLD.bikeSpawn.yaw * DEG });
   const cars = CARS.map((spec) => createCar(scene, spec));
   const heli = createHeli(scene, world.operables.heli, collision);
+  const wrecks = createWrecks(scene, { cars, heli, collision, groundAt: standHeight });
   const ambient = createAmbient(scene, world);
   const photo = createPhotoMode(scene, engine.backend);
   const mount = createMountState();
@@ -87,10 +89,10 @@ async function main() {
     const h = heliStatus(heli);
     return [
       { id: bike.id, kind: 'bike', x: bike.state.x, z: bike.state.z, yaw: bike.state.yawRad, speed: bike.state.forwardSpeed },
-      ...cars.map((c) => ({ id: c.id, kind: 'car', x: c.state.x, z: c.state.z, yaw: c.state.yawRad, speed: c.state.forwardSpeed })),
+      ...cars.map((c) => ({ id: c.id, kind: 'car', x: c.state.x, z: c.state.z, yaw: c.state.yawRad, speed: c.state.forwardSpeed, wrecked: c.wrecked })),
       {
         id: heli.id, kind: 'heli', x: heli.state.x, z: heli.state.z, yaw: heli.state.yawRad,
-        speed: h.speed, grounded: h.grounded, landable: h.landable, range: h.onDeck ? PAD_RANGE : undefined,
+        speed: h.speed, grounded: h.grounded, landable: h.landable, range: h.onDeck ? PAD_RANGE : undefined, wrecked: heli.wrecked,
       },
     ];
   }
@@ -103,7 +105,7 @@ async function main() {
     const out = [];
     for (const c of cars) {
       if (c.id === except) continue;
-      for (const b of carBlockers(c)) out.push({ kind: 'circle', x: b.x, z: b.z, r: b.r, top: c.state.y + c.height });
+      for (const b of carBlockers(c)) out.push({ kind: 'circle', x: b.x, z: b.z, r: b.r, top: c.state.y + c.height, car: c });
     }
     if (heli.id !== except) {
       out.push({ kind: 'circle', x: heli.state.x, z: heli.state.z, r: HELI_GROUND_RADIUS, top: heli.state.y + heli.topY + 1 });
@@ -166,6 +168,24 @@ async function main() {
       ui.setFlying(false);
     }
     placePlayer(player, spot.x, spot.z, thing.yaw, floorAt(spot.x, spot.z, level));
+    setPlayerVisible(player, true);
+  }
+
+  /** The vehicle was wrecked under the player: out they go, wherever there is room, without being asked. */
+  function putOut(vehicle) {
+    const thing = things().find((t) => t.id === vehicle.id);
+    const level = thing.kind === 'heli' ? heli.state.y : standHeight(thing.x, thing.z);
+    const spot =
+      exitSpot(thing, (x, z) => canStand(x, z, level), EXIT_DISTANCES[thing.kind]) ||
+      exitSpot(thing, (x, z) => canStand(x, z, standHeight(x, z)), [14, 20, 30, 45, 70, 100]) ||
+      WORLD.spawn;
+    forceDismount(mount);
+    wrecks.ejected(vehicle);
+    if (thing.kind === 'car') parkCar(vehicle.state);
+    else shutDownHeli(heli);
+    ui.setDriving(false);
+    ui.setFlying(false);
+    placePlayer(player, spot.x, spot.z, thing.yaw, floorAt(spot.x, spot.z, standHeight(spot.x, spot.z)));
     setPlayerVisible(player, true);
   }
 
@@ -256,6 +276,11 @@ async function main() {
       stepPlayerOnFoot(player, dt, { move: stickToWorld(drive.stick, cam.yaw), sprint: drive.sprint, jump: jumpPressed }, near);
     }
     jumpPressed = false;
+    // Crashes: damage, parts coming off, smoke; a wreck puts its driver out and is replaced after a while.
+    const hurt = wrecks.update(dt, player, mount);
+    if (hurt.note) ui.say(hurt.note, 4);
+    if (hurt.eject) putOut(hurt.eject);
+    ui.setCondition(mount.mode === 'foot' ? 0 : hurt.stage);
     for (const c of cars) {
       if (c !== car && vehicles.some((b) => Math.hypot(b.x - c.state.x, b.z - c.state.z) < b.r + 3.2)) settleParkedCar(c, collision, vehicles);
       syncCarVisual(c, dt, c === car);
@@ -327,6 +352,8 @@ async function main() {
     bike,
     cars,
     heli,
+    wrecks,
+    collision,
     mount,
     placePlayer: (x, z) => placePlayer(player, x, z, player.yaw),
     toggleMount,

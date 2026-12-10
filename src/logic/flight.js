@@ -88,6 +88,9 @@ export function heliWalls(y, colliders) {
   return colliders.filter((c) => (c.deck ?? c.top ?? Infinity) > y + HELI.stepUp);
 }
 
+/** A helicopter in perfect order (see heliCondition in src/logic/damage.js). */
+export const SOUND_HELI = Object.freeze({ lift: 1, yaw: 0, dead: false });
+
 /**
  * Pilot input -> the engine model's controls.
  *   input   { climb, forward, turn, bank } each in [-1, 1]: climb up, nose down, turn right, slide right
@@ -95,10 +98,12 @@ export function heliWalls(y, colliders) {
  * The collective holds a vertical speed and the cyclic is stabilised, so hands-off means hover. Over anything that cannot be landed
  * on, descent bottoms out on a cushion; over ground the last metres are flown at a gentle sink rate.
  */
-export function heliControls(state, input, surface, tuning = HELI_TUNING) {
+export function heliControls(state, input, surface, tuning = HELI_TUNING, condition = SOUND_HELI) {
+  // A dead engine: the model's own engine-off case. No lift, no control: it falls.
+  if (condition.dead) return { collective01: 0, cyclicForward: 0, cyclicRight: 0, pedalYaw: 0, engineOn: false };
   const climb = Math.max(-1, Math.min(1, input.climb || 0));
   const forward = Math.max(-1, Math.min(1, input.forward || 0));
-  const turn = Math.max(-1, Math.min(1, input.turn || 0));
+  const turn = Math.max(-1, Math.min(1, (input.turn || 0) - condition.yaw));
   const bank = Math.max(-1, Math.min(1, input.bank || 0));
   if (state.isGrounded && climb <= 0.05) {
     return { collective01: HELI.idleCollective, cyclicForward: 0, cyclicRight: 0, pedalYaw: 0 };
@@ -118,7 +123,8 @@ export function heliControls(state, input, surface, tuning = HELI_TUNING) {
   const limit = HELI.maxVerticalAccel * (raw * state.vy < 0 ? 2 : 1);
   const push = Math.max(-limit, Math.min(limit, raw));
   const wanted = (g + push + tuning.linearDrag * 0.55 * state.vy) / lift;
-  const collective01 = Math.max(0, Math.min(1.2, wanted / (tuning.maxThrustAccel * (state.groundEffectGain || 1))));
+  // A damaged rotor cannot give all of its thrust: with enough damage it can no longer hold a hover.
+  const collective01 = Math.max(0, Math.min(1.2 * condition.lift, wanted / (tuning.maxThrustAccel * (state.groundEffectGain || 1))));
 
   // Stability assist. Hands off the stick, the nose comes up until the machine stands still; and with
   // no bank input it leans against any sideways drift, which is also what banks it into a turn at speed.
@@ -141,12 +147,20 @@ export function heliControls(state, input, surface, tuning = HELI_TUNING) {
  *   input    { climb, forward, turn, bank }
  *   env      { collision (createCollisionWorld), obstacles?: extra colliders such as parked cars }
  *   simStep  the engine's evaluateHelicopterFlightStep3D
- * Returns { surface, height, hits }.
+ *   condition  what damage has done to it ({ lift, yaw, dead }, see SOUND_HELI)
+ * Returns { surface, height, hits, impact, landing }: `impact` is the speed (m/s) it struck a wall at
+ * along the wall's normal (`nx`, `nz` in the result), `landing` the speed it came down onto a surface at.
  */
-export function stepHeli(state, dt, input, env, simStep, tuning = HELI_TUNING) {
+export function stepHeli(state, dt, input, env, simStep, tuning = HELI_TUNING, condition = SOUND_HELI) {
   const near = () => [...env.collision.query(state.x, state.z, HELI.radius + 1), ...(env.obstacles || [])];
   const before = surfaceUnder(state.x, state.z, state.y, near());
-  simStep(state, { dt, ...heliControls(state, input, before, tuning), groundHeightY: before.floor, ...tuning });
+  const wasGrounded = state.isGrounded;
+  const sinking = -state.vy;
+  simStep(state, { dt, ...heliControls(state, input, before, tuning, condition), groundHeightY: before.floor, ...tuning });
+  let landing = !wasGrounded && state.isGrounded ? Math.max(0, sinking) : 0;
+  let impact = 0;
+  let nx = 0;
+  let nz = 0;
 
   // Walls: everything that stands higher than the skids.
   let hits = 0;
@@ -165,6 +179,11 @@ export function stepHeli(state, dt, input, env, simStep, tuning = HELI_TUNING) {
         if (vn < 0) {
           state.vx -= (vn * dx) / d;
           state.vz -= (vn * dz) / d;
+          if (-vn > impact) {
+            impact = -vn;
+            nx = dx / d;
+            nz = dz / d;
+          }
         }
       }
       hits++;
@@ -186,9 +205,12 @@ export function stepHeli(state, dt, input, env, simStep, tuning = HELI_TUNING) {
   const surface = surfaceUnder(state.x, state.z, state.y, near());
   if (state.y < surface.floor) {
     state.y = surface.floor;
-    if (state.vy < 0) state.vy = 0;
+    if (state.vy < 0) {
+      landing = Math.max(landing, -state.vy);
+      state.vy = 0;
+    }
   }
-  return { surface, height: state.y - surface.floor, hits };
+  return { surface, height: state.y - surface.floor, hits, impact, nx, nz, landing };
 }
 
 /** Ground speed (m/s). */

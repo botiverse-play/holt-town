@@ -201,6 +201,19 @@
         font-size: 11px;
         opacity: 0.8;
       }
+      #speedo i {
+        font-style: normal;
+        font-size: 12px;
+        margin-left: 4px;
+        color: #ffd27a;
+      }
+      #speedo i:empty {
+        display: none;
+      }
+      #speedo[data-stage="3"] i,
+      #speedo[data-stage="4"] i {
+        color: #ff8a7a;
+      }
       @media (pointer: coarse) {
         #drive.on {
           display: block;
@@ -291,7 +304,7 @@
       <div id="drive">
         <button type="button" id="btn-handbrake" tabindex="-1" aria-label="手刹">手刹</button>
       </div>
-      <div id="speedo" aria-label="速度"><b id="speedo-value">0</b><span>km/h</span></div>
+      <div id="speedo" aria-label="速度"><b id="speedo-value">0</b><span>km/h</span><i id="speedo-state"></i></div>
       <div id="buttons">
         <button type="button" id="btn-jump" tabindex="-1" aria-label="跳跃">跳</button>
         <button type="button" id="btn-mount" disabled>骑车</button>

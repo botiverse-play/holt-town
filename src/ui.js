@@ -15,6 +15,7 @@ export function createUi() {
   const drive = document.getElementById('drive');
   const speedo = document.getElementById('speedo');
   const speedValue = document.getElementById('speedo-value');
+  const speedState = document.getElementById('speedo-state');
   let lastSpeed = -1;
   // A clicked button keeps keyboard focus, and Space / Enter would press it again in flight.
   for (const b of [mountBtn, photoBtn, flourishBtn, timeBtn, weatherBtn]) b.addEventListener('click', () => b.blur());
@@ -71,9 +72,20 @@ export function createUi() {
     if (shown >= 0) speedValue.textContent = String(shown);
   }
 
+  /** How the vehicle the player is in is doing: 0 sound .. 4 wrecked (see src/logic/damage.js). Shown on the speedometer. */
+  const STATES = ['', '轻损', '受损', '重损', '报废'];
+  let lastStage = 0;
+  function setCondition(stage) {
+    if (stage === lastStage) return;
+    lastStage = stage;
+    speedo.dataset.stage = String(stage);
+    speedState.textContent = STATES[stage] || '';
+  }
+
   return {
     say,
     touch,
+    setCondition,
     setMount,
     setFlying,
     setDriving,

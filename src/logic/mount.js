@@ -2,8 +2,9 @@
 // Pure logic.
 //
 // A "thing" is a snapshot the caller builds each frame:
-//   { id, kind: 'bike' | 'car' | 'heli', x, z, yaw, speed, range?, grounded?, landable? }
-// `speed` is its ground speed (m/s). `grounded` / `landable` only matter for aircraft.
+//   { id, kind: 'bike' | 'car' | 'heli', x, z, yaw, speed, range?, grounded?, landable?, wrecked? }
+// `speed` is its ground speed (m/s). `grounded` / `landable` only matter for aircraft. A `wrecked`
+// thing cannot be got into.
 // Every function that takes `things` accepts one thing or a list.
 
 export const MOUNT_RANGE = 2.2;
@@ -45,7 +46,7 @@ export function nearestThing(player, things, speed) {
   let bestD = Infinity;
   for (const t of listOf(things, speed)) {
     const d = distanceXZ(player, t);
-    if (d <= rangeOf(t) && d < bestD) {
+    if (!t.wrecked && d <= rangeOf(t) && d < bestD) {
       best = t;
       bestD = d;
     }
@@ -108,6 +109,18 @@ export function pressMount(state, player, things, speed) {
   }
   state.cooldown = 0.4;
   return target.action;
+}
+
+/**
+ * Put the player out without asking (the vehicle was wrecked under them): whatever the speed, and
+ * with a longer pause before the button works again. Returns true if the player was in something.
+ */
+export function forceDismount(state) {
+  if (state.mode === 'foot') return false;
+  state.mode = 'foot';
+  state.id = null;
+  state.cooldown = 0.8;
+  return true;
 }
 
 /** Pick a free spot beside a thing to step off to (left first, then right, then behind, then ahead). */

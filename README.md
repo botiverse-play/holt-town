@@ -47,6 +47,13 @@ There are no other model, image or audio files in the repository.
 - A rescue helicopter on the rooftop helipad you can fly over the whole town and harbour, on the engine's
   rotorcraft model: it holds its height and comes to a hover when you let go, lands on any flat ground (and on
   its pad), and refuses to settle on roofs, slopes or the sea.
+- Crash damage on the cars and the helicopter, by how hard the hit was along the surface it met (scrapes do
+  nothing). Light: a bumper and a mirror come off and the body dents. Medium: hood, doors and boot lid fly
+  off and the glass shatters. Heavy: the engine smokes, pulls half as hard, tops out lower and drags to one
+  side. Wrecked: the engine dies, it burns, whoever is in it is put out beside it. What comes off falls,
+  bounces off walls, comes to rest and is cleared after a while (28 pieces at most). A wreck is replaced at
+  its parking spot after 30 seconds, sooner once you have walked away, and is grey on the minimap. A
+  helicopter with a failing engine sinks; a dead one falls.
 - A yellow pointer bobs above everything you can get on or into.
 - Ambient life from the engine's simulations: signalled traffic, pedestrians who wait at the zebra crossings,
   and a flock of gulls over the harbour.
@@ -113,7 +120,9 @@ measure the real engine-generated geometry, and `test/hero.test.mjs` runs the ch
 engine build and the real asset (feet stay planted while walking, feet and hands stay on the pedals and grips
 while riding). `test/drive.test.mjs` and `test/flight.test.mjs` drive a car and fly the helicopter with the
 engine's real simulations against the real town colliders: pull away, brake, hit a wall, stop at the quay;
-take off from the pad, cross the town, land, step out. `test/foot.test.mjs` walks, sprints and jumps the body
+take off from the pad, cross the town, land, step out. `test/damage.test.mjs`, `test/effects.test.mjs`
+and `test/crash.test.mjs` cover the damage stages, the particle and debris budgets, and whole crashes in a
+real engine scene (parts off, dents in and out again, rider put out, wreck respawn). `test/foot.test.mjs` walks, sprints and jumps the body
 against the same colliders: up onto the helipad from the street, across it and off the far edge; a 3 m wall still blocks.
 
 ```sh
@@ -136,13 +145,16 @@ src/player.js         on-foot (walk, sprint, jump) and riding movement, the show
 src/bike.js           bicycle mesh and dynamics
 src/car.js            car meshes, driving
 src/heli.js           the helicopter: flying, rotor
+src/wrecks.js         crash damage applied to cars and helicopter: parts off, dents, glass, smoke, respawn
+src/debris.js         pooled detached parts: fall, bounce off the town, rest, fade
+src/puffs.js          smoke, fire and sparks as one billboard batch
 src/marker.js         the pointer above things you can operate
 src/ambient.js        traffic, pedestrians, birds
 src/photo-mode.js     filter presets
 src/input.js          keyboard, joystick, drag
 src/ui.js             hint line and buttons
 src/logic/*.js        engine-free logic: layout table, collision, input, mount (one state machine for bicycle,
-                      cars and helicopter), drive, powertrain (pedals, pull curve, steering limit), flight, foot (walk, sprint, jump,
+                      cars and helicopter), drive, powertrain (pedals, pull curve, steering limit), damage (stages, what each costs), puffs, tumble, panelbox, flight, foot (walk, sprint, jump,
                       standable surfaces), light, weather (clock, sun, weather states), attitude, camera, filter cycle, stride phase (gait),
                       action state, body poses, bicycle fit
 assets/               the one bundled asset (player character, CC BY-NC 4.0)
