@@ -22,6 +22,8 @@ export async function createPlayer(scene, spawn) {
     // What the last on-foot step covered; the legs are driven from this, not from the stick.
     moved: { distance: 0, dx: 0, dz: 0, turn: 0 },
     wantsMove: false,
+    // An attack in progress (see src/combat.js): the body is rooted but for a short drive forward.
+    strike: { active: false, lunge: 0, move: { x: 0, z: 0 } },
   };
   posePlayer(player, 0, null);
   return player;
@@ -32,10 +34,17 @@ export async function createPlayer(scene, spawn) {
  * `near(x, z)` returns the colliders around a point: the static ones and whatever is parked or driving there.
  */
 export function stepPlayerOnFoot(player, dt, input, near) {
+  if (player.strike.active) {
+    // Committed to a blow: no steering, no sprint, no jump, only the lunge along the way it faces.
+    const k = player.grounded ? player.strike.lunge : 0;
+    player.strike.move.x = Math.sin(player.yaw) * k;
+    player.strike.move.z = Math.cos(player.yaw) * k;
+    input = { move: player.strike.move, sprint: false, jump: false };
+  }
   const { move } = input;
   const prevYaw = player.yaw;
   const out = stepFoot(player, dt, input, { near, groundAt: standHeight, constrain: constrainToWalkable });
-  player.wantsMove = Math.hypot(move.x, move.z) > 0.05;
+  player.wantsMove = !player.strike.active && Math.hypot(move.x, move.z) > 0.05;
   if (player.wantsMove) {
     // Face where we are going (more slowly in the air).
     player.yaw = turnToward(player.yaw, Math.atan2(move.x, move.z), dt * (player.grounded ? 11 : 5));
@@ -87,10 +96,28 @@ export function placePlayer(player, x, z, yaw, y = standHeight(x, z)) {
 export function playerShowMove(player, riding) {
   const index = pressAction(
     player.action,
-    { onFoot: !riding, moving: player.wantsMove || !player.grounded || player.windup > 0 },
+    { onFoot: !riding, moving: player.wantsMove || !player.grounded || player.windup > 0 || player.strike.active },
     player.hero.clips.map((c) => c.duration),
   );
   return index >= 0 && startHeroClip(player.hero, index);
+}
+
+/**
+ * Begin a blow: play clip `index` from `at` seconds at `speed`, facing `yaw`. Whatever move was being
+ * shown is dropped. `endPlayerStrike` hands the body back to walking.
+ */
+export function startPlayerStrike(player, index, at, speed, yaw) {
+  player.action.playing = -1;
+  player.strike.active = true;
+  player.yaw = yaw;
+  return startHeroClip(player.hero, index, { at, speed, blend: 0.07 });
+}
+
+export function endPlayerStrike(player) {
+  if (!player.strike.active) return;
+  player.strike.active = false;
+  player.strike.lunge = 0;
+  stopHeroClip(player.hero);
 }
 
 /** True while the action key would do something. */
@@ -104,14 +131,14 @@ export function playerCanShowMove(player, riding) {
  */
 export function posePlayer(player, dt, bike, hidden = false) {
   const { hero, action } = player;
-  const busy = player.wantsMove || !player.grounded || player.windup > 0;
+  const busy = player.wantsMove || !player.grounded || player.windup > 0 || player.strike.active;
   if (tickAction(action, dt, { onFoot: !bike && !hidden, moving: busy })) stopHeroClip(hero);
   if (hidden) return; // inside a car or the helicopter: nothing to pose
   if (bike) {
     updateHero(hero, dt, { mode: 'bike', bike });
   } else {
     updateHero(hero, dt, {
-      mode: action.playing >= 0 ? 'clip' : player.grounded ? 'foot' : 'air',
+      mode: action.playing >= 0 || (player.strike.active && player.grounded) ? 'clip' : player.grounded ? 'foot' : 'air',
       x: player.x,
       y: player.y,
       z: player.z,

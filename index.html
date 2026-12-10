@@ -128,6 +128,13 @@
         display: block;
         touch-action: none;
       }
+      #btn-attack {
+        display: none;
+      }
+      #buttons.touch #btn-attack {
+        display: block;
+        touch-action: none;
+      }
       #lift {
         position: absolute;
         right: calc(10px + env(safe-area-inset-right));
@@ -309,6 +316,7 @@
       </div>
       <div id="speedo" aria-label="速度"><b id="speedo-value">0</b><span>km/h</span><i id="speedo-state"></i></div>
       <div id="buttons">
+        <button type="button" id="btn-attack" tabindex="-1" aria-label="出拳">打</button>
         <button type="button" id="btn-jump" tabindex="-1" aria-label="跳跃">跳</button>
         <button type="button" id="btn-mount" disabled>骑车</button>
         <button type="button" id="btn-flourish">耍一套</button>

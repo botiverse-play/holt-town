@@ -7,6 +7,7 @@ export function createUi() {
   const photoBtn = document.getElementById('btn-photo');
   const flourishBtn = document.getElementById('btn-flourish');
   const jumpBtn = document.getElementById('btn-jump');
+  const attackBtn = document.getElementById('btn-attack');
   const buttons = document.getElementById('buttons');
   const timeBtn = document.getElementById('btn-time');
   const weatherBtn = document.getElementById('btn-weather');
@@ -101,6 +102,15 @@ export function createUi() {
       }),
     setJump(enabled) {
       if (jumpBtn.disabled === enabled) jumpBtn.disabled = !enabled;
+    },
+    /** The 打 button (touch screens): a blow on press, like the jump button. */
+    onAttack: (fn) =>
+      attackBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        if (!attackBtn.disabled) fn();
+      }),
+    setAttack(enabled) {
+      if (attackBtn.disabled === enabled) attackBtn.disabled = !enabled;
     },
     onWeather: (fn) => weatherBtn.addEventListener('click', fn),
     onTime: (fn) => timeBtn.addEventListener('click', fn),

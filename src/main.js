@@ -16,6 +16,7 @@ import { createUi } from './ui.js';
 import { createMinimap } from './minimap.js';
 import { createKnocks } from './knocks.js';
 import { createWrecks } from './wrecks.js';
+import { createCombat } from './combat.js';
 import { createCollisionWorld, pushOut } from './logic/collision.js';
 import { footSurface, footWalls } from './logic/foot.js';
 import { parkCar } from './logic/drive.js';
@@ -81,6 +82,7 @@ async function main() {
   const sky = createSky(scene, world, { sun, fill });
   const clock = createClock(10);
   const weather = createWeather('clear');
+  const combat = createCombat({ scene, player, collision, ambient });
   let lampLevel = -1;
   let time = 0;
   let airView = 0;
@@ -200,6 +202,11 @@ async function main() {
     if (mount.mode === 'foot') jumpPressed = true;
   }
 
+  /** The attack button: a blow, on foot only, aimed where the stick points. */
+  function attack() {
+    if (mount.mode === 'foot') combat.attack(stickToWorld(input.foot().stick, cam.yaw));
+  }
+
   function changeWeather() {
     ui.say(`天气：${WEATHER_LABELS[nextWeather(weather)]}`);
   }
@@ -226,6 +233,7 @@ async function main() {
       if (action === 'photo') nextFilter();
       if (action === 'flourish') showMove();
       if (action === 'jump') jump();
+      if (action === 'attack') attack();
       if (action === 'weather') changeWeather();
       if (action === 'time') fastForward();
     },
@@ -235,11 +243,17 @@ async function main() {
   ui.onPhoto(nextFilter);
   ui.onFlourish(showMove);
   ui.onJump(jump);
+  ui.onAttack(attack);
+  // The first time the mouse is captured, say what a click does from now on.
+  document.addEventListener('pointerlockchange', () => {
+    if (document.pointerLockElement === host) ui.say('左键出拳，连点连招（也可以按 J）· 道场有木人和靶子，街上有木箱和路锥', 7);
+  }, { once: true });
   ui.onWeather(changeWeather);
   ui.onTime(fastForward);
 
   /** One frame. `draw: false` advances the game without rendering (used by the scripted boot check). */
   function step(dt, draw = true) {
+    dt = combat.frame(dt); // a hit freezes the game for a few frames
     time += dt;
     tickMount(mount, dt);
     const stick = input.stick();
@@ -274,6 +288,7 @@ async function main() {
     } else {
       // Traffic and pedestrians have no height here: they are walls however high the jump.
       const moving = ambient.blockers.map((b) => ({ kind: 'circle', x: b.x, z: b.z, r: b.r }));
+      moving.push(...combat.blockers); // dummies, targets and crates: a crate can be jumped onto
       const near = (x, z) => [...collision.query(x, z, 1.4), ...parked, ...moving];
       stepPlayerOnFoot(player, dt, { move: stickToWorld(drive.stick, cam.yaw), sprint: drive.sprint, jump: jumpPressed }, near);
     }
@@ -300,6 +315,7 @@ async function main() {
     ui.setFlourish(playerCanShowMove(player, mode !== 'foot'));
     ui.setSpeed(mode === 'foot' ? null : (mode === 'heli' ? heliStatus(heli).speed : player.speed) * 3.6);
     ui.setJump(mode === 'foot');
+    ui.setAttack(mode === 'foot');
 
     animateFloaters(world.floaters, time);
     engine.update(dt); // steps the engine sims (traffic, crowd, flock, blinking faces)
@@ -307,11 +323,13 @@ async function main() {
     // Shoved cars slide, struck pedestrians fly and get up, loose props are knocked about.
     knocks.update(dt, player, car, mode === 'foot' || mode === 'bike');
     posePlayer(player, dt, riding ? bike : null, aboard); // after the engine: a playing clip has been sampled by now
+    combat.update(dt, mode === 'foot', stickToWorld(drive.stick, cam.yaw));
 
     const rig = mode === 'foot' && playerSprinting(player) ? CAMERA_RIGS.sprint : CAMERA_RIGS[mode];
     const view = updateFollowCamera(cam, dt, player, FOLLOW_RATE[mode], groundHeight, rig);
     camEntity.transform.setPosition(view.position[0], view.position[1], view.position[2]);
     camera.lookAtTarget = view.target;
+    combat.shakeCamera(camEntity);
     // Shadows stay centred on the ground under an aircraft, and the haze opens up with height.
     const groundY = mode === 'heli' ? heli.surface.floor : player.y;
     scene.shadows = { ...scene.shadows, focusTarget: [player.x, groundY, player.z] };
@@ -373,6 +391,8 @@ async function main() {
     fastForward,
     nextFilter,
     showMove,
+    combat,
+    attack,
   };
 }
 

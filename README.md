@@ -17,6 +17,7 @@ at run time by the engine, and the player is a skinned glTF character driven wit
 | Helicopter | procedural (engine service-craft kit; flown by the engine's rotorcraft simulation) |
 | Ambient pedestrians, including their faces and walk | procedural (`src/character.js`, engine primitives + composed face decals) |
 | Traffic, pedestrian and bird movement | procedural (engine simulations) |
+| Training dummies, hanging targets, crates, traffic cones | procedural (assembled from engine primitives in `src/targets.js`) |
 | Player character: mesh, skeleton (18 joints), textures | **bundled asset** `assets/cozy28_combat_stage.glb` (CC BY-NC 4.0) |
 | Player's twelve combat moves (the `G` action) | **bundled asset**: motion-capture clips inside the same file |
 | Player's idle, walk, sprint, jump and bicycle-riding motion | procedural: the asset has no such clips, so `src/hero.js` poses the skeleton every frame with the engine's gait and inverse-kinematics solvers |
@@ -61,6 +62,13 @@ There are no other model, image or audio files in the repository.
   crates, bins and parcels around town are loose: they are knocked away, roll over, stack, come to rest and
   sleep, and are stood back up once you have been away a while. Lamp posts, trees and buildings do not move.
 - A yellow pointer bobs above everything you can get on or into.
+- Punching: a click throws a blow and repeated clicks chain a jab, a hook and a high kick (each is a fraction of a
+  second cut out of the asset's long combat routines). Things to hit: three training dummies that rock and three
+  hanging targets that swing in the dojo yard; crates on the streets that slide when shoved and break into shards
+  on the third blow; traffic cones that fly, tumble and can be kicked along (walking into one knocks it over).
+  Pedestrians flinch, are shoved back and hurry off (nobody is hurt). A hit freezes the game for a few frames,
+  knocks the camera, throws sparks and chips, and the struck thing flashes. Broken crates and scattered cones
+  come back after a while.
 - Ambient life from the engine's simulations: signalled traffic, pedestrians who wait at the zebra crossings,
   and a flock of gulls over the harbour.
 - A day and night cycle (one day is twelve minutes): the sun crosses the sky, dusk turns warm, the moon takes
@@ -79,6 +87,7 @@ There are no other model, image or audio files in the repository.
 | Jump (on foot) | `Space` | 跳 button (touch screens only) |
 | Look around | drag, or `Q` / `R` | drag |
 | Get on the bicycle, into a car or the helicopter (stand next to it), and out again | `E` or `F` | the first button: 骑车 / 上车 / 登机, then 下车 / 离机 |
+| Punch (on foot; keep clicking for the jab, hook, kick chain; hold a direction to aim) | left click once the mouse is captured, or `J` | 打 button (touch screens only) |
 | Show a combat move (on foot, standing still; press again for the next one; moving cancels) | `G` | 耍一套 button |
 | Photo filter | `P` | 滤镜 button |
 | Next weather (晴 → 阴 → 雨 → 雾 → 雪) | `T` | tap the weather in the top-right corner |
@@ -97,6 +106,8 @@ You can step off the bicycle at a jog, out of a car once it has nearly stopped, 
 when it has landed and stands still. The helicopter can be boarded from the street beside its rooftop pad or,
 after a jump onto the pad, from the pad itself; stepping out on the pad puts you on the pad.
 `Space` and `Shift` jump and sprint only on foot; in the helicopter they are up and down.
+The first click on the view captures the mouse (and is not a punch); every click after it is. A blow turns to the
+nearest thing in reach in front of the character; the body stands still for the moment it takes.
 
 ## Rendering backends
 
@@ -133,10 +144,14 @@ real engine scene (parts off, dents in and out again, rider put out, wreck respa
 within its budget, a pedestrian thrown and back on their feet with the engine's crowd running, a parked car and a
 traffic vehicle shoved, a row of cones scattered. `test/foot.test.mjs` walks, sprints and jumps the body
 against the same colliders: up onto the helipad from the street, across it and off the far edge; a 3 m wall still blocks.
+`test/combat.test.mjs` covers the combo chain, who a blow reaches, crates, cones, frozen frames and camera shake, and
+plays every move against the real asset (the striking limb is at full reach when the blow is counted).
 
 ```sh
 node --test 'test/*.test.mjs'
 node scripts/smoke.mjs --chrome /path/to/chrome   # headless boot check: fails on any console error, drives a crash and a knock-down
+# the same boot, then a scripted fight: a dummy, a crate, a cone, a target and a pedestrian must each react
+node scripts/smoke.mjs --chrome /path/to/chrome --eval "$(cat scripts/checks/combat.js)"
 ```
 
 ## Layout
@@ -161,6 +176,9 @@ src/knocks.js         car into car, car into pedestrian, anything into the loose
 src/props.js          cones, crates, bins, parcels: looks, and how a knocked-over one is shown
 src/bodies.js         the one place loose bodies are simulated (boxes, pushers, jointed figures, contacts)
 src/marker.js         the pointer above things you can operate
+src/combat.js         the attack button, blows landing, pedestrians being shoved, hit-stop and camera shake
+src/targets.js        things to hit: dummies, hanging targets, crates, traffic cones
+src/hitfx.js          sparks and chips at the point of a hit
 src/ambient.js        traffic, pedestrians, birds
 src/photo-mode.js     filter presets
 src/input.js          keyboard, joystick, drag
@@ -168,7 +186,7 @@ src/ui.js             hint line and buttons
 src/logic/*.js        engine-free logic: layout table, collision, input, mount (one state machine for bicycle,
                       cars and helicopter), drive, powertrain (pedals, pull curve, steering limit), damage (stages, what each costs), impact (shared blows, slides, falls, sleep), puffs, tumble, panelbox, flight, foot (walk, sprint, jump,
                       standable surfaces), light, weather (clock, sun, weather states), attitude, camera, filter cycle, stride phase (gait),
-                      action state, body poses, bicycle fit
+                      action state, body poses, bicycle fit, combat (moves, combo chain, swing arcs, impact, shake)
 assets/               the one bundled asset (player character, CC BY-NC 4.0)
 ```
 

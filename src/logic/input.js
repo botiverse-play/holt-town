@@ -22,6 +22,8 @@ export const ACTION_KEYS = {
   Space: 'jump',
   KeyT: 'weather',
   KeyN: 'time',
+  // The mouse does this too: a left click while the pointer is captured (see src/input.js).
+  KeyJ: 'attack',
 };
 
 /** Held on foot to sprint (and on the bicycle to pedal harder). In the helicopter the same keys descend. */

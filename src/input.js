@@ -98,7 +98,11 @@ export function createInput({ host, stickEl, knobEl, liftUpEl, liftDownEl, handb
     // Mouse: a click on the view captures the pointer, after which moving the mouse turns the view
     // (Esc lets go). Touch and pen keep drag-to-orbit; so does the mouse if capture is refused.
     // While the pointer is captured a click is not a drag (and capturing it again is an error).
-    if (document.pointerLockElement === host) return;
+    if (document.pointerLockElement === host) {
+      // ... it is an attack (left button). The click that captured the pointer was not.
+      if (e.button === 0) onAction('attack');
+      return;
+    }
     if (e.pointerType === 'mouse' && host.requestPointerLock) {
       try {
         const asked = host.requestPointerLock();

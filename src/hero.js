@@ -430,12 +430,18 @@ export function updateHero(hero, dt, inp) {
   applyBlend(hero, dt);
 }
 
-/** Start combat clip `index` (an index into `hero.clips`) from wherever the body is now. */
-export function startHeroClip(hero, index) {
+/**
+ * Start combat clip `index` (an index into `hero.clips`) from wherever the body is now.
+ * `at` (clip seconds) and `speed` play a window of it, which is how a single blow is cut out of a long
+ * routine; `blend` is how long the body takes to get into it.
+ */
+export function startHeroClip(hero, index, { at = 0, speed = 1, blend = 0.18 } = {}) {
   const clip = hero.clips[index];
   if (!clip || !hero.animator) return false;
-  beginBlend(hero, 0.18);
+  beginBlend(hero, blend);
+  hero.animator.speed = speed;
   hero.animator.play(clip.name, false);
+  if (at > 0) hero.animator.sampleAt(at);
   hero.mode = 'clip';
   return true;
 }
