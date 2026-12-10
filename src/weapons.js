@@ -130,17 +130,14 @@ export function createWeapons({ scene, player, collision }) {
 
   // --- in the hand -------------------------------------------------------------------------------
   const bones = detectHumanoidBoneMap(hero.model);
-  const unit = 1 / hero.metrics.scale; // the skeleton is authored at toy size
   const hands = {};
   for (const id of Object.keys(WEAPONS)) {
     const item = scene.createRootEntity(`Held_${id}`);
     BUILD[id](item, true);
     const h = HOLD[id];
-    const host = attachToHumanoidSocket(bones, 'hand_r', item, {
-      position: [h.at[0] * unit, h.at[1] * unit, h.at[2] * unit],
-      rotationEuler: h.turn,
-      scale: unit,
-    });
+    // The skeleton is authored at toy size and scaled up at its root: `worldUnits` keeps the weapon the
+    // size it was built at and takes the grip offset in metres.
+    const host = attachToHumanoidSocket(bones, 'hand_r', item, { position: h.at, rotationEuler: h.turn, worldUnits: true });
     if (!host) throw new Error('the character has no right hand to hold a weapon in');
     item.isActive = false;
     hands[id] = item;

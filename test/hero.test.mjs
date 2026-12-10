@@ -286,3 +286,19 @@ test('show a move: the clip takes over the skeleton, then the hero stands again'
   assert.ok(Math.abs(pos('Foot_L')[1] - hero.metrics.ankleHeight) < 0.003);
   assert.equal(startHeroClip(hero, 99), false);
 });
+
+test('a weapon in the hand is the size it was built at, its grip a few centimetres up the hand, on a skeleton scaled up six times', async () => {
+  const { createWeapons } = await import('../src/weapons.js');
+  const { createCollisionWorld } = await import('../src/logic/collision.js');
+  assert.ok(hero.metrics.scale > 5, 'the skeleton is authored small');
+  createWeapons({ scene, player: { hero }, collision: createCollisionWorld([]) });
+  const hand = hero.joints.Hand_R;
+  for (const id of ['sword', 'bat', 'sling']) {
+    const held = hand.children.find((e) => e.name === `Held_${id}`);
+    assert.ok(held, `${id} hangs on the right hand`);
+    const m = held.transform.worldMatrix;
+    for (const c of [0, 4, 8]) assert.ok(Math.abs(Math.hypot(m[c], m[c + 1], m[c + 2]) - 1) < 1e-5, `${id}: drawn at its own size`);
+    const a = hand.transform.getWorldPosition();
+    assert.ok(Math.abs(Math.hypot(m[12] - a[0], m[13] - a[1], m[14] - a[2]) - Math.hypot(0.08, 0.02)) < 1e-4, `${id}: the grip offset is in metres`);
+  }
+});
