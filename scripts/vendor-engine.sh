@@ -2,7 +2,7 @@
 # Vendors the published engine build into vendor/stage (no build step needed to serve the site).
 # Usage: scripts/vendor-engine.sh [version]
 set -euo pipefail
-VERSION="${1:-0.89.2}"
+VERSION="${1:-0.89.6}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
