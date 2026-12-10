@@ -26,6 +26,9 @@ export const BIKE_TUNING = {
   rollingDrag: 0.5,
 };
 
+/** Pedalling hard (the sprint key): this much more top speed and push, eased in and out. */
+const BOOST = 1.3;
+
 /** Crank turns per wheel turn. */
 const GEAR = 0.3;
 const REAR_Z = BIKE_FIT.rearZ;
@@ -122,16 +125,19 @@ export function createBike(scene, spawn) {
   const marker = createMarker(scene, 'BicycleMarker');
   const bike = {
     id: 'bike', root, steer, rearSpin, frontSpin, crank, pedals, grips, kick, marker,
-    state, lean: 0, crankAngle: 0, parkedLean: -0.14,
+    state, lean: 0, crankAngle: 0, parkedLean: -0.14, boost: 0,
   };
   syncBikeVisual(bike, 0, false);
   return bike;
 }
 
 /** Advance the bike with rider input. stick.y = pedal / brake, stick.x = steer right. */
-export function stepBike(bike, dt, stick, collision, dynamicBlockers) {
+export function stepBike(bike, dt, stick, collision, dynamicBlockers, boost = false) {
   const s = bike.state;
   const prev = { x: s.x, z: s.z };
+  // Eased, so letting go of the boost coasts down to the normal top speed instead of snapping to it.
+  bike.boost += ((boost && stick.y > 0.05 ? 1 : 0) - bike.boost) * Math.min(1, dt * 1.6);
+  const gain = 1 + (BOOST - 1) * bike.boost;
   evaluateBicycleDriftStep3D(s, {
     dt,
     throttle: stick.y,
@@ -139,6 +145,8 @@ export function stepBike(bike, dt, stick, collision, dynamicBlockers) {
     brake: Math.abs(stick.y) < 0.05 && Math.abs(s.forwardSpeed) < 0.6 ? 0.4 : 0,
     groundHeightY: standHeight(s.x, s.z),
     ...BIKE_TUNING,
+    maxSpeed: BIKE_TUNING.maxSpeed * gain,
+    engineAccel: BIKE_TUNING.engineAccel * gain,
   });
   let [x, z, hits] = collision.resolve(s.x, s.z, 0.5);
   for (const b of dynamicBlockers) {

@@ -1,24 +1,22 @@
 // The player: the hero character on foot, seated on the bicycle, or showing a combat move.
 import { HERO_ASSET, createHero, startHeroClip, stopHeroClip, updateHero } from './hero.js';
 import { createAction, pressAction, tickAction } from './logic/action.js';
-import { GAIT } from './logic/gait.js';
+import { FOOT, JUMP_SPEED, crouchOf, createFootBody, resetFootBody, sprintOf, stepFoot } from './logic/foot.js';
 import { angleDelta, turnToward } from './logic/input.js';
 import { constrainToWalkable, standHeight } from './logic/layout.js';
-
-// Top speed is what the hero's short legs can cover without sliding (see src/logic/gait.js).
-export const WALK_SPEED = GAIT.topSpeed;
-const RADIUS = 0.36;
 
 export async function createPlayer(scene, spawn) {
   const res = await fetch(new URL(`../${HERO_ASSET}`, import.meta.url));
   if (!res.ok) throw new Error(`could not load ${HERO_ASSET}: HTTP ${res.status}`);
-  const hero = await createHero(scene, new Uint8Array(await res.arrayBuffer()), { groundAt: standHeight });
-  const player = {
+  let player = null;
+  // The feet find their footholds on whatever the body stands on: a deck or a crate top, else the terrain.
+  const groundAt = (x, z) => (player && player.on ? player.floor : standHeight(x, z));
+  const hero = await createHero(scene, new Uint8Array(await res.arrayBuffer()), { groundAt });
+  player = {
+    // The body on foot (position, velocity, grounded, ...): see src/logic/foot.js.
+    ...createFootBody(spawn.x, standHeight(spawn.x, spawn.z), spawn.z),
     hero,
     action: createAction(hero.clips.length),
-    x: spawn.x,
-    y: standHeight(spawn.x, spawn.z),
-    z: spawn.z,
     yaw: spawn.yaw,
     speed: 0,
     // What the last on-foot step covered; the legs are driven from this, not from the stick.
@@ -29,37 +27,32 @@ export async function createPlayer(scene, spawn) {
   return player;
 }
 
-/** Walk: `move` is a world-space XZ vector with length <= 1. */
-export function stepPlayerOnFoot(player, dt, move, collision, dynamicBlockers) {
-  const amount = Math.min(1, Math.hypot(move.x, move.z));
-  const prev = { x: player.x, z: player.z, yaw: player.yaw };
-  let x = player.x + move.x * WALK_SPEED * dt;
-  let z = player.z + move.z * WALK_SPEED * dt;
-  [x, z] = collision.resolve(x, z, RADIUS);
-  for (const b of dynamicBlockers) {
-    const d = Math.hypot(x - b.x, z - b.z);
-    if (d < b.r + RADIUS && d > 1e-4) {
-      x = b.x + ((x - b.x) / d) * (b.r + RADIUS);
-      z = b.z + ((z - b.z) / d) * (b.r + RADIUS);
-    }
-  }
-  [x, z] = constrainToWalkable(x, z, prev);
-  player.x = x;
-  player.z = z;
-  const groundY = standHeight(x, z);
-  player.y += (groundY - player.y) * Math.min(1, dt * 14);
-  player.wantsMove = amount > 0.05;
+/**
+ * Walk, sprint, jump. `input` is { move: world-space XZ vector with length <= 1, sprint, jump (pressed this frame) };
+ * `near(x, z)` returns the colliders around a point: the static ones and whatever is parked or driving there.
+ */
+export function stepPlayerOnFoot(player, dt, input, near) {
+  const { move } = input;
+  const prevYaw = player.yaw;
+  const out = stepFoot(player, dt, input, { near, groundAt: standHeight, constrain: constrainToWalkable });
+  player.wantsMove = Math.hypot(move.x, move.z) > 0.05;
   if (player.wantsMove) {
-    // Face where we are going.
-    player.yaw = turnToward(player.yaw, Math.atan2(move.x, move.z), dt * 11);
+    // Face where we are going (more slowly in the air).
+    player.yaw = turnToward(player.yaw, Math.atan2(move.x, move.z), dt * (player.grounded ? 11 : 5));
   }
   // Stride from the distance actually covered, so pushing into a wall does not moon-walk.
   const m = player.moved;
-  m.dx = x - prev.x;
-  m.dz = z - prev.z;
+  m.dx = out.dx;
+  m.dz = out.dz;
   m.distance = Math.hypot(m.dx, m.dz);
-  m.turn = angleDelta(prev.yaw, player.yaw);
+  m.turn = angleDelta(prevYaw, player.yaw);
   player.speed = dt > 0 ? m.distance / dt : 0;
+  return out;
+}
+
+/** True while the player is on foot and pushing the pace past a jog (the camera pulls back for it). */
+export function playerSprinting(player) {
+  return sprintOf(player) > 0.3 && player.speed > FOOT.walkSpeed * 0.8;
 }
 
 /** Ride: the bike owns the motion. */
@@ -82,11 +75,10 @@ export function setPlayerVisible(player, visible) {
   if (player.hero.anchor.isActive !== visible) player.hero.anchor.isActive = visible;
 }
 
-/** Step off the bike at (x, z). */
-export function placePlayer(player, x, z, yaw) {
-  player.x = x;
-  player.z = z;
-  player.y = standHeight(x, z);
+/** Put the player down at rest at (x, z), on the ground or at height `y` (a deck, a roof). */
+export function placePlayer(player, x, z, yaw, y = standHeight(x, z)) {
+  resetFootBody(player, x, y, z);
+  player.on = y > standHeight(x, z) + 0.01 ? {} : null; // until the next step finds what is really underfoot
   player.yaw = yaw;
   player.moved = { distance: 0, dx: 0, dz: 0, turn: 0 };
 }
@@ -95,7 +87,7 @@ export function placePlayer(player, x, z, yaw) {
 export function playerShowMove(player, riding) {
   const index = pressAction(
     player.action,
-    { onFoot: !riding, moving: player.wantsMove },
+    { onFoot: !riding, moving: player.wantsMove || !player.grounded || player.windup > 0 },
     player.hero.clips.map((c) => c.duration),
   );
   return index >= 0 && startHeroClip(player.hero, index);
@@ -112,18 +104,23 @@ export function playerCanShowMove(player, riding) {
  */
 export function posePlayer(player, dt, bike, hidden = false) {
   const { hero, action } = player;
-  if (tickAction(action, dt, { onFoot: !bike && !hidden, moving: player.wantsMove })) stopHeroClip(hero);
+  const busy = player.wantsMove || !player.grounded || player.windup > 0;
+  if (tickAction(action, dt, { onFoot: !bike && !hidden, moving: busy })) stopHeroClip(hero);
   if (hidden) return; // inside a car or the helicopter: nothing to pose
   if (bike) {
     updateHero(hero, dt, { mode: 'bike', bike });
   } else {
     updateHero(hero, dt, {
-      mode: action.playing >= 0 ? 'clip' : 'foot',
+      mode: action.playing >= 0 ? 'clip' : player.grounded ? 'foot' : 'air',
       x: player.x,
       y: player.y,
       z: player.z,
       yaw: player.yaw,
       ...player.moved,
+      sprint: sprintOf(player),
+      crouch: crouchOf(player),
+      rise: player.vy / JUMP_SPEED,
+      clearance: player.y - player.floor,
     });
   }
 }

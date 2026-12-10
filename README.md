@@ -19,7 +19,7 @@ at run time by the engine, and the player is a skinned glTF character driven wit
 | Traffic, pedestrian and bird movement | procedural (engine simulations) |
 | Player character: mesh, skeleton (18 joints), textures | **bundled asset** `assets/cozy28_combat_stage.glb` (CC BY-NC 4.0) |
 | Player's twelve combat moves (the `G` action) | **bundled asset**: motion-capture clips inside the same file |
-| Player's idle, walk and bicycle-riding motion | procedural: the asset has no such clips, so `src/hero.js` poses the skeleton every frame with the engine's gait and inverse-kinematics solvers |
+| Player's idle, walk, sprint, jump and bicycle-riding motion | procedural: the asset has no such clips, so `src/hero.js` poses the skeleton every frame with the engine's gait and inverse-kinematics solvers |
 
 There are no other model, image or audio files in the repository.
 
@@ -33,6 +33,10 @@ There are no other model, image or audio files in the repository.
   the streets.
 - A skinned chibi player character with a third-person follow camera. It breathes and shifts its weight when
   standing, strides in step with the ground it actually covers, and can show off twelve combat moves on the spot.
+- Sprinting (1.6 times the walk, on longer and quicker strides) and jumping: a crouch, a 1.7 m arc with reduced
+  steering in the air, a tuck over the top and a landing crouch. Anything whose top a jump reaches can be landed
+  and walked on (the rooftop helipad, the dojo platform, crates, market stalls, parked car roofs); kerbs and the
+  piers are simply walked onto; walking off an edge falls; anything taller still blocks.
 - A small-wheeled bicycle you can ride: the rider sits on the saddle, holds the grips and pedals with the crank.
 - Four parked cars (hatchback, saloon, pickup, van) you can drive on the roads and squares, on the engine's
   single-track vehicle model: they pull hard from rest and ever less toward 76 km/h, brake before they
@@ -53,6 +57,8 @@ There are no other model, image or audio files in the repository.
 | | Keyboard / mouse | Touch |
 |---|---|---|
 | Move | `W` `A` `S` `D` or arrow keys | on-screen joystick |
+| Sprint (on foot) | hold `Shift` | push the joystick to its outer ring |
+| Jump (on foot) | `Space` | 跳 button (touch screens only) |
 | Look around | drag, or `Q` / `R` | drag |
 | Get on the bicycle, into a car or the helicopter (stand next to it), and out again | `E` or `F` | the first button: 骑车 / 上车 / 登机, then 下车 / 离机 |
 | Show a combat move (on foot, standing still; press again for the next one; moving cancels) | `G` | 耍一套 button |
@@ -60,7 +66,7 @@ There are no other model, image or audio files in the repository.
 
 | | Keyboard | Touch |
 |---|---|---|
-| Bicycle | `W` pedal, `S` brake, `A` / `D` steer | joystick |
+| Bicycle | `W` pedal, `S` brake, `A` / `D` steer, hold `Shift` to pedal harder (1.3 times the top speed) | joystick; its outer ring pedals harder |
 | Car | `W` throttle, `S` brake (reverse once stopped), `A` / `D` steer, `Space` handbrake | joystick; hold 手刹 for the handbrake |
 | Helicopter: up / down | `Space` / `Shift` | 升 / 降 buttons (shown only while flying) |
 | Helicopter: nose down / up (fly forward / back) | `W` / `S` | joystick up / down |
@@ -68,7 +74,9 @@ There are no other model, image or audio files in the repository.
 | Helicopter: slide sideways (bank) | `Z` / `C` | — (it banks into turns by itself) |
 
 You can step off the bicycle at a jog, out of a car once it has nearly stopped, and out of the helicopter only
-when it has landed and stands still. The helicopter is boarded from the street beside its rooftop pad.
+when it has landed and stands still. The helicopter can be boarded from the street beside its rooftop pad or,
+after a jump onto the pad, from the pad itself; stepping out on the pad puts you on the pad.
+`Space` and `Shift` jump and sprint only on foot; in the helicopter they are up and down.
 
 ## Rendering backends
 
@@ -92,13 +100,14 @@ The engine build is vendored in `vendor/stage` (version in `vendor/stage/VERSION
 
 ## Tests
 
-Pure game logic (layout, collision, input mapping, mount state machine, driving, the powertrain, flying, camera, filter cycle,
-stride phase, action state, poses, bicycle fit) is unit-tested with Node's built-in runner; the layout tests
+Pure game logic (layout, collision, input mapping, mount state machine, driving, the powertrain, flying, walking / sprinting /
+jumping and what can be stood on, camera, filter cycle, stride phase, action state, poses, bicycle fit) is unit-tested with Node's built-in runner; the layout tests
 measure the real engine-generated geometry, and `test/hero.test.mjs` runs the character rig against the real
 engine build and the real asset (feet stay planted while walking, feet and hands stay on the pedals and grips
 while riding). `test/drive.test.mjs` and `test/flight.test.mjs` drive a car and fly the helicopter with the
 engine's real simulations against the real town colliders: pull away, brake, hit a wall, stop at the quay;
-take off from the pad, cross the town, land, step out.
+take off from the pad, cross the town, land, step out. `test/foot.test.mjs` walks, sprints and jumps the body
+against the same colliders: up onto the helipad from the street, across it and off the far edge; a 3 m wall still blocks.
 
 ```sh
 node --test 'test/*.test.mjs'
@@ -108,13 +117,14 @@ node scripts/smoke.mjs --chrome /path/to/chrome   # headless boot check: fails o
 ## Layout
 
 ```
-index.html            page, import map, the whole UI (hint line, joystick, three buttons, two more while flying)
+index.html            page, import map, the whole UI (hint line, joystick, three buttons, a jump button on touch
+                      screens, two more while flying)
 src/main.js           wiring and the frame step
 src/boot.js           engine creation, canvas ownership per backend, frame loop
 src/world.js          sky, sun, terrain, water, districts, trees
 src/hero.js           the player character: glTF load, gait + IK posing, combat clips
 src/character.js      primitive-built chibi for the ambient pedestrians
-src/player.js         on-foot and riding movement, the show-a-move action
+src/player.js         on-foot (walk, sprint, jump) and riding movement, the show-a-move action
 src/bike.js           bicycle mesh and dynamics
 src/car.js            car meshes, driving
 src/heli.js           the helicopter: flying, rotor
@@ -124,7 +134,8 @@ src/photo-mode.js     filter presets
 src/input.js          keyboard, joystick, drag
 src/ui.js             hint line and buttons
 src/logic/*.js        engine-free logic: layout table, collision, input, mount (one state machine for bicycle,
-                      cars and helicopter), drive, powertrain (pedals, pull curve, steering limit), flight, attitude, camera, filter cycle, stride phase (gait),
+                      cars and helicopter), drive, powertrain (pedals, pull curve, steering limit), flight, foot (walk, sprint, jump,
+                      standable surfaces), attitude, camera, filter cycle, stride phase (gait),
                       action state, body poses, bicycle fit
 assets/               the one bundled asset (player character, CC BY-NC 4.0)
 ```

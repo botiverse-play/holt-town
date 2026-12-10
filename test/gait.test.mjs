@@ -110,3 +110,44 @@ test('hip ceiling is the leg triangle and never collapses to the ground', () => 
   assert.ok(Math.abs(hipCeiling(0.21, 0.35) - 0.28) < 1e-9);
   assert.ok(hipCeiling(5, 0.35) > 0.1);
 });
+
+test('sprint: about 1.6 times the walk, on longer strides taken faster', async () => {
+  const { sprintBlend } = await import('../src/logic/gait.js');
+  assert.ok(Math.abs(GAIT.sprintSpeed / GAIT.topSpeed - 1.6) < 1e-9);
+  assert.equal(sprintBlend(GAIT.topSpeed), 0);
+  assert.equal(sprintBlend(GAIT.sprintSpeed), 1);
+  assert.ok(sprintBlend((GAIT.topSpeed + GAIT.sprintSpeed) / 2) > 0.49 && sprintBlend(1) === 0 && sprintBlend(99) === 1);
+  const jog = strideFor(GAIT.topSpeed);
+  const run = strideFor(GAIT.sprintSpeed, 1);
+  assert.equal(run.strideLength, GAIT.strideSprint);
+  assert.ok(run.strideLength > jog.strideLength * 1.15, 'longer strides');
+  assert.ok(run.stepHeight > jog.stepHeight, 'higher knees');
+  const cadence = (speed, s) => speed / s.strideLength;
+  assert.ok(cadence(GAIT.sprintSpeed, run) > cadence(GAIT.topSpeed, jog) * 1.2, 'and more of them a second');
+  assert.ok(cadence(GAIT.sprintSpeed, run) < 5.5, 'without a blur of legs');
+  // Half-way into the sprint the stride is half-way there.
+  const mid = strideFor(4.7, 0.5).strideLength;
+  assert.ok(mid > jog.strideLength && mid < run.strideLength);
+  // Speed alone does not lengthen the stride (a shove is not a sprint).
+  assert.equal(strideFor(GAIT.sprintSpeed).strideLength, GAIT.strideFast);
+});
+
+test('sprint: the phase still follows distance, one sprint stride to the cycle', () => {
+  const s = createStride();
+  const frames = 150;
+  let unwrapped = 0;
+  let last = s.phase;
+  for (let i = 0; i < frames; i++) {
+    advanceStride(s, DT, GAIT.sprintSpeed * DT, 0, 1);
+    unwrapped += (s.phase - last + 1) % 1;
+    last = s.phase;
+  }
+  assert.ok(Math.abs(unwrapped - (frames * GAIT.sprintSpeed * DT) / GAIT.strideSprint) < 1e-6);
+});
+
+test('sprint: the knee bend still keeps a planted foot in reach, and stays a bend', () => {
+  const leg = 0.35;
+  const drop = hipDropFor(GAIT.strideSprint, leg);
+  assert.ok(drop > hipDropFor(GAIT.strideFast, leg) && drop < leg * 0.35, `drop ${drop}`);
+  assert.ok(Math.hypot((GAIT.duty * GAIT.strideSprint) / 2, leg - drop) <= leg + 1e-9);
+});

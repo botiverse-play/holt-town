@@ -2,7 +2,7 @@
 import { bootEngine, startLoop } from './boot.js';
 import { animateFloaters, buildWorld, fogForAltitude, setupEnvironment } from './world.js';
 import {
-  createPlayer, placePlayer, playerCanShowMove, playerShowMove, posePlayer, setPlayerVisible,
+  createPlayer, placePlayer, playerCanShowMove, playerShowMove, playerSprinting, posePlayer, setPlayerVisible,
   stepPlayerAboard, stepPlayerOnFoot, stepPlayerRiding,
 } from './player.js';
 import { createBike, stepBike, syncBikeVisual } from './bike.js';
@@ -13,14 +13,15 @@ import { createPhotoMode } from './photo-mode.js';
 import { createInput } from './input.js';
 import { createUi } from './ui.js';
 import { createMinimap } from './minimap.js';
-import { createCollisionWorld } from './logic/collision.js';
+import { createCollisionWorld, pushOut } from './logic/collision.js';
+import { footSurface, footWalls } from './logic/foot.js';
 import { parkCar } from './logic/drive.js';
 import { flightInput, stickToWorld } from './logic/input.js';
 import {
   availableTarget, createMountState, currentThing, dismountSpot, exitSpot, leaveBlock, pressMount, tickMount,
 } from './logic/mount.js';
 import { CAMERA_RIGS, createFollowCamera, orbitCamera, updateFollowCamera } from './logic/camera.js';
-import { CARS, WORLD, deckAt, groundHeight } from './logic/layout.js';
+import { CARS, WORLD, deckAt, groundHeight, standHeight } from './logic/layout.js';
 
 const DEG = Math.PI / 180;
 
@@ -33,7 +34,7 @@ const PAD_RANGE = 9.2;
 
 const HINTS = {
   enter: {
-    bike: ['W 蹬车 · S 刹车 · A/D 转向', '摇杆骑行 · 停稳后点「下车」'],
+    bike: ['W 蹬车 · Shift 猛蹬 · S 刹车 · A/D 转向', '摇杆骑行，推到底猛蹬 · 停稳后点「下车」'],
     car: ['W 油门 · S 刹车，停住后倒车 · A/D 转向 · 空格 手刹 · 停稳后按 E 下车', '摇杆：前进 · 后拉刹车，停住后倒车 · 左右转向 ·「手刹」甩尾'],
     heli: ['Space 升 · Shift 降 · W/S 前倾/后仰 · A/D 转向 · Z/C 侧飞 · 落地停稳后按 E 离机', '「升」「降」管高度 · 摇杆倾斜和转向 · 落稳后离机'],
   },
@@ -71,6 +72,7 @@ async function main() {
   const minimap = createMinimap(document.getElementById('stage'));
   let time = 0;
   let airView = 0;
+  let jumpPressed = false;
 
   /** Snapshots of everything operable, for the mount state machine. */
   function things() {
@@ -85,20 +87,33 @@ async function main() {
     ];
   }
 
-  /** Circles of the vehicles standing about, except the one being operated. */
-  function parkedBlockers() {
+  /**
+   * Circles of the vehicles standing about, except the one being operated (pass null for all of them).
+   * Each carries the height of its roof, so on foot a car can be jumped onto and nothing can be walked through.
+   */
+  function parkedBlockers(except = mount.id) {
     const out = [];
-    for (const c of cars) if (c.id !== mount.id) out.push(...carBlockers(c));
-    if (mount.id !== heli.id && heli.surface.kind !== 'deck') out.push({ x: heli.state.x, z: heli.state.z, r: HELI_GROUND_RADIUS });
+    for (const c of cars) {
+      if (c.id === except) continue;
+      for (const b of carBlockers(c)) out.push({ kind: 'circle', x: b.x, z: b.z, r: b.r, top: c.state.y + c.height });
+    }
+    if (heli.id !== except) {
+      out.push({ kind: 'circle', x: heli.state.x, z: heli.state.z, r: HELI_GROUND_RADIUS, top: heli.state.y + heli.topY + 1 });
+    }
     return out;
   }
 
-  function canStand(x, z) {
+  /** True if someone could stand at (x, z) with their soles at about height `y`: used to step out of things. */
+  function canStand(x, z, y) {
     if (Math.abs(x) > WORLD.half || z < -WORLD.half) return false;
     if (z > WORLD.quayZ - 0.4 && !deckAt(x, z)) return false; // the water, unless it is a pier
-    if (collision.blocked(x, z, 0.4)) return false;
-    for (const c of cars) for (const b of carBlockers(c)) if (Math.hypot(x - b.x, z - b.z) < b.r + 0.38) return false;
-    return Math.hypot(x - heli.state.x, z - heli.state.z) > HELI_GROUND_RADIUS + 0.38 || heli.surface.kind === 'deck';
+    const near = [...collision.query(x, z, 0.4), ...parkedBlockers(null)];
+    return !footWalls(y, near).some((c) => pushOut(x, z, 0.4, c)[2]);
+  }
+
+  /** The height someone put down at (x, z) from height `y` stands at. */
+  function floorAt(x, z, y) {
+    return footSurface(x, z, y, [...collision.query(x, z, 0.4), ...parkedBlockers(null)], standHeight(x, z)).floor;
   }
 
   function toggleMount() {
@@ -123,7 +138,9 @@ async function main() {
       return;
     }
     // Stepping out: find somewhere to stand first.
-    let spot = exitSpot(thing, canStand, EXIT_DISTANCES[thing.kind]);
+    // Out of a helicopter on its rooftop pad that is the pad itself; otherwise the ground beside the thing.
+    const level = thing.kind === 'heli' ? heli.state.y : standHeight(thing.x, thing.z);
+    let spot = exitSpot(thing, (x, z) => canStand(x, z, level), EXIT_DISTANCES[thing.kind]);
     // A bicycle can always be stepped off; walking sorts out a tight spot.
     if (!spot && thing.kind === 'bike') spot = dismountSpot(thing);
     if (!spot) {
@@ -140,13 +157,17 @@ async function main() {
       shutDownHeli(heli);
       ui.setFlying(false);
     }
-    placePlayer(player, spot.x, spot.z, thing.yaw);
+    placePlayer(player, spot.x, spot.z, thing.yaw, floorAt(spot.x, spot.z, level));
     setPlayerVisible(player, true);
   }
 
   function showMove() {
     if (mount.mode !== 'foot') ui.say(mount.mode === 'heli' ? '先离机再耍' : '先下车再耍');
     else playerShowMove(player, false);
+  }
+
+  function jump() {
+    if (mount.mode === 'foot') jumpPressed = true;
   }
 
   function nextFilter() {
@@ -165,12 +186,14 @@ async function main() {
       if (action === 'mount') toggleMount();
       if (action === 'photo') nextFilter();
       if (action === 'flourish') showMove();
+      if (action === 'jump') jump();
     },
     onOrbit: (dx, dy) => orbitCamera(cam, dx, dy),
   });
   ui.onMount(toggleMount);
   ui.onPhoto(nextFilter);
   ui.onFlourish(showMove);
+  ui.onJump(jump);
 
   /** One frame. `draw: false` advances the game without rendering (used by the scripted boot check). */
   function step(dt, draw = true) {
@@ -187,11 +210,13 @@ async function main() {
     const riding = mode === 'bike';
     const aboard = mode === 'car' || mode === 'heli';
     const car = mode === 'car' ? cars.find((c) => c.id === mount.id) : null;
-    const solids = [...ambient.blockers, ...parkedBlockers()];
+    const drive = input.foot();
+    const parked = parkedBlockers();
+    const solids = [...ambient.blockers, ...parked];
     const vehicles = ambient.blockers.filter((b) => b.r > 0.5);
 
     if (riding) {
-      stepBike(bike, dt, stick, collision, solids);
+      stepBike(bike, dt, drive.stick, collision, solids, drive.sprint);
       stepPlayerRiding(player, bike);
     } else if (car) {
       driveCar(car, dt, stick, collision, solids, input.handbrake());
@@ -204,8 +229,12 @@ async function main() {
       // Airborne it always counts as moving, so the camera swings behind it even in a hover turn.
       stepPlayerAboard(player, heli.state, heli.state.isGrounded ? 0 : Math.max(1, heliStatus(heli).speed));
     } else {
-      stepPlayerOnFoot(player, dt, stickToWorld(stick, cam.yaw), collision, solids);
+      // Traffic and pedestrians have no height here: they are walls however high the jump.
+      const moving = ambient.blockers.map((b) => ({ kind: 'circle', x: b.x, z: b.z, r: b.r }));
+      const near = (x, z) => [...collision.query(x, z, 1.4), ...parked, ...moving];
+      stepPlayerOnFoot(player, dt, { move: stickToWorld(drive.stick, cam.yaw), sprint: drive.sprint, jump: jumpPressed }, near);
     }
+    jumpPressed = false;
     for (const c of cars) {
       if (c !== car && vehicles.some((b) => Math.hypot(b.x - c.state.x, b.z - c.state.z) < b.r + 3.2)) settleParkedCar(c, collision, vehicles);
       syncCarVisual(c, dt, c === car);
@@ -220,13 +249,15 @@ async function main() {
     else ui.setMount(target ? 'mount' : null, target ? target.thing.kind : undefined);
     ui.setFlourish(playerCanShowMove(player, mode !== 'foot'));
     ui.setSpeed(mode === 'foot' ? null : (mode === 'heli' ? heliStatus(heli).speed : player.speed) * 3.6);
+    ui.setJump(mode === 'foot');
 
     animateFloaters(world.floaters, time);
     engine.update(dt); // steps the engine sims (traffic, crowd, flock, blinking faces)
     ambient.update(dt);
     posePlayer(player, dt, riding ? bike : null, aboard); // after the engine: a playing clip has been sampled by now
 
-    const view = updateFollowCamera(cam, dt, player, FOLLOW_RATE[mode], groundHeight, CAMERA_RIGS[mode]);
+    const rig = mode === 'foot' && playerSprinting(player) ? CAMERA_RIGS.sprint : CAMERA_RIGS[mode];
+    const view = updateFollowCamera(cam, dt, player, FOLLOW_RATE[mode], groundHeight, rig);
     camEntity.transform.setPosition(view.position[0], view.position[1], view.position[2]);
     camera.lookAtTarget = view.target;
     // Shadows stay centred on the ground under an aircraft, and the haze opens up with height.
@@ -269,6 +300,7 @@ async function main() {
     mount,
     placePlayer: (x, z) => placePlayer(player, x, z, player.yaw),
     toggleMount,
+    jump,
     nextFilter,
     showMove,
   };

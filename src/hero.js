@@ -7,6 +7,7 @@
 //   - solveTwoBoneIk3D places thigh/shin and upper arm/forearm on those footholds, on the bicycle's
 //     pedals and grips, and on the arm-swing targets.
 //   - evaluateVitalityWave3D is the breathing waveform.
+//   - a jump is posed the same way: the trunk from numbers, the legs and arms by IK (no clip).
 //   - Animator plays the combat clips for the "show a move" action.
 // The spine, the foot levelling and the cross-fade between sources are the only bone maths written here.
 import {
@@ -21,7 +22,7 @@ import {
 import { loadGltfIntoScene, normalizeCharacterEntity3D } from '@holtjs/stage/gltf';
 import { BIKE_FIT } from './logic/bikefit.js';
 import { GAIT, advanceStride, createStride, hipCeiling, hipDropFor, strideFor } from './logic/gait.js';
-import { ridingPose, standingPose } from './logic/pose.js';
+import { airPose, crouchDrop, ridingPose, standingPose } from './logic/pose.js';
 
 export const HERO_ASSET = 'assets/cozy28_combat_stage.glb';
 export const HERO_HEIGHT = 1.4;
@@ -130,6 +131,7 @@ export async function createHero(scene, glbBytes, { groundAt = () => 0 } = {}) {
     time: 0,
     walk: 0,
     effort: 0,
+    sprint: 0,
     drop: 0.012,
     blend: null,
     last: [0, 0],
@@ -304,15 +306,17 @@ function stepFeet(hero, dt, inp, fromPhase, toPhase) {
 function poseOnFoot(hero, dt, inp) {
   const { gait, stride, metrics: m } = hero;
   const fromPhase = stride.phase;
-  const step = advanceStride(stride, dt, inp.distance, inp.turn);
+  const sprint = inp.sprint || 0;
+  const step = advanceStride(stride, dt, inp.distance, inp.turn, sprint);
   // Setting off again releases the parked feet into the swing arc: soften that hand-over.
   if (stride.resumed && !hero.blend) beginBlend(hero, 0.12);
   restoreBind(hero);
 
   const speed = dt > 0 ? inp.distance / dt : 0;
-  const sp = strideFor(speed);
+  const sp = strideFor(speed, sprint);
   hero.walk += ((stride.moving ? 1 : 0) - hero.walk) * Math.min(1, dt * 9);
   hero.effort += ((stride.moving ? sp.u : 0) - hero.effort) * Math.min(1, dt * 6);
+  hero.sprint += ((stride.moving ? sprint : 0) - hero.sprint) * Math.min(1, dt * 6);
   if (step) {
     gait.strideLength = sp.strideLength;
     gait.stepHeight = sp.stepHeight;
@@ -321,11 +325,16 @@ function poseOnFoot(hero, dt, inp) {
   }
   const soles = gait.legStates.map((leg, i) => (stride.held[i] ? leg.plantedWorldPos : leg.currentFootWorldPos));
 
-  const pose = standingPose(hero.time, stride.phase, hero.walk, hero.effort, breathAt(hero.time));
+  const pose = standingPose(hero.time, stride.phase, hero.walk, hero.effort, breathAt(hero.time), hero.sprint);
   // Bend the knees enough for the stride in use, then never stand taller than a planted foot allows.
-  const wantDrop = lerp(0.012, hipDropFor(lerp(GAIT.strideSlow, GAIT.strideFast, hero.effort), m.legLength), hero.walk);
+  const strideInUse = lerp(lerp(GAIT.strideSlow, GAIT.strideFast, hero.effort), GAIT.strideSprint, hero.sprint);
+  const wantDrop = lerp(0.012, hipDropFor(strideInUse, m.legLength), hero.walk);
   hero.drop += (wantDrop - hero.drop) * Math.min(1, dt * 10);
-  let hipY = m.hipHeight - hero.drop + pose.hips.dy;
+  // Winding up for a jump and absorbing a landing are a deeper knee bend with the trunk folding over it.
+  const crouch = inp.crouch || 0;
+  pose.spine.pitch += 0.22 * crouch;
+  pose.head.pitch -= 0.12 * crouch;
+  let hipY = m.hipHeight - hero.drop + pose.hips.dy - crouchDrop(crouch) * m.legLength;
   for (let i = 0; i < 2; i++) {
     const leg = gait.legStates[i];
     if (!stride.held[i] && !leg.inStance) continue;
@@ -336,12 +345,31 @@ function poseOnFoot(hero, dt, inp) {
   poseTrunk(hero, pose, hipY);
   for (let i = 0; i < 2; i++) {
     placeLeg(hero, i, soles[i], [SIDE[i] * 0.04, 0.05, 0.6]);
-    const arm = i === 0 ? pose.armL : pose.armR;
-    const len = Math.hypot(arm.dir[0], arm.dir[1], arm.dir[2]);
-    const reach = (m.arm * arm.straight) / len;
-    const shoulder = hero.joints[ARMS[i][0]].transform.getWorldPosition();
-    const d = toWorldDir(hero, [arm.dir[0] * reach, arm.dir[1] * reach, arm.dir[2] * reach]);
-    placeArm(hero, i, [shoulder[0] + d[0], shoulder[1] + d[1], shoulder[2] + d[2]], [SIDE[i] * 0.25, -0.2, -1]);
+    swingArm(hero, i, i === 0 ? pose.armL : pose.armR);
+  }
+}
+
+/** IK one arm along a pose's wrist direction (see standingPose). */
+function swingArm(hero, i, arm) {
+  const len = Math.hypot(arm.dir[0], arm.dir[1], arm.dir[2]);
+  const reach = (hero.metrics.arm * arm.straight) / len;
+  const shoulder = hero.joints[ARMS[i][0]].transform.getWorldPosition();
+  const d = toWorldDir(hero, [arm.dir[0] * reach, arm.dir[1] * reach, arm.dir[2] * reach]);
+  placeArm(hero, i, [shoulder[0] + d[0], shoulder[1] + d[1], shoulder[2] + d[2]], [SIDE[i] * 0.25, -0.2, -1]);
+}
+
+/** Off the ground: nothing to plant the feet on, so they hang from the hips where the pose puts them. */
+function poseInAir(hero, dt, inp) {
+  const m = hero.metrics;
+  restoreBind(hero);
+  hero.walk += (0 - hero.walk) * Math.min(1, dt * 9);
+  const pose = airPose(hero.time, inp.rise || 0, inp.clearance ?? 1);
+  poseTrunk(hero, pose, m.hipHeight - 0.012);
+  const o = hero.anchor.transform.position;
+  for (let i = 0; i < 2; i++) {
+    const s = toWorldDir(hero, [SIDE[i] * (m.hipX + pose.feet.spread), pose.feet.lift[i] * m.legLength, pose.feet.fore]);
+    placeLeg(hero, i, [o[0] + s[0], o[1] + s[1], o[2] + s[2]], [SIDE[i] * 0.06, 0.05, 0.6]);
+    swingArm(hero, i, i === 0 ? pose.armL : pose.armR);
   }
 }
 
@@ -363,7 +391,10 @@ function poseRiding(hero, dt, bike) {
 /**
  * Pose the hero for this frame. Call after `engine.update(dt)` (the Animator has then written the clip
  * pose, if one is playing) and before rendering.
- *   inp.mode 'foot': { x, y, z, yaw, distance, dx, dz, turn }  ground pose, and the move (m) and signed yaw change (rad) this frame
+ *   inp.mode 'foot': { x, y, z, yaw, distance, dx, dz, turn }  ground pose, and the move (m) and signed yaw change (rad) this frame;
+ *                    optional sprint (0..1 sprint blend) and crouch (0..1 jump wind-up / landing)
+ *   inp.mode 'air':  { x, y, z, yaw, dx, dz, rise, clearance }  jumping or falling: vertical speed as a fraction of the
+ *                    take-off speed, and metres of air under the soles
  *   inp.mode 'bike': { bike }                                  the bicycle from src/bike.js
  *   inp.mode 'clip': { x, y, z, yaw }                          a combat clip started by startHeroClip
  */
@@ -371,7 +402,10 @@ export function updateHero(hero, dt, inp) {
   hero.time += dt;
   const t = hero.anchor.transform;
   const changed = inp.mode !== hero.mode;
-  if (changed && hero.mode !== 'none' && inp.mode !== 'clip') beginBlend(hero, 0.22);
+  if (changed && hero.mode !== 'none' && inp.mode !== 'clip') {
+    // Leaving the ground and coming back to it are quick; everything else eases over.
+    beginBlend(hero, inp.mode === 'air' ? 0.1 : hero.mode === 'air' ? 0.14 : 0.22);
+  }
   hero.mode = inp.mode;
 
   if (inp.mode === 'bike') {
@@ -388,6 +422,9 @@ export function updateHero(hero, dt, inp) {
       hero.last = [inp.x, inp.z];
       if (changed || jumped) resetFeet(hero);
       poseOnFoot(hero, dt, inp);
+    } else if (inp.mode === 'air') {
+      hero.last = [inp.x, inp.z];
+      poseInAir(hero, dt, inp);
     }
   }
   applyBlend(hero, dt);

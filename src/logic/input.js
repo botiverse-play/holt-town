@@ -18,7 +18,29 @@ export const ACTION_KEYS = {
   KeyG: 'flourish',
   KeyQ: 'camLeft',
   KeyR: 'camRight',
+  // On foot. In the helicopter the same key is held to climb (FLIGHT_KEYS), and the press is ignored.
+  Space: 'jump',
 };
+
+/** Held on foot to sprint (and on the bicycle to pedal harder). In the helicopter the same keys descend. */
+export const SPRINT_KEYS = ['ShiftLeft', 'ShiftRight'];
+/** A touch stick pushed past this fraction of its travel sprints; full walking speed is reached at it. */
+export const SPRINT_RING = 0.9;
+
+/**
+ * On-foot (and bicycle) input from the two stick sources: { stick, sprint }.
+ * Keyboard: Shift sprints while a direction is held. Touch: the outer ring of the stick sprints, and
+ * the travel inside it is stretched so the ring's edge is still full walking speed.
+ */
+export function footInput(keyStick, touchStick, held) {
+  const k = Math.hypot(keyStick.x, keyStick.y);
+  const t = Math.hypot(touchStick.x, touchStick.y);
+  if (t > k) {
+    const gain = Math.min(1, t / SPRINT_RING) / t;
+    return { stick: { x: touchStick.x * gain, y: touchStick.y * gain }, sprint: t > SPRINT_RING };
+  }
+  return { stick: keyStick, sprint: k > 0 && SPRINT_KEYS.some((code) => held.has(code)) };
+}
 
 /** Keys that only do something in the helicopter. */
 const FLIGHT_KEYS = {

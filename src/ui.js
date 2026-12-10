@@ -1,10 +1,12 @@
-// The only UI: one fading hint line, a three-button row at the screen edge (plus two more while
-// flying), the loading veil.
+// The only UI: one fading hint line, a three-button row at the screen edge (plus a jump button on
+// touch screens and two more while flying), the loading veil.
 export function createUi() {
   const hint = document.getElementById('hint');
   const mountBtn = document.getElementById('btn-mount');
   const photoBtn = document.getElementById('btn-photo');
   const flourishBtn = document.getElementById('btn-flourish');
+  const jumpBtn = document.getElementById('btn-jump');
+  const buttons = document.getElementById('buttons');
   const veil = document.getElementById('veil');
   const lift = document.getElementById('lift');
   const drive = document.getElementById('drive');
@@ -23,6 +25,10 @@ export function createUi() {
   }
 
   const touch = () => window.matchMedia('(pointer: coarse)').matches;
+  // The jump button exists on touch screens only (or as soon as a finger lands); a keyboard has Space.
+  const showTouch = () => buttons.classList.add('touch');
+  if (touch()) showTouch();
+  window.addEventListener('touchstart', showTouch, { once: true, passive: true });
   // Button label per kind of thing: [get in, get out].
   const WORDS = { bike: ['骑车', '下车'], car: ['上车', '下车'], heli: ['登机', '离机'] };
   let lastMount = '';
@@ -71,6 +77,15 @@ export function createUi() {
     onMount: (fn) => mountBtn.addEventListener('click', fn),
     onPhoto: (fn) => photoBtn.addEventListener('click', fn),
     onFlourish: (fn) => flourishBtn.addEventListener('click', fn),
+    /** Jump on press, not on release. */
+    onJump: (fn) =>
+      jumpBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        if (!jumpBtn.disabled) fn();
+      }),
+    setJump(enabled) {
+      if (jumpBtn.disabled === enabled) jumpBtn.disabled = !enabled;
+    },
     setFlourish(enabled) {
       if (flourishBtn.disabled === enabled) flourishBtn.disabled = !enabled;
     },
@@ -78,8 +93,8 @@ export function createUi() {
       veil.classList.add('gone');
       say(
         touch()
-          ? '摇杆移动 · 拖动转视角 · 黄色光柱下有车，最高的光柱是直升机'
-          : 'WASD 移动 · 拖动转视角 · 黄色光柱下按 E：骑车、开车、开直升机（最高的光柱）· G 耍一套 · P 滤镜',
+          ? '摇杆移动，推到底冲刺 ·「跳」能上矮台 · 拖动转视角 · 黄色光柱下有车，最高的是直升机'
+          : 'WASD 移动 · Shift 冲刺 · Space 跳 · 拖动转视角 · 黄色光柱下按 E 骑车、开车、开直升机 · G 耍一套 · P 滤镜',
         9,
       );
     },

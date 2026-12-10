@@ -57,3 +57,44 @@ test('Space is the handbrake in a car', async () => {
   assert.equal(keysToHandbrake(new Set(['Space', 'KeyW'])), 1);
   assert.equal(keysToHandbrake(new Set(['KeyW'])), 0);
 });
+
+test('Shift sprints on foot only while a direction is held, and descends in the helicopter', async () => {
+  const { footInput, keysToFlight, flightInput, ACTION_KEYS } = await import('../src/logic/input.js');
+  const none = { x: 0, y: 0 };
+  const held = new Set(['KeyW', 'ShiftLeft']);
+  // On foot: the stick is untouched, the sprint flag is set.
+  assert.deepEqual(footInput(keysToStick(held), none, held), { stick: { x: 0, y: 1 }, sprint: true });
+  assert.equal(footInput(keysToStick(new Set(['KeyW'])), none, new Set(['KeyW'])).sprint, false);
+  assert.equal(footInput(none, none, new Set(['ShiftRight'])).sprint, false, 'standing still is not a sprint');
+  assert.equal(footInput(keysToStick(new Set(['KeyA', 'ShiftRight'])), none, new Set(['KeyA', 'ShiftRight'])).sprint, true);
+  // In the helicopter the same keys mean what they always meant: Shift down, Space up, no sprint anywhere.
+  assert.deepEqual(keysToFlight(held), { climb: -1, bank: 0 });
+  assert.deepEqual(keysToFlight(new Set(['Space'])), { climb: 1, bank: 0 });
+  const pilot = flightInput(keysToStick(held), keysToFlight(held));
+  assert.deepEqual(pilot, { climb: -1, forward: 1, turn: 0, bank: 0 });
+  // Space is also the jump press; the game ignores it unless on foot.
+  assert.equal(ACTION_KEYS.Space, 'jump');
+});
+
+test('touch: the outer ring of the stick sprints, and its edge is full walking speed', async () => {
+  const { footInput, SPRINT_RING } = await import('../src/logic/input.js');
+  const none = { x: 0, y: 0 };
+  const keys = new Set();
+  const at = (len) => footInput(none, { x: 0, y: len }, keys);
+  assert.equal(SPRINT_RING, 0.9);
+  assert.equal(at(0.95).sprint, true);
+  assert.equal(at(1).sprint, true);
+  assert.equal(at(0.9).sprint, false);
+  assert.equal(at(0.5).sprint, false);
+  near(at(0.9).stick.y, 1);
+  near(at(1).stick.y, 1);
+  near(at(0.45).stick.y, 0.5);
+  // Direction is kept.
+  const d = footInput(none, { x: 0.6, y: 0.8 }, keys);
+  near(d.stick.x, 0.6);
+  near(d.stick.y, 0.8);
+  assert.equal(d.sprint, true);
+  // Shift does nothing to a touch stick, and the keyboard wins when pushed harder.
+  assert.equal(footInput(none, { x: 0, y: 0.5 }, new Set(['ShiftLeft'])).sprint, false);
+  assert.deepEqual(footInput({ x: 0, y: 1 }, { x: 0.3, y: 0 }, keys), { stick: { x: 0, y: 1 }, sprint: false });
+});

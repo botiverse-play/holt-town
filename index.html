@@ -96,6 +96,13 @@
       #buttons button:not(:disabled):active {
         background: rgba(20, 28, 40, 0.7);
       }
+      #btn-jump {
+        display: none;
+      }
+      #buttons.touch #btn-jump {
+        display: block;
+        touch-action: none;
+      }
       #lift {
         position: absolute;
         right: calc(10px + env(safe-area-inset-right));
@@ -260,6 +267,7 @@
       </div>
       <div id="speedo" aria-label="速度"><b id="speedo-value">0</b><span>km/h</span></div>
       <div id="buttons">
+        <button type="button" id="btn-jump" tabindex="-1" aria-label="跳跃">跳</button>
         <button type="button" id="btn-mount" disabled>骑车</button>
         <button type="button" id="btn-flourish">耍一套</button>
         <button type="button" id="btn-photo">滤镜</button>

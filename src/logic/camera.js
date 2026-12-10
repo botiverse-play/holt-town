@@ -7,6 +7,7 @@ export const BASE_DISTANCE = 6.4;
 /** How the camera frames each thing the player can be in: distance (m) and extra downward tilt (rad). */
 export const CAMERA_RIGS = {
   foot: { distance: BASE_DISTANCE, raise: 0 },
+  sprint: { distance: BASE_DISTANCE + 1.1, raise: 0 },
   bike: { distance: BASE_DISTANCE, raise: 0 },
   car: { distance: 10.5, raise: 0.06 },
   heli: { distance: 19, raise: 0.2 },

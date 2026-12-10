@@ -2,7 +2,7 @@
 // The joystick maths is the engine's own pure helper; the engine's VirtualJoystick class itself
 // needs the 2D game runtime, so the DOM part lives here.
 import { computeJoystickVector } from '@holtjs/stage/joystick';
-import { ACTION_KEYS, keysToFlight, keysToHandbrake, keysToStick, mergeSticks } from './logic/input.js';
+import { ACTION_KEYS, footInput, keysToFlight, keysToHandbrake, keysToStick, mergeSticks } from './logic/input.js';
 
 const STICK_RADIUS = 52;
 
@@ -20,7 +20,7 @@ export function createInput({ host, stickEl, knobEl, liftUpEl, liftDownEl, handb
   });
   window.addEventListener('keyup', (e) => {
     held.delete(e.code);
-    // Space is a flight key: it must never "click" whichever button was used last.
+    // Space jumps and climbs: it must never "click" whichever button was used last.
     if (e.code === 'Space') e.preventDefault();
   });
   window.addEventListener('blur', () => {
@@ -122,6 +122,10 @@ export function createInput({ host, stickEl, knobEl, liftUpEl, liftDownEl, handb
     /** Current move stick: x right, y forward, length <= 1. */
     stick() {
       return mergeSticks(keysToStick(held), touchStick);
+    },
+    /** On foot and on the bicycle: { stick, sprint } (Shift, or the touch stick pushed to its outer ring). */
+    foot() {
+      return footInput(keysToStick(held), touchStick, held);
     },
     /** Helicopter extras: { climb, bank } from the keys, and the held 升 / 降 button (-1, 0, 1). */
     flight() {

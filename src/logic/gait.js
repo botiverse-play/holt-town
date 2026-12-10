@@ -12,6 +12,10 @@ export const GAIT = {
   strideSlow: 0.6,
   strideFast: 1.0,
   topSpeed: 3.6,
+  /** Sprinting: top speed and the stride it is run with. Longer and quicker than the jog (4.8 against 3.6 cycles a second). */
+  sprintSpeed: 5.76,
+  strideSprint: 1.2,
+  liftSprint: 0.15,
   /** Foot clearance at mid-swing. */
   liftSlow: 0.045,
   liftFast: 0.11,
@@ -29,14 +33,23 @@ const clamp01 = (v) => Math.max(0, Math.min(1, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 const wrap01 = (v) => ((v % 1) + 1) % 1;
 
-/** Stride length and foot lift for a ground speed. */
-export function strideFor(speed) {
+/**
+ * Stride length and foot lift for a ground speed. `sprint` (0..1) is how far the pace has opened up from
+ * the jog to the sprint: it is a decision of whoever moves the body, not something read off the speed.
+ */
+export function strideFor(speed, sprint = 0) {
   const u = clamp01(Math.abs(speed) / GAIT.topSpeed);
+  const k = clamp01(sprint);
   return {
     u,
-    strideLength: lerp(GAIT.strideSlow, GAIT.strideFast, u),
-    stepHeight: lerp(GAIT.liftSlow, GAIT.liftFast, u),
+    strideLength: lerp(lerp(GAIT.strideSlow, GAIT.strideFast, u), GAIT.strideSprint, k),
+    stepHeight: lerp(lerp(GAIT.liftSlow, GAIT.liftFast, u), GAIT.liftSprint, k),
   };
+}
+
+/** How far a pace (the top speed in use, m/s) is from the jog toward the sprint, 0..1. */
+export function sprintBlend(pace) {
+  return clamp01((pace - GAIT.topSpeed) / (GAIT.sprintSpeed - GAIT.topSpeed));
 }
 
 /** Local phase of leg `i` in [0, 1): stance while < duty, swing after. */
@@ -58,16 +71,17 @@ export function createStride() {
  * `distance` is the ground distance covered this frame (m), `turn` the yaw change (rad).
  * Sets `state.moving`, `state.held[i]` (foot parked under the hips: ignore the swing arc) and
  * `state.resumed` (true on the frame the hero sets off again).
+ * `sprint` is the sprint blend (see `strideFor`).
  * Returns true when the gait has to be stepped this frame (false = fully at rest).
  */
-export function advanceStride(state, dt, distance, turn = 0) {
+export function advanceStride(state, dt, distance, turn = 0, sprint = 0) {
   const travel = Math.abs(distance) + Math.abs(turn) * GAIT.turnRadius;
   const moving = dt > 0 && travel / dt > GAIT.movingSpeed;
   state.resumed = moving && !state.moving;
   state.moving = moving;
   if (moving) {
     const speed = Math.abs(distance) / dt;
-    state.phase = wrap01(state.phase + travel / strideFor(speed).strideLength);
+    state.phase = wrap01(state.phase + travel / strideFor(speed, sprint).strideLength);
     state.held[0] = false;
     state.held[1] = false;
     return true;

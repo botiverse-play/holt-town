@@ -96,6 +96,121 @@ test('walk at top speed: a planted foot does not slide, knees bend forward, hips
   assert.ok(pos('Head')[1] > 0.7);
 });
 
+test('sprint: at 1.6 times the walk a planted foot still does not slide, on longer and quicker strides', () => {
+  const run = (speed, sprint, frames) => {
+    for (let i = 0; i < 30; i++) frame(still(0, hero.anchor.transform.position[2]));
+    let z = hero.anchor.transform.position[2];
+    const d = speed * DT;
+    const planted = [null, null];
+    const out = { slip: 0, miss: 0, steps: 0, hipMin: 9, hipMax: 0, kneeBack: 0, lean: 0, swing: 0, distance: 0 };
+    for (let f = 0; f < frames; f++) {
+      z += d;
+      frame({ mode: 'foot', x: 0, y: 0, z, yaw: 0, distance: d, dx: 0, dz: d, turn: 0, sprint });
+      if (f < 40) continue;
+      out.distance += d;
+      out.hipMin = Math.min(out.hipMin, pos('Hips')[1]);
+      out.hipMax = Math.max(out.hipMax, pos('Hips')[1]);
+      out.lean = Math.max(out.lean, pos('Head')[2] - pos('Hips')[2]);
+      const sh = pos('UpperArm_L');
+      const hand = pos('Hand_L');
+      out.swing = Math.max(out.swing, Math.abs(Math.atan2(hand[2] - sh[2], sh[1] - hand[1])));
+      ['Foot_L', 'Foot_R'].forEach((foot, i) => {
+        const leg = hero.gait.legStates[i];
+        const p = pos(foot);
+        if (!leg.inStance) {
+          if (planted[i]) out.steps++;
+          planted[i] = null;
+          return;
+        }
+        out.miss = Math.max(out.miss, hero.ik.foot[i]);
+        if (planted[i]) out.slip = Math.max(out.slip, Math.hypot(p[0] - planted[i][0], p[2] - planted[i][2]));
+        else planted[i] = p;
+        const knee = pos(i ? 'Shin_R' : 'Shin_L');
+        const hip = pos(i ? 'Thigh_R' : 'Thigh_L');
+        const t = (knee[1] - p[1]) / (hip[1] - p[1]);
+        out.kneeBack = Math.min(out.kneeBack, knee[2] - (p[2] + (hip[2] - p[2]) * t));
+      });
+    }
+    return out;
+  };
+  const jog = run(GAIT.topSpeed, 0, 300);
+  const sprint = run(GAIT.sprintSpeed, 1, 300);
+  assert.ok(Math.abs(GAIT.sprintSpeed / GAIT.topSpeed - 1.6) < 1e-9);
+  assert.ok(sprint.steps >= 30, `took ${sprint.steps} steps`);
+  assert.ok(sprint.slip < 0.004, `stance foot slid ${sprint.slip} m`);
+  assert.ok(sprint.miss < 0.004, `stance foot missed its foothold by ${sprint.miss} m`);
+  assert.ok(sprint.kneeBack > -0.005, 'no backward knees');
+  assert.ok(sprint.hipMax - sprint.hipMin < 0.06, `hips bob ${sprint.hipMax - sprint.hipMin} m`);
+  assert.ok(sprint.hipMin > hero.metrics.hipHeight * 0.7, 'a run, not a squat');
+  // Longer strides (metres per step) taken faster (steps per second), leaning further, arms swinging wider.
+  const perStep = (o) => o.distance / o.steps;
+  assert.ok(perStep(sprint) > perStep(jog) * 1.12, `${perStep(jog)} m a step jogging, ${perStep(sprint)} sprinting`);
+  assert.ok(sprint.steps > jog.steps * 1.2, `${jog.steps} steps jogging, ${sprint.steps} sprinting in the same time`);
+  assert.ok(sprint.lean > jog.lean + 0.02, `lean ${jog.lean} -> ${sprint.lean}`);
+  assert.ok(sprint.swing > jog.swing * 1.1, `arm swing ${jog.swing} -> ${sprint.swing} rad`);
+  // Easing into the sprint and out of it again does not slide a foot either.
+  for (let i = 0; i < 30; i++) frame(still(0, hero.anchor.transform.position[2]));
+  let z = hero.anchor.transform.position[2];
+  const planted = [null, null];
+  let slip = 0;
+  for (let f = 0; f < 360; f++) {
+    const k = Math.max(0, Math.min(1, f < 180 ? (f - 60) / 20 : (240 - f) / 20));
+    const d = (GAIT.topSpeed + (GAIT.sprintSpeed - GAIT.topSpeed) * k) * DT;
+    z += d;
+    frame({ mode: 'foot', x: 0, y: 0, z, yaw: 0, distance: d, dx: 0, dz: d, turn: 0, sprint: k });
+    if (f < 40) continue;
+    ['Foot_L', 'Foot_R'].forEach((foot, i) => {
+      if (!hero.gait.legStates[i].inStance) return void (planted[i] = null);
+      const p = pos(foot);
+      if (planted[i]) slip = Math.max(slip, Math.hypot(p[0] - planted[i][0], p[2] - planted[i][2]));
+      else planted[i] = p;
+    });
+  }
+  assert.ok(slip < 0.004, `changing pace slid a foot ${slip} m`);
+});
+
+test('jump: crouch, extend, tuck, land, all through the IK rig', () => {
+  const at = (extra) => ({ mode: 'foot', x: 0, y: 0, z: 0, yaw: 0, distance: 0, dx: 0, dz: 0, turn: 0, ...extra });
+  for (let i = 0; i < 40; i++) frame(at());
+  const standHips = pos('Hips')[1];
+  const hipsAbove = (y) => pos('Hips')[1] - y;
+  const soleGap = (y) => Math.min(pos('Foot_L')[1], pos('Foot_R')[1]) - hero.metrics.ankleHeight - y;
+  // Crouch: the hips sink, the feet stay where they are.
+  for (let i = 0; i < 6; i++) frame(at({ crouch: (i + 1) / 6 }));
+  assert.ok(standHips - pos('Hips')[1] > 0.06, `crouched ${standHips - pos('Hips')[1]} m`);
+  assert.ok(Math.abs(soleGap(0)) < 0.004 && Math.max(...hero.ik.foot) < 0.004, 'feet still on the ground');
+  // Flight, with the numbers of the real arc: y = v t - g t^2 / 2 for a 1.7 m apex.
+  const g = 22;
+  const v0 = Math.sqrt(2 * g * 1.7);
+  const air = (t) => ({ mode: 'air', x: 0, y: v0 * t - (g * t * t) / 2, z: 0, yaw: 0, dx: 0, dz: 0, rise: (v0 - g * t) / v0, clearance: v0 * t - (g * t * t) / 2 });
+  let gapAtPush = null;
+  let gapAtApex = null;
+  let handsUp = -9;
+  let worst = 0;
+  const total = (2 * v0) / g;
+  for (let t = DT; t < total; t += DT) {
+    const inp = air(t);
+    frame(inp);
+    worst = Math.max(worst, ...hero.ik.foot, ...hero.ik.hand);
+    // (the first tenth of a second is the cross-fade out of the crouch)
+    assert.ok(soleGap(inp.y) > (t > 0.12 ? -0.006 : -0.03), `a foot hangs below the body's lowest point by ${-soleGap(inp.y)} m at t=${t}`);
+    if (t > 0.12) assert.ok(Math.abs(hipsAbove(inp.y) - standHips) < 0.03, `the hips ride the arc: ${hipsAbove(inp.y)} against ${standHips} at t=${t}`);
+    if (Math.abs(t - 0.15) < DT / 2) gapAtPush = soleGap(inp.y);
+    if (Math.abs(t - total / 2) < DT / 2) gapAtApex = Math.max(pos('Foot_L')[1], pos('Foot_R')[1]) - hero.metrics.ankleHeight - inp.y;
+    if (t < 0.25) handsUp = Math.max(handsUp, pos('Hand_L')[1] - pos('UpperArm_L')[1]);
+  }
+  assert.ok(worst < 0.01, `IK missed a target by ${worst} m`);
+  assert.ok(gapAtPush < 0.03, `legs extended on the way up (soles ${gapAtPush} m up)`);
+  assert.ok(gapAtApex > 0.1, `knees tucked at the top (a sole ${gapAtApex} m up)`);
+  assert.ok(handsUp > 0, 'arms thrown up with the push');
+  assert.ok(soleGap(air(total - DT).y) < 0.03, 'legs down again at touchdown');
+  // Landing: back to the ground pose, crouched, then standing as before.
+  for (let i = 0; i < 14; i++) frame(at({ crouch: 1 - i / 14 }));
+  for (let i = 0; i < 30; i++) frame(at());
+  assert.ok(Math.abs(soleGap(0)) < 0.004, 'feet planted');
+  assert.ok(Math.abs(pos('Hips')[1] - standHips) < 0.01, 'standing as tall as before');
+});
+
 test('stopping: the feet come home within a second', () => {
   const z = pos('Hips')[2];
   let frames = 0;
