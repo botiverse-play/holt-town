@@ -13,6 +13,7 @@ export function createUi() {
     hintTimer = setTimeout(() => hint.classList.remove('on'), seconds * 1000);
   }
 
+  const touch = () => window.matchMedia('(pointer: coarse)').matches;
   let lastMount = '';
   function setMount(action) {
     const key = action || '';
@@ -20,6 +21,7 @@ export function createUi() {
     lastMount = key;
     mountBtn.disabled = !action;
     mountBtn.textContent = action === 'dismount' ? '下车' : '骑车';
+    if (action === 'mount') say(touch() ? '点「骑车」上车' : '按 E 骑车', 5);
   }
 
   return {
@@ -30,7 +32,7 @@ export function createUi() {
     ready() {
       veil.classList.add('gone');
       const touch = window.matchMedia('(pointer: coarse)').matches;
-      say(touch ? '摇杆移动 · 拖动转视角' : 'WASD 移动 · 拖动转视角 · E 骑车 · P 滤镜', 7);
+      say(touch ? '摇杆移动 · 拖动转视角 · 黄色箭头下是自行车' : 'WASD 移动 · 拖动转视角 · 走到黄色箭头下按 E 骑车 · P 滤镜', 9);
     },
   };
 }
