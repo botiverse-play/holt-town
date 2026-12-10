@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
     <title>Holt Town · 霍尔特小镇</title>
-    <meta name="description" content="一座可以散步和骑车的 3D 小镇，全部由 @holtjs/stage 引擎程序化生成。" />
+    <meta name="description" content="一座可以散步和骑车的 3D 小镇，场景由 @holtjs/stage 引擎程序化生成。" />
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%237db7e8'/%3E%3Cpath d='M10 46h44v8H10z' fill='%236fa554'/%3E%3Cpath d='M18 46V30l10-8 10 8v16z' fill='%23f6efe0'/%3E%3Cpath d='M15 31l13-11 13 11' stroke='%23c2452d' stroke-width='4' fill='none' stroke-linecap='round'/%3E%3Ccircle cx='47' cy='18' r='6' fill='%23ffd766'/%3E%3C/svg%3E"
@@ -13,6 +13,7 @@
       {
         "imports": {
           "@holtjs/stage/entity": "./vendor/stage/entity.js",
+          "@holtjs/stage/gltf": "./vendor/stage/gltf.js",
           "@holtjs/stage/pbr3d": "./vendor/stage/pbr3d.js",
           "@holtjs/stage/joystick": "./vendor/stage/joystick.js"
         }
@@ -147,6 +148,7 @@
       <div id="stick" aria-hidden="true"><div id="knob"></div></div>
       <div id="buttons">
         <button type="button" id="btn-mount" disabled>骑车</button>
+        <button type="button" id="btn-flourish">耍一套</button>
         <button type="button" id="btn-photo">滤镜</button>
       </div>
       <div id="veil">小镇搭建中…</div>

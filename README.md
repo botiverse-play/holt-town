@@ -1,9 +1,26 @@
 # Holt Town · 霍尔特小镇
 
 A small explorable 3D town that runs in the browser. It is the acceptance game for the
-[`@holtjs/stage`](https://www.npmjs.com/package/@holtjs/stage) engine: every building, prop, vehicle,
-character, texture and animation is generated procedurally at run time by the engine — the repository
-contains no model, image or audio files.
+[`@holtjs/stage`](https://www.npmjs.com/package/@holtjs/stage) engine: the town itself is generated procedurally
+at run time by the engine, and the player is a skinned glTF character driven without walk or idle clips.
+
+> **Non-commercial demo.** The repository bundles one third-party asset, the player character
+> `assets/cozy28_combat_stage.glb`, adapted from [`tettat/hajimi-3d-lab`](https://github.com/tettat/hajimi-3d-lab)
+> under **CC BY-NC 4.0**. See [`CREDITS.md`](./CREDITS.md) and [`LICENSE`](./LICENSE).
+
+## What is procedural and what is not
+
+| | Source |
+|---|---|
+| Buildings, props, vehicles, trees, rocks, terrain, water, sky, all their textures | procedural (engine kits and generators, built at run time) |
+| Bicycle | procedural (assembled from engine primitives in `src/bike.js`) |
+| Ambient pedestrians, including their faces and walk | procedural (`src/character.js`, engine primitives + composed face decals) |
+| Traffic, pedestrian and bird movement | procedural (engine simulations) |
+| Player character: mesh, skeleton (18 joints), textures | **bundled asset** `assets/cozy28_combat_stage.glb` (CC BY-NC 4.0) |
+| Player's twelve combat moves (the `G` action) | **bundled asset**: motion-capture clips inside the same file |
+| Player's idle, walk and bicycle-riding motion | procedural: the asset has no such clips, so `src/hero.js` poses the skeleton every frame with the engine's gait and inverse-kinematics solvers |
+
+There are no other model, image or audio files in the repository.
 
 ## What is in it
 
@@ -13,8 +30,9 @@ contains no model, image or audio files.
   market, urban block, pagoda garden, dojo, conservatory, archive, harbour, railway station, roadside stop,
   forge, old fort (siege), observatory, camp, civic corner, quarry and airship port; service vehicles drive
   the streets.
-- A chibi player character with a composed face, third-person follow camera.
-- A bicycle you can ride.
+- A skinned chibi player character with a third-person follow camera. It breathes and shifts its weight when
+  standing, strides in step with the ground it actually covers, and can show off twelve combat moves on the spot.
+- A small-wheeled bicycle you can ride: the rider sits on the saddle, holds the grips and pedals with the crank.
 - Ambient life from the engine's simulations: signalled traffic, pedestrians who wait at the zebra crossings,
   and a flock of gulls over the harbour.
 - Photo mode: cycle through the engine's stylized post-processing filters.
@@ -26,6 +44,7 @@ contains no model, image or audio files.
 | Move | `W` `A` `S` `D` or arrow keys | on-screen joystick |
 | Look around | drag, or `Q` / `R` | drag |
 | Mount / dismount the bicycle (stand next to it) | `E` or `F` | 骑车 / 下车 button |
+| Show a combat move (on foot, standing still; press again for the next one; moving cancels) | `G` | 耍一套 button |
 | Photo filter | `P` | 滤镜 button |
 
 On the bicycle: `W` pedals, `S` brakes, `A` / `D` steer.
@@ -52,8 +71,10 @@ The engine build is vendored in `vendor/stage` (version in `vendor/stage/VERSION
 
 ## Tests
 
-Pure game logic (layout, collision, input mapping, mount state machine, camera, filter cycle) is unit-tested
-with Node's built-in runner; the layout tests measure the real engine-generated geometry.
+Pure game logic (layout, collision, input mapping, mount state machine, camera, filter cycle, stride phase,
+action state, poses, bicycle fit) is unit-tested with Node's built-in runner; the layout tests measure the real
+engine-generated geometry, and `test/hero.test.mjs` runs the character rig against the real engine build and
+the real asset (feet stay planted while walking, feet and hands stay on the pedals and grips while riding).
 
 ```sh
 node --test 'test/*.test.mjs'
@@ -63,22 +84,27 @@ node scripts/smoke.mjs --chrome /path/to/chrome   # headless boot check: fails o
 ## Layout
 
 ```
-index.html            page, import map, the whole UI (hint line, joystick, two buttons)
+index.html            page, import map, the whole UI (hint line, joystick, three buttons)
 src/main.js           wiring and the frame step
 src/boot.js           engine creation, canvas ownership per backend, frame loop
 src/world.js          sky, sun, terrain, water, districts, trees
-src/character.js      chibi builder and walk / idle / cycling poses
-src/player.js         on-foot and riding movement
+src/hero.js           the player character: glTF load, gait + IK posing, combat clips
+src/character.js      primitive-built chibi for the ambient pedestrians
+src/player.js         on-foot and riding movement, the show-a-move action
 src/bike.js           bicycle mesh and dynamics
 src/ambient.js        traffic, pedestrians, birds
 src/photo-mode.js     filter presets
 src/input.js          keyboard, joystick, drag
 src/ui.js             hint line and buttons
-src/logic/*.js        engine-free logic: layout table, collision, input, mount, camera, filter cycle
+src/logic/*.js        engine-free logic: layout table, collision, input, mount, camera, filter cycle,
+                      stride phase (gait), action state, body poses, bicycle fit
+assets/               the one bundled asset (player character, CC BY-NC 4.0)
 ```
 
 To add a district, add a row to `DISTRICTS` in `src/logic/layout.js`.
 
-## License
+## License & Attribution
 
-Game source: MIT. Vendored engine: Apache-2.0. See `LICENSE`.
+Non-commercial demo: code is MIT / `@holtjs/stage` is Apache-2.0; `assets/cozy28_combat_stage.glb` is adapted from
+[`tettat/hajimi-3d-lab`](https://github.com/tettat/hajimi-3d-lab) under **CC BY-NC 4.0** (see
+[`CREDITS.md`](./CREDITS.md) and [`LICENSE`](./LICENSE)).

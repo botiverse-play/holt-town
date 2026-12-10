@@ -11,11 +11,12 @@ import {
   createTorusGeometry,
   evaluateBicycleDriftStep3D,
 } from '@holtjs/stage/entity';
+import { BIKE_FIT } from './logic/bikefit.js';
 import { constrainToWalkable, standHeight } from './logic/layout.js';
 
 export const BIKE_TUNING = {
-  wheelbase: 1.04,
-  wheelRadius: 0.34,
+  wheelbase: BIKE_FIT.frontZ - BIKE_FIT.rearZ,
+  wheelRadius: BIKE_FIT.wheelRadius,
   maxSteerRad: 0.5,
   steerResponseRate: 6,
   engineAccel: 5.2,
@@ -25,9 +26,11 @@ export const BIKE_TUNING = {
   rollingDrag: 0.5,
 };
 
-const REAR_Z = -0.5;
-const FRONT_Z = 0.54;
-const AXLE_Y = 0.34;
+/** Crank turns per wheel turn. */
+const GEAR = 0.3;
+const REAR_Z = BIKE_FIT.rearZ;
+const FRONT_Z = BIKE_FIT.frontZ;
+const AXLE_Y = BIKE_FIT.wheelRadius;
 
 function part(parent, name, geometry, material) {
   const e = parent.createChild(name);
@@ -51,10 +54,11 @@ function wheel(parent, name, z, tyre, steel) {
   const hub = parent.createChild(name);
   hub.transform.setPosition(0, AXLE_Y, z);
   const spin = hub.createChild('Spin');
-  const ring = part(spin, 'Tyre', createTorusGeometry(0.3, 0.04, 8, 28), tyre);
+  const tyreRadius = 0.035;
+  const ring = part(spin, 'Tyre', createTorusGeometry(AXLE_Y - tyreRadius, tyreRadius, 8, 28), tyre);
   ring.transform.setRotationEuler(0, 0, Math.PI / 2);
   for (let i = 0; i < 3; i++) {
-    const spoke = part(spin, 'Spoke', createCylinderGeometry(0.008, 0.008, 0.58, 5), steel);
+    const spoke = part(spin, 'Spoke', createCylinderGeometry(0.007, 0.007, (AXLE_Y - tyreRadius) * 2, 5), steel);
     spoke.transform.setRotationEuler((i * Math.PI) / 3, 0, 0);
   }
   return spin;
@@ -67,39 +71,50 @@ export function createBike(scene, spawn) {
   const tyre = new PhysicalMaterial3D({ color: 0x1c1c20, roughness: 0.9, metalness: 0 });
   const leather = new PhysicalMaterial3D({ color: 0x5b3a26, roughness: 0.7, metalness: 0 });
 
-  const bb = [0.3, -0.04];
-  const seat = [0.84, -0.24];
-  const head = [0.86, 0.34];
-  tube(root, 'SeatTube', bb, seat, 0.022, frame);
-  tube(root, 'DownTube', bb, [0.78, 0.36], 0.024, frame);
-  tube(root, 'TopTube', [0.8, -0.22], head, 0.02, frame);
-  tube(root, 'ChainStay', bb, [AXLE_Y, REAR_Z], 0.016, frame);
-  tube(root, 'SeatStay', [0.8, -0.22], [AXLE_Y, REAR_Z], 0.014, frame);
-  const saddle = part(root, 'Saddle', createBoxGeometry(0.16, 0.05, 0.28, 0.02), leather);
-  saddle.transform.setPosition(0, 0.88, -0.26);
+  const { saddle: seat, grip, steerZ, crankRadius, pedalX } = BIKE_FIT;
+  const bb = [BIKE_FIT.bottomBracket.y, BIKE_FIT.bottomBracket.z];
+  const seatTop = [seat.y - 0.03, seat.z];
+  const headTop = [0.58, steerZ - 0.01];
+  tube(root, 'SeatTube', bb, seatTop, 0.02, frame);
+  tube(root, 'DownTube', bb, [0.5, steerZ], 0.022, frame);
+  tube(root, 'TopTube', [seatTop[0] - 0.03, seat.z + 0.02], headTop, 0.018, frame);
+  tube(root, 'ChainStay', bb, [AXLE_Y, REAR_Z], 0.014, frame);
+  tube(root, 'SeatStay', [seatTop[0] - 0.03, seat.z], [AXLE_Y, REAR_Z], 0.012, frame);
+  const saddle = part(root, 'Saddle', createBoxGeometry(0.15, 0.04, 0.24, 0.018), leather);
+  saddle.transform.setPosition(0, seat.y - 0.02, seat.z);
 
   const rearSpin = wheel(root, 'RearWheel', REAR_Z, tyre, steel);
 
   // Everything that turns with the handlebars pivots about the head tube.
   const steer = root.createChild('Steer');
-  steer.transform.setPosition(0, 0, 0.36);
-  tube(steer, 'Fork', [0.98, -0.03], [AXLE_Y, FRONT_Z - 0.36], 0.02, steel);
-  const bar = part(steer, 'Handlebar', createCylinderGeometry(0.016, 0.016, 0.52, 8), steel);
-  bar.transform.setPosition(0, 0.98, -0.03);
+  steer.transform.setPosition(0, 0, steerZ);
+  tube(steer, 'Fork', [0.6, 0], [AXLE_Y, FRONT_Z - steerZ], 0.018, steel);
+  tube(steer, 'Stem', [0.6, 0], [grip.y, grip.z - steerZ], 0.014, steel);
+  const bar = part(steer, 'Handlebar', createCylinderGeometry(0.014, 0.014, grip.x * 2 + 0.08, 8), steel);
+  bar.transform.setPosition(0, grip.y, grip.z - steerZ);
   bar.transform.setRotationEuler(0, 0, Math.PI / 2);
-  const frontSpin = wheel(steer, 'FrontWheel', FRONT_Z - 0.36, tyre, steel);
+  // The rider's hands are pulled to these two.
+  const grips = [1, -1].map((side) => {
+    const g = part(steer, 'Grip', createCylinderGeometry(0.02, 0.02, 0.08, 8), tyre);
+    g.transform.setPosition(side * grip.x, grip.y, grip.z - steerZ);
+    g.transform.setRotationEuler(0, 0, Math.PI / 2);
+    return g;
+  });
+  const frontSpin = wheel(steer, 'FrontWheel', FRONT_Z - steerZ, tyre, steel);
 
   const crank = root.createChild('Crank');
   crank.transform.setPosition(0, bb[0], bb[1]);
-  for (const side of [-1, 1]) {
-    const arm = part(crank, 'CrankArm', createBoxGeometry(0.02, 0.17, 0.03), steel);
-    arm.transform.setPosition(side * 0.08, side * 0.085, 0);
-    const pedal = part(crank, 'Pedal', createBoxGeometry(0.1, 0.02, 0.07), tyre);
-    pedal.transform.setPosition(side * 0.14, side * 0.17, 0);
-  }
+  // Left pedal first (+X is the rider's left); the feet are pulled to these two.
+  const pedals = [1, -1].map((side) => {
+    const arm = part(crank, 'CrankArm', createBoxGeometry(0.018, crankRadius, 0.026), steel);
+    arm.transform.setPosition(side * (pedalX - 0.045), (side * crankRadius) / 2, 0);
+    const pedal = part(crank, 'Pedal', createBoxGeometry(0.085, 0.018, 0.075), tyre);
+    pedal.transform.setPosition(side * pedalX, side * crankRadius, 0);
+    return pedal;
+  });
 
-  const kick = part(root, 'Kickstand', createCylinderGeometry(0.01, 0.01, 0.34, 6), steel);
-  kick.transform.setPosition(-0.1, 0.16, -0.2);
+  const kick = part(root, 'Kickstand', createCylinderGeometry(0.009, 0.009, 0.255, 6), steel);
+  kick.transform.setPosition(-0.075, 0.12, -0.15);
   kick.transform.setRotationEuler(0, 0, -0.55);
 
   const state = createBicycleDriftState3D({ x: spawn.x, z: spawn.z, yawRad: spawn.yaw });
@@ -107,7 +122,10 @@ export function createBike(scene, spawn) {
   const marker = scene.createRootEntity('BicycleMarker');
   const glow = new PhysicalMaterial3D({ color: 0xffc83d, roughness: 0.4, metalness: 0, emissive: 0xffc83d, emissiveIntensity: 1.6 });
   part(marker, 'Pointer', createConeGeometry(0.22, 0.42, 16), glow).transform.setRotationEuler(Math.PI, 0, 0);
-  const bike = { root, steer, rearSpin, frontSpin, crank, kick, marker, markerTime: 0, state, lean: 0, crankAngle: 0, parkedLean: -0.14 };
+  const bike = {
+    root, steer, rearSpin, frontSpin, crank, pedals, grips, kick, marker,
+    markerTime: 0, state, lean: 0, crankAngle: 0, parkedLean: -0.14,
+  };
   syncBikeVisual(bike, 0, false);
   return bike;
 }
@@ -144,7 +162,7 @@ export function stepBike(bike, dt, stick, collision, dynamicBlockers) {
     s.vz *= damp;
   }
   s.y = standHeight(s.x, s.z);
-  bike.crankAngle += (s.forwardSpeed / BIKE_TUNING.wheelRadius) * 0.42 * dt;
+  bike.crankAngle += (s.forwardSpeed / BIKE_TUNING.wheelRadius) * GEAR * dt;
 }
 
 /** Write the sim state onto the mesh. A real bicycle leans into the turn (the engine model rolls outward, like a car). */
@@ -167,30 +185,13 @@ export function syncBikeVisual(bike, dt, ridden) {
   bike.rearSpin.transform.setRotationEuler(s.wheelSpinRad, 0, 0);
   bike.frontSpin.transform.setRotationEuler(s.wheelSpinRad, 0, 0);
   bike.crank.transform.setRotationEuler(bike.crankAngle, 0, 0);
+  // Pedals stay level while the crank turns.
+  for (const pedal of bike.pedals) pedal.transform.setRotationEuler(-bike.crankAngle, 0, 0);
   bike.kick.isActive = !ridden;
   bike.marker.isActive = !ridden;
   if (!ridden) {
     bike.markerTime += dt;
-    bike.marker.transform.setPosition(s.x, s.y + 2.05 + Math.sin(bike.markerTime * 3) * 0.12, s.z);
+    bike.marker.transform.setPosition(s.x, s.y + 1.75 + Math.sin(bike.markerTime * 3) * 0.12, s.z);
     bike.marker.transform.setRotationEuler(0, bike.markerTime * 1.6, 0);
   }
-}
-
-/** World pose for the rider's root so the hips sit on the saddle and follow the lean. */
-export function riderPose(bike) {
-  const s = bike.state;
-  const h = 0.5;
-  const back = -0.24;
-  const lx = h * Math.sin(bike.lean);
-  const ly = h * Math.cos(bike.lean);
-  const sin = Math.sin(s.yawRad);
-  const cos = Math.cos(s.yawRad);
-  const hy = s.yawRad / 2;
-  const hl = -bike.lean / 2;
-  return {
-    x: s.x + lx * cos + back * sin,
-    y: s.y + ly,
-    z: s.z - lx * sin + back * cos,
-    quat: [Math.sin(hy) * Math.sin(hl), Math.sin(hy) * Math.cos(hl), Math.cos(hy) * Math.sin(hl), Math.cos(hy) * Math.cos(hl)],
-  };
 }

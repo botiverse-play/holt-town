@@ -1,5 +1,5 @@
 // Chibi townsfolk built from engine primitives: capsule body, sphere head with a composed face
-// (FacialDecalComposer3D), hair, clothes. Used for the player and for pedestrians.
+// (FacialDecalComposer3D), hair, clothes. Used for the ambient pedestrians (the player is src/hero.js).
 import {
   FacialDecalComposer3D,
   MeshRenderer,
@@ -22,7 +22,6 @@ const GEO = {
   shoe: createCapsuleGeometry(0.075, 0.1, 6, 10),
   brim: createCylinderGeometry(0.4, 0.42, 0.04, 20),
   cap: createCylinderGeometry(0.2, 0.3, 0.16, 18),
-  pack: createCapsuleGeometry(0.13, 0.16, 6, 12),
 };
 
 export const LOOKS = [
@@ -33,11 +32,6 @@ export const LOOKS = [
   { shirt: 0xd86aa0, pants: 0x574b73, hair: 0x2a1d17, eyes: 'starry-eyed', mouth: 'grin-teeth', hat: 'none', bun: true },
   { shirt: 0x4aa3c7, pants: 0x3a3f46, hair: 0x7a4a2a, eyes: 'neutral', mouth: 'whistle-u', hat: 'straw' },
 ];
-
-export const PLAYER_LOOK = {
-  shirt: 0xf26b3a, pants: 0x24415f, hair: 0x4a2f1f, eyes: 'happy-arc', mouth: 'smile', hat: 'cap', hatColor: 0xf5d04c,
-  pack: 0x3f7d5a, eyeRgb: [64, 120, 210],
-};
 
 function mesh(entity, geometry, material, castShadow = true) {
   const mr = entity.addComponent(MeshRenderer);
@@ -80,7 +74,7 @@ export function buildChibi(scene, name, look, { parent = null, faceSize = 128, b
     size: faceSize,
     targetMaterial: headMat,
     skinRgb: [246, 214, 194],
-    eyeRgb: look.eyeRgb || [86, 70, 58],
+    eyeRgb: [86, 70, 58],
     eyes: look.eyes,
     brows: 'relaxed',
     mouth: look.mouth,
@@ -98,7 +92,7 @@ export function buildChibi(scene, name, look, { parent = null, faceSize = 128, b
     mesh(bun, GEO.bun, hairMat);
   }
   if (look.hat === 'straw') {
-    const hatMat = mat(look.hatColor || 0xe6cf8f, 0.8);
+    const hatMat = mat(0xe6cf8f, 0.8);
     const brim = head.createChild('HatBrim');
     brim.transform.setPosition(0, 0.24, -0.02);
     mesh(brim, GEO.brim, hatMat);
@@ -106,7 +100,7 @@ export function buildChibi(scene, name, look, { parent = null, faceSize = 128, b
     crown.transform.setPosition(0, 0.32, -0.02);
     mesh(crown, GEO.cap, hatMat);
   } else if (look.hat === 'cap') {
-    const hatMat = mat(look.hatColor || 0x2f5d8a, 0.7);
+    const hatMat = mat(0x2f5d8a, 0.7);
     const crown = head.createChild('CapCrown');
     crown.transform.setPosition(0, 0.27, -0.03);
     crown.transform.setScale(1.12, 1, 1.12);
@@ -116,12 +110,6 @@ export function buildChibi(scene, name, look, { parent = null, faceSize = 128, b
     visor.transform.setScale(0.5, 0.6, 0.42);
     mesh(visor, GEO.brim, hatMat);
   }
-  if (look.pack) {
-    const pack = body.createChild('Backpack');
-    pack.transform.setPosition(0, 0.04, -0.24);
-    mesh(pack, GEO.pack, mat(look.pack, 0.7));
-  }
-
   const arm = (side) => {
     const shoulder = body.createChild(side < 0 ? 'ShoulderL' : 'ShoulderR');
     shoulder.transform.setPosition(side * 0.27, 0.17, 0);
@@ -183,19 +171,4 @@ export function animateChibi(c, dt, speed, stride = 4.4) {
   c.body.transform.setPosition(0, BODY_Y + bob, 0);
   c.body.transform.setRotationEuler(0.1 * w, Math.sin(c.phase) * 0.07 * w, 0);
   c.head.transform.setRotationEuler(-0.06 * w + idle * 0.025, Math.sin(c.time * 0.6) * 0.12 * (1 - w), 0);
-}
-
-/** Seated cycling pose: hands forward on the bars, legs pedalling with `crank` (radians). */
-export function poseCycling(c, dt, crank, effort) {
-  c.time += dt;
-  c.blend = 0;
-  const a = Math.sin(crank);
-  const b = Math.sin(crank + Math.PI);
-  c.legL.transform.setRotationEuler(-0.75 + a * 0.42, 0, -0.08);
-  c.legR.transform.setRotationEuler(-0.75 + b * 0.42, 0, 0.08);
-  c.armL.transform.setRotationEuler(-1.05, 0, 0.12);
-  c.armR.transform.setRotationEuler(-1.05, 0, -0.12);
-  c.body.transform.setPosition(0, BODY_Y, 0);
-  c.body.transform.setRotationEuler(0.32 + effort * 0.08, 0, 0);
-  c.head.transform.setRotationEuler(-0.3, 0, 0);
 }

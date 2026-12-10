@@ -1,8 +1,8 @@
 // Holt Town: wiring. World, player, bicycle, ambient life, photo mode, input, UI.
 import { bootEngine, startLoop } from './boot.js';
 import { animateFloaters, buildWorld, setupEnvironment } from './world.js';
-import { createPlayer, placePlayer, stepPlayerOnFoot, stepPlayerRiding } from './player.js';
-import { createBike, riderPose, stepBike, syncBikeVisual } from './bike.js';
+import { createPlayer, placePlayer, playerCanShowMove, playerShowMove, posePlayer, stepPlayerOnFoot, stepPlayerRiding } from './player.js';
+import { createBike, stepBike, syncBikeVisual } from './bike.js';
 import { createAmbient } from './ambient.js';
 import { createPhotoMode } from './photo-mode.js';
 import { createInput } from './input.js';
@@ -29,7 +29,7 @@ async function main() {
   const world = buildWorld(scene);
   const collision = createCollisionWorld(world.colliders);
 
-  const player = createPlayer(scene, { ...WORLD.spawn, yaw: WORLD.spawn.yaw * DEG });
+  const player = await createPlayer(scene, { ...WORLD.spawn, yaw: WORLD.spawn.yaw * DEG });
   const bike = createBike(scene, { ...WORLD.bikeSpawn, yaw: WORLD.bikeSpawn.yaw * DEG });
   const ambient = createAmbient(scene, world);
   const photo = createPhotoMode(scene, engine.backend);
@@ -57,6 +57,11 @@ async function main() {
     }
   }
 
+  function showMove() {
+    if (mount.mode === 'bike') ui.say('先下车再耍');
+    else playerShowMove(player, false);
+  }
+
   function nextFilter() {
     const label = photo.next();
     ui.say(label ? `滤镜：${label}` : '滤镜：关');
@@ -69,11 +74,13 @@ async function main() {
     onAction: (action) => {
       if (action === 'mount') toggleMount();
       if (action === 'photo') nextFilter();
+      if (action === 'flourish') showMove();
     },
     onOrbit: (dx, dy) => orbitCamera(cam, dx, dy),
   });
   ui.onMount(toggleMount);
   ui.onPhoto(nextFilter);
+  ui.onFlourish(showMove);
 
   function step(dt) {
     time += dt;
@@ -89,16 +96,18 @@ async function main() {
     if (riding) {
       stepBike(bike, dt, stick, collision, ambient.blockers);
       syncBikeVisual(bike, dt, true);
-      stepPlayerRiding(player, dt, bike, riderPose(bike));
+      stepPlayerRiding(player, bike);
     } else {
       stepPlayerOnFoot(player, dt, stickToWorld(stick, cam.yaw), collision, ambient.blockers);
       syncBikeVisual(bike, dt, false);
     }
     ui.setMount(availableAction(mount, player, bikePos(), bike.state.forwardSpeed));
+    ui.setFlourish(playerCanShowMove(player, riding));
 
     animateFloaters(world.floaters, time);
     engine.update(dt); // steps the engine sims (traffic, crowd, flock, blinking faces)
     ambient.update(dt);
+    posePlayer(player, dt, riding ? bike : null); // after the engine: a playing clip has been sampled by now
 
     const view = updateFollowCamera(cam, dt, player, riding ? 2.2 : 0.7, groundHeight);
     camEntity.transform.setPosition(view.position[0], view.position[1], view.position[2]);
@@ -130,6 +139,7 @@ async function main() {
     bike,
     toggleMount,
     nextFilter,
+    showMove,
   };
 }
 

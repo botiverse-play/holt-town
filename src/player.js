@@ -1,28 +1,38 @@
-// The player: a chibi on foot, or seated on the bicycle.
-import { PLAYER_LOOK, animateChibi, buildChibi, poseCycling } from './character.js';
-import { turnToward } from './logic/input.js';
+// The player: the hero character on foot, seated on the bicycle, or showing a combat move.
+import { HERO_ASSET, createHero, startHeroClip, stopHeroClip, updateHero } from './hero.js';
+import { createAction, pressAction, tickAction } from './logic/action.js';
+import { GAIT } from './logic/gait.js';
+import { angleDelta, turnToward } from './logic/input.js';
 import { constrainToWalkable, standHeight } from './logic/layout.js';
 
-export const WALK_SPEED = 4.4;
+// Top speed is what the hero's short legs can cover without sliding (see src/logic/gait.js).
+export const WALK_SPEED = GAIT.topSpeed;
 const RADIUS = 0.36;
 
-export function createPlayer(scene, spawn) {
-  const chibi = buildChibi(scene, 'Player', PLAYER_LOOK, { faceSize: 256 });
-  const player = { chibi, x: spawn.x, y: 0, z: spawn.z, yaw: spawn.yaw, speed: 0 };
-  player.y = standHeight(player.x, player.z);
-  writePose(player);
+export async function createPlayer(scene, spawn) {
+  const res = await fetch(new URL(`../${HERO_ASSET}`, import.meta.url));
+  if (!res.ok) throw new Error(`could not load ${HERO_ASSET}: HTTP ${res.status}`);
+  const hero = await createHero(scene, new Uint8Array(await res.arrayBuffer()), { groundAt: standHeight });
+  const player = {
+    hero,
+    action: createAction(hero.clips.length),
+    x: spawn.x,
+    y: standHeight(spawn.x, spawn.z),
+    z: spawn.z,
+    yaw: spawn.yaw,
+    speed: 0,
+    // What the last on-foot step covered; the legs are driven from this, not from the stick.
+    moved: { distance: 0, dx: 0, dz: 0, turn: 0 },
+    wantsMove: false,
+  };
+  posePlayer(player, 0, null);
   return player;
-}
-
-function writePose(player) {
-  player.chibi.root.transform.setPosition(player.x, player.y, player.z);
-  player.chibi.root.transform.setRotationEuler(0, player.yaw, 0);
 }
 
 /** Walk: `move` is a world-space XZ vector with length <= 1. */
 export function stepPlayerOnFoot(player, dt, move, collision, dynamicBlockers) {
   const amount = Math.min(1, Math.hypot(move.x, move.z));
-  const prev = { x: player.x, z: player.z };
+  const prev = { x: player.x, z: player.z, yaw: player.yaw };
   let x = player.x + move.x * WALK_SPEED * dt;
   let z = player.z + move.z * WALK_SPEED * dt;
   [x, z] = collision.resolve(x, z, RADIUS);
@@ -34,32 +44,32 @@ export function stepPlayerOnFoot(player, dt, move, collision, dynamicBlockers) {
     }
   }
   [x, z] = constrainToWalkable(x, z, prev);
-  const moved = Math.hypot(x - prev.x, z - prev.z);
   player.x = x;
   player.z = z;
   const groundY = standHeight(x, z);
   player.y += (groundY - player.y) * Math.min(1, dt * 14);
-  if (amount > 0.05) {
+  player.wantsMove = amount > 0.05;
+  if (player.wantsMove) {
     // Face where we are going.
     player.yaw = turnToward(player.yaw, Math.atan2(move.x, move.z), dt * 11);
   }
-  // Animate from the distance actually covered, so pushing into a wall does not moon-walk.
-  player.speed = dt > 0 ? moved / dt : 0;
-  animateChibi(player.chibi, dt, player.speed);
-  writePose(player);
+  // Stride from the distance actually covered, so pushing into a wall does not moon-walk.
+  const m = player.moved;
+  m.dx = x - prev.x;
+  m.dz = z - prev.z;
+  m.distance = Math.hypot(m.dx, m.dz);
+  m.turn = angleDelta(prev.yaw, player.yaw);
+  player.speed = dt > 0 ? m.distance / dt : 0;
 }
 
-/** Ride: the bike owns the motion, the player is posed on the saddle. */
-export function stepPlayerRiding(player, dt, bike, pose) {
+/** Ride: the bike owns the motion. */
+export function stepPlayerRiding(player, bike) {
   player.x = bike.state.x;
   player.z = bike.state.z;
   player.y = bike.state.y;
   player.yaw = bike.state.yawRad;
   player.speed = Math.abs(bike.state.forwardSpeed);
-  poseCycling(player.chibi, dt, bike.crankAngle, Math.min(1, player.speed / 8));
-  const t = player.chibi.root.transform;
-  t.setPosition(pose.x, pose.y, pose.z);
-  t.setRotationQuaternion(pose.quat[0], pose.quat[1], pose.quat[2], pose.quat[3]);
+  player.wantsMove = true;
 }
 
 /** Step off the bike at (x, z). */
@@ -68,5 +78,40 @@ export function placePlayer(player, x, z, yaw) {
   player.z = z;
   player.y = standHeight(x, z);
   player.yaw = yaw;
-  writePose(player);
+  player.moved = { distance: 0, dx: 0, dz: 0, turn: 0 };
+}
+
+/** The action key: show the next combat move. Returns true if one started. */
+export function playerShowMove(player, riding) {
+  const index = pressAction(
+    player.action,
+    { onFoot: !riding, moving: player.wantsMove },
+    player.hero.clips.map((c) => c.duration),
+  );
+  return index >= 0 && startHeroClip(player.hero, index);
+}
+
+/** True while the action key would do something. */
+export function playerCanShowMove(player, riding) {
+  return !riding && player.hero.clips.length > 0;
+}
+
+/**
+ * Pose the character for this frame; call after `engine.update(dt)`. `bike` is the bicycle while riding, else null.
+ */
+export function posePlayer(player, dt, bike) {
+  const { hero, action } = player;
+  if (tickAction(action, dt, { onFoot: !bike, moving: player.wantsMove })) stopHeroClip(hero);
+  if (bike) {
+    updateHero(hero, dt, { mode: 'bike', bike });
+  } else {
+    updateHero(hero, dt, {
+      mode: action.playing >= 0 ? 'clip' : 'foot',
+      x: player.x,
+      y: player.y,
+      z: player.z,
+      yaw: player.yaw,
+      ...player.moved,
+    });
+  }
 }

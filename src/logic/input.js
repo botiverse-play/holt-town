@@ -15,6 +15,7 @@ export const ACTION_KEYS = {
   KeyE: 'mount',
   KeyF: 'mount',
   KeyP: 'photo',
+  KeyG: 'flourish',
   KeyQ: 'camLeft',
   KeyR: 'camRight',
 };

@@ -23,7 +23,7 @@ const evalExpr = arg('eval', '');
 const shot = arg('shot', '');
 const extraFlags = args.filter((a, i) => args[i - 1] === '--flag');
 
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.glb': 'model/gltf-binary' };
 const server = http.createServer((req, res) => {
   const rel = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   const file = path.join(ROOT, rel === '/' ? 'index.html' : rel);

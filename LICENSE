@@ -1,6 +1,7 @@
-License Notice
+Dual License Notice (Non-Commercial Demo Repository)
 
-1. Game source code (`index.html`, `src/**`, `test/**`, `scripts/**`):
+1. Source Code (`index.html`, `src/**`, `test/**`, `scripts/**`):
+   Licensed under the MIT License.
 
    MIT License
 
@@ -24,10 +25,17 @@ License Notice
    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
    SOFTWARE.
 
-2. Engine runtime (`vendor/stage/*.js`):
+2. Bundled 3D Character & Motion-Capture Asset (`assets/cozy28_combat_stage.glb`):
+   Adapted from `tettat/hajimi-3d-lab` under Creative Commons Attribution-NonCommercial 4.0
+   International (CC BY-NC 4.0 — https://creativecommons.org/licenses/by-nc/4.0/).
+   Commercial use of the bundled character & mocap `.glb` asset is prohibited.
+   See CREDITS.md for full upstream attribution.
 
-   `@holtjs/stage` — licensed under the Apache License, Version 2.0.
+3. Engine Runtime (`vendor/stage/*.js`):
+   `@holtjs/stage` — Licensed under the Apache License, Version 2.0.
    See `vendor/stage/LICENSE` and `vendor/stage/NOTICE`.
 
-There are no other bundled assets: every model, texture and animation in the
-game is generated procedurally at run time by the engine.
+Because of the bundled character asset (item 2), this repository as a whole is a
+non-commercial demo. Everything else in the game — buildings, props, vehicles,
+terrain, sky, textures, the pedestrians and the hero's walk, idle and riding
+motion — is generated procedurally at run time and carries no asset licence.
