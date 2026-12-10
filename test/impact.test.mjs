@@ -4,9 +4,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { pieceColliders } from './helpers/world.mjs';
 import { createCollisionWorld } from '../src/logic/collision.js';
-import { IMPACT, KNOCK, MASS, SHOVE, SLEEP, createKnock, createShove, exchange, knockDown, riseBlend, shove, slowest, spinFrom, throwVelocity, tickKnock, tickShove, tickSleep } from '../src/logic/impact.js';
+import { IMPACT, KNOCK, MASS, SHOVE, createKnock, createShove, exchange, knockDown, riseBlend, shove, spinFrom, throwVelocity, tickKnock, tickShove } from '../src/logic/impact.js';
 import * as L from '../src/logic/layout.js';
-import { boxHalfHeight, mulQuat, rollAbout } from '../src/logic/tumble.js';
+import { boxHalfHeight, mulQuat } from '../src/logic/tumble.js';
 
 const DT = 1 / 60;
 
@@ -111,26 +111,18 @@ test('a pedestrian is thrown the way the car was going, and up, but not into orb
   assert.equal(fast[1], KNOCK.maxLift);
 });
 
-test('a loose body sleeps after it has been still a while, and the slowest goes first when over budget', () => {
-  const b = { still: 0 };
-  let t = 0;
-  while (!tickSleep(b, DT, 0.05, 0.1)) t += DT;
-  assert.ok(Math.abs(t - SLEEP.holdSec) < 0.05);
-  assert.equal(tickSleep(b, DT, 2, 0), false, 'moving again: awake');
-  assert.equal(b.still, 0);
-  assert.equal(tickSleep(b, DT, 0, 3), false, 'spinning on the spot is not rest');
-  assert.equal(slowest(Float32Array.of(3, 0.2, 5, 0.1, 9), 3), 1, 'only the first three count');
-  assert.equal(slowest(new Float32Array(4), 0), -1);
-});
-
-test('rolling a box a quarter turn puts its side down', () => {
+test('a box turned a quarter onto its side has its middle lower, whichever way it faces', () => {
   const half = [0.17, 0.27, 0.17];
-  const q = rollAbout([0, 0, 0, 1], 1, 0, Math.PI / 2);
+  assert.ok(Math.abs(boxHalfHeight([0, 0, 0, 1], half) - 0.27) < 1e-9, 'standing');
+  const q = [Math.SQRT1_2, 0, 0, Math.SQRT1_2]; // a quarter turn about X
   assert.ok(Math.abs(boxHalfHeight(q, half) - 0.17) < 1e-6, 'lying: its middle is lower');
-  const back = rollAbout(q, 1, 0, -Math.PI / 2);
-  assert.ok(Math.abs(back[3]) > 0.999999);
   const yaw = [0, Math.sin(0.4), 0, Math.cos(0.4)];
-  assert.ok(Math.abs(boxHalfHeight(mulQuat(yaw, q), half) - 0.17) < 1e-6, 'rolled, then turned on the spot: still on its side');
+  assert.ok(Math.abs(boxHalfHeight(mulQuat(yaw, q), half) - 0.17) < 1e-6, 'turned over, then turned on the spot: still on its side');
+  const head = mulQuat(q, q);
+  assert.ok(Math.abs(boxHalfHeight(head, half) - 0.27) < 1e-6, 'on its head it is as tall as standing');
+  // Halfway over it balances on an edge: higher than either face.
+  const edge = [Math.sin(Math.PI / 8), 0, 0, Math.cos(Math.PI / 8)];
+  assert.ok(boxHalfHeight(edge, half) > 0.27);
 });
 
 test('every prop stands on free ground, off the walkways and clear of the traffic loop', () => {

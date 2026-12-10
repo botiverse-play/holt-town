@@ -1,6 +1,6 @@
 // What happens when things with mass meet: the exchange between two vehicles, the spin an
 // off-centre blow gives, how a struck traffic vehicle slides and recovers, how a pedestrian is
-// thrown and gets up again, and when a loose body may go to sleep. Pure: no engine imports.
+// thrown and gets up again, and when a knocked-over prop is tidied up. Pure: no engine imports.
 
 /** Masses (kg). A light thing is thrown by a heavy one and barely slows it. */
 export const MASS = {
@@ -192,28 +192,11 @@ export function throwVelocity(vx, vz, ax, az, out = [0, 0, 0]) {
   return out;
 }
 
-// ---- Loose bodies: when they sleep, how many may be awake ---------------------------------------
+// ---- Loose props: when one that has been knocked about is stood back up ------------------------
 
-export const SLEEP = {
-  speed: 0.16, // m/s
-  spin: 0.5, // rad/s
-  holdSec: 0.6, // that slow for this long: asleep
-  maxAwake: 14, // bodies simulated at once; the slowest go to sleep when more want in
-  liveRadius: 46, // m from the player: beyond this a body is not in the simulation at all
-  touch: 0.12, // m between two bodies that still counts as resting on each other
-  homeSec: 25, // a knocked-over prop is stood back up after this long with the player away
-  homeRadius: 60,
+export const TIDY = {
+  moved: 0.25, // m from where it stood (summed over the axes) that counts as knocked away
+  upright: 0.95, // its own up axis along the world's: less than this and it lies or leans
+  afterSec: 25, // stood back up after this long asleep with the player away
+  radius: 60, // m: how far away the player has to be
 };
-
-/** Count how long a body has been still; true when it may sleep. `b` needs a `still` field. */
-export function tickSleep(b, dt, speed, spin) {
-  b.still = speed < SLEEP.speed && spin < SLEEP.spin ? b.still + dt : 0;
-  return b.still >= SLEEP.holdSec;
-}
-
-/** Index of the slowest of `speeds[0..count)`: the one to put to sleep when over budget. -1 if none. */
-export function slowest(speeds, count) {
-  let best = -1;
-  for (let i = 0; i < count; i++) if (best < 0 || speeds[i] < speeds[best]) best = i;
-  return best;
-}

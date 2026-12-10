@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import { createTestScene } from './helpers/engine.mjs';
 import { pieceColliders } from './helpers/world.mjs';
 import { createCollisionWorld } from '../src/logic/collision.js';
-import { KNOCK, MASS, SLEEP } from '../src/logic/impact.js';
+import { KNOCK, MASS, TIDY } from '../src/logic/impact.js';
+import { boxHalfHeight } from '../src/logic/tumble.js';
 import * as L from '../src/logic/layout.js';
 
 const E = await import('@holtjs/stage/entity');
@@ -30,37 +31,54 @@ function yard() {
   return { bodies, crate };
 }
 
-test('boxes start asleep, a stack that is woken stays a stack and goes back to sleep', () => {
+/** How much a box's own up axis points up: 1 standing, 0 on a side, -1 on its head. */
+const upOf = (b) => 1 - 2 * (b.rotation[0] ** 2 + b.rotation[2] ** 2);
+/** Resting on one of its faces on flat ground at height 0. */
+const onAFace = (b) => Math.abs(b.position[1] - boxHalfHeight(b.rotation, b.half)) < 0.01 && [1, 0, -1].some((u) => Math.abs(upOf(b) - u) < 0.02);
+
+test('boxes start asleep; a stack that is woken stays a stack and goes back to sleep by itself', () => {
   const { bodies, crate } = yard();
   const stack = [crate(0, 0.3, 0), crate(0.02, 0.9, 0.01), crate(0, 1.5, 0)];
-  bodies.step(DT, 0, 0);
-  assert.deepEqual({ ...bodies.counts() }, { boxes: 3, live: 3, awake: 0, figures: 0, pushers: 0, walls: 0 });
-  bodies.wake(stack[0]);
-  assert.equal(bodies.counts().awake, 3, 'what rests on a woken box wakes with it');
+  bodies.step(DT);
+  assert.deepEqual({ ...bodies.counts() }, { boxes: 3, awake: 0, figures: 0, pushers: 0, walls: 1 });
+  for (const b of stack) bodies.wake(b);
+  assert.equal(bodies.counts().awake, 3);
   let t = 0;
-  for (; t < 5 && bodies.counts().awake > 0; t += DT) bodies.step(DT, 0, 0);
-  assert.ok(t < 3, `asleep again after ${t} s`);
+  for (; t < 5 && bodies.counts().awake > 0; t += DT) bodies.step(DT);
+  assert.ok(t < 1.5, `asleep again after ${t} s`);
   stack.forEach((b, i) => {
-    assert.ok(Math.abs(b.position[1] - (0.3 + 0.6 * i)) < 0.05, `box ${i} at height ${b.position[1]}`);
-    assert.ok(Math.hypot(b.position[0], b.position[2]) < 0.1, `box ${i} slid off`);
+    assert.ok(b.body.isSleeping, 'asleep in the solver, not only by this module\'s count');
+    assert.ok(Math.abs(b.position[1] - (0.3 + 0.6 * i)) < 0.01, `box ${i} at height ${b.position[1]}`);
+    assert.ok(Math.hypot(b.position[0], b.position[2]) < 0.03, `box ${i} slid off`);
+    assert.ok(upOf(b) > 0.9999, `box ${i} leans`);
     assert.deepEqual([...b.velocity], [0, 0, 0]);
+    assert.deepEqual([...b.spin], [0, 0, 0]);
   });
+  // Ten more seconds kept awake by hand: a pile does not creep.
+  const before = stack.map((b) => [...b.position]);
+  for (let i = 0; i < 600; i++) {
+    if (i % 20 === 0) for (const b of stack) bodies.wake(b);
+    bodies.step(DT);
+  }
+  stack.forEach((b, i) => assert.ok(Math.hypot(b.position[0] - before[i][0], b.position[1] - before[i][1], b.position[2] - before[i][2]) < 0.005, `box ${i} crept`));
 });
 
-test('a pusher knocks a stack away: nothing gains height or speed out of nowhere, a wall stops it, all sleep', () => {
+test('a pusher knocks a stack away: the boxes tumble, nothing gains height or speed out of nowhere, a wall stops them, all rest on a face and sleep', () => {
   const { bodies, crate } = yard();
   const boxes = [crate(0, 0.3, 0), crate(0.02, 0.9, 0.01), crate(0, 1.5, 0), crate(0.7, 0.3, 0)];
   const car = bodies.addPusher(0.85);
   let top = 0;
   let fastest = 0;
+  let spun = 0;
   let hits = 0;
   for (let i = 0; i < 60 * 10; i++) {
     const t = Math.min(i * DT, 1.2);
     bodies.movePusher(car, -8 + t * 10, 0.2, 0.1, i * DT < 1.2 ? 10 : 0, 0, 0);
-    hits += bodies.step(DT, 0, 0);
+    hits += bodies.step(DT);
     for (const b of boxes) {
       top = Math.max(top, b.position[1]);
       fastest = Math.max(fastest, Math.hypot(...b.velocity));
+      spun = Math.max(spun, Math.hypot(b.spin[0], b.spin[2]));
       assert.ok(b.position[1] > 0.25, `through the floor: ${b.position[1]}`);
       assert.ok(b.position[0] < 12 - 0.5 - 0.25, `through the wall: ${b.position[0]}`);
     }
@@ -68,37 +86,38 @@ test('a pusher knocks a stack away: nothing gains height or speed out of nowhere
   assert.ok(hits > 0, 'contacts were reported');
   const moved = boxes.filter((b) => Math.hypot(b.position[0], b.position[2]) > 1).length;
   assert.ok(moved >= 3, `${moved} of 4 were knocked away (the top one may drop where it stood)`);
-  assert.ok(top < 4, `highest point ${top} m`);
-  assert.ok(fastest < 20, `fastest ${fastest} m/s for a 10 m/s blow`);
+  // The top of the stack starts at 1.8 m; a 10 m/s blow from a wall of a car sends nothing faster than itself and a bounce.
+  assert.ok(top < 2.5, `highest point ${top} m`);
+  assert.ok(fastest < 15, `fastest ${fastest} m/s for a 10 m/s blow`);
+  assert.ok(spun > 1, `they turned over as they went (${spun} rad/s about a level axis)`);
   assert.equal(bodies.counts().awake, 0, 'everything came to rest');
-  assert.ok(boxes.every((b) => b.position[1] < 0.95), 'nothing left hanging in the air');
-  // Upright bodies: the rotation stays about the vertical.
-  for (const b of boxes) assert.ok(Math.abs(b.rotation[0]) < 1e-6 && Math.abs(b.rotation[2]) < 1e-6);
+  for (const b of boxes) {
+    assert.ok(b.body.isSleeping);
+    assert.ok(onAFace(b) || b.position[1] > 0.5, `at rest on an edge or a corner: y ${b.position[1]}, up ${upOf(b)}`);
+    assert.ok(b.position[1] < 0.95, 'nothing left hanging in the air');
+  }
 });
 
-test('no more than the budget is awake at once, and boxes far from the player are not simulated', () => {
+test('thirty boxes sent off at once all come to rest and sleep; a box nobody touches is never woken', () => {
   const { bodies, crate } = yard();
   const near = [];
-  for (let i = 0; i < 30; i++) near.push(crate(-20 + (i % 10) * 2, 0.3, -6 + Math.floor(i / 10) * 2));
-  const far = crate(0, 0.3, SLEEP.liveRadius + 30);
-  bodies.step(DT, 0, 0);
-  assert.equal(bodies.counts().live, 30);
-  assert.equal(far.live, false);
-  for (const b of near) {
-    bodies.wake(b);
-    bodies.kick(b, 1 + Math.abs(b.position[0]) * 0.1, 0, 0);
+  for (let i = 0; i < 30; i++) near.push(crate(-10 + (i % 10) * 0.9, 0.3, -1 + Math.floor(i / 10) * 0.9));
+  const far = crate(0, 0.3, 80);
+  bodies.step(DT);
+  assert.equal(bodies.counts().awake, 0);
+  for (const b of near) bodies.kick(b, 3 + (b.position[2] + 1) * 2, 1.5, (b.position[0] % 2) - 0.5);
+  assert.equal(bodies.counts().awake, 30, 'no budget: whatever is hit is simulated');
+  let t = 0;
+  let top = 0;
+  for (; t < 10 && bodies.counts().awake > 0; t += DT) {
+    bodies.step(DT);
+    for (const b of near) top = Math.max(top, b.position[1]);
+    assert.equal(far.awake, false);
   }
-  bodies.step(DT, 0, 0);
-  assert.equal(bodies.counts().awake, SLEEP.maxAwake);
-  // The ones kept awake are the fast ones.
-  const speeds = near.map((b) => [Math.hypot(...b.velocity), b.awake]).sort((a, b) => b[0] - a[0]);
-  assert.ok(speeds.slice(0, SLEEP.maxAwake).every((s) => s[1]));
-  // Walking away puts the rest out of the simulation; a far box cannot be woken.
-  bodies.step(DT, 0, SLEEP.liveRadius + 30);
-  assert.equal(far.live, true);
-  assert.equal(bodies.counts().live, 1);
-  bodies.wake(near[0]);
-  assert.equal(near[0].awake, false);
+  assert.ok(t < 5, `all asleep after ${t} s`);
+  assert.ok(top < 1.2, `highest ${top} m for a hop of 1.5 m/s`);
+  for (const b of near) assert.ok(b.body.isSleeping && b.position[1] < 0.95 && b.position[0] > -10.5);
+  assert.deepEqual([...far.position], [0, 0.3, 80]);
 });
 
 // --- the town -----------------------------------------------------------------------------------
@@ -298,38 +317,73 @@ test('a car into a traffic vehicle knocks it off its line; it stands, steers bac
   assert.ok(v.agent.speed > 1, `moving again: ${v.agent.speed}`);
 });
 
-test('driving through the cones scatters them; they come to rest, sleep, and are stood back up later', () => {
+test('driving through the cones scatters them; they tumble, come to rest on a side, sleep, and are stood back up later', () => {
   const cones = knocks.props.props.filter((p) => p.spec.kind === 'cone').slice(0, 5);
   put(mine, 2.6, 8, 0, 10);
   let top = 0;
   let awake = 0;
+  let spun = 0;
   for (let i = 0; i < 60 * 9; i++) {
     frame(mine, { x: 0, y: i < 150 ? 0.4 : -1 });
     if (i > 150 && Math.abs(mine.state.forwardSpeed) < 0.3) put(mine, mine.state.x, mine.state.z, mine.state.yawRad, 0);
-    for (const c of cones) top = Math.max(top, c.body.position[1]);
+    for (const c of cones) {
+      top = Math.max(top, c.body.position[1] - L.standHeight(c.body.position[0], c.body.position[2]));
+      spun = Math.max(spun, Math.hypot(c.body.spin[0], c.body.spin[2]));
+    }
     awake = Math.max(awake, knocks.counts().awake);
-    assert.ok(knocks.counts().awake <= SLEEP.maxAwake);
   }
   const moved = cones.filter((c) => Math.hypot(c.body.position[0] - c.home[0], c.body.position[2] - c.home[2]) > 1);
   assert.equal(moved.length, 5, 'every cone in the row was knocked away');
   assert.ok(awake >= 3, `${awake} were moving at once`);
   assert.ok(top > 0.5 && top < 4, `tossed ${top} m up`);
+  assert.ok(spun > 3 && spun < 80, `tumbling at up to ${spun} rad/s`);
   assert.equal(knocks.counts().awake, 0, 'all at rest');
+  let lying = 0;
   for (const c of cones) {
-    const p = c.body.position;
-    assert.ok(Math.abs(p[1] - L.standHeight(p[0], p[2]) - c.half[1]) < 0.08, `resting on the ground: ${p[1]}`);
-    assert.ok(c.tumbled, 'it went over');
-    // Shown lying on its side, on the ground.
-    const y = c.entity.transform.position[1] - L.standHeight(p[0], p[2]);
-    assert.ok(Math.abs(y - c.half[0]) < 0.03, `drawn ${y} m up, lying`);
+    const b = c.body;
+    const p = b.position;
+    assert.ok(b.body.isSleeping, 'asleep in the solver');
+    assert.deepEqual([...b.velocity, ...b.spin], [0, 0, 0, 0, 0, 0]);
+    // On the ground, on one of its faces: its middle is as high as that face asks.
+    const y = p[1] - L.standHeight(p[0], p[2]);
+    assert.ok(Math.abs(y - boxHalfHeight(b.rotation, c.half)) < 0.08, `resting on the ground: ${y} m up, lying ${knocks.props.upright(c)}`);
+    assert.ok(knocks.props.upright(c) > -0.9, 'not balanced on its point');
+    if (Math.abs(knocks.props.upright(c)) < 0.1) lying++;
+    assert.ok(knocks.props.displaced(c));
+    // Drawn where the body is, the way it lies.
+    assert.deepEqual([...c.entity.transform.position], [...p]);
+    c.entity.transform.rotationQuaternion.forEach((n, k) => assert.ok(Math.abs(n - b.rotation[k]) < 1e-9, 'drawn turned as the body is'));
   }
+  assert.ok(lying >= 3, `${lying} of 5 ended on their side`);
   // The player goes far away for a while.
   put(mine, 70, 70, 0, 0);
   player.x = 80;
   player.z = -80;
-  for (let i = 0; i < 60 * (SLEEP.homeSec + 1); i++) knocks.update(DT, player, null, true);
+  for (let i = 0; i < 60 * (TIDY.afterSec + 1); i++) knocks.update(DT, player, null, true);
   for (const c of cones) {
     assert.deepEqual([...c.body.position].map((n) => Number(n.toFixed(3))), c.home.map((n) => Number(n.toFixed(3))), 'back where it stood');
-    assert.equal(c.tumbled, false);
+    assert.ok(knocks.props.upright(c) > 0.9999 && !knocks.props.displaced(c), 'standing');
+    assert.equal(c.body.awake, false);
+    assert.deepEqual([...c.entity.transform.position], [...c.body.position]);
   }
+});
+
+test('a cone cannot come to rest on its point: one that lands there goes over', () => {
+  const cone = knocks.props.props.filter((p) => p.spec.kind === 'cone')[6];
+  const [x, y, z] = cone.home;
+  player.x = x + 5;
+  player.z = z;
+  // Put there by hand, asleep, the way the solver sometimes leaves the box that stands in for a cone.
+  cone.body.body.setRotationQuaternion(1, 0, 0, 0);
+  cone.body.body.sleep();
+  assert.ok(knocks.props.upright(cone) < -0.99);
+  let t = 0;
+  for (; t < 6; t += DT) {
+    knocks.update(DT, player, null, true);
+    if (t > 0.5 && !cone.body.awake) break;
+  }
+  assert.ok(t < 5, `at rest after ${t} s`);
+  assert.ok(Math.abs(knocks.props.upright(cone)) < 0.1, `on its side: ${knocks.props.upright(cone)}`);
+  assert.ok(Math.hypot(cone.body.position[0] - x, cone.body.position[2] - z) < 1.5, 'and not far from where it was');
+  knocks.props.goHome(cone);
 });

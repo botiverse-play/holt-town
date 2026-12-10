@@ -1,13 +1,9 @@
-// Cones, crates, bins and parcels: what they look like, and how the bodies that stand in for them
-// (src/bodies.js) are shown. A body there stays upright; the tumbling of a prop that has been hit
-// hard is drawn here from the velocity the body reports, and it is laid on its side when it stops.
+// Cones, crates, bins and parcels: what they look like. Each is a rigid body in src/bodies.js and is
+// drawn where that body is, the way it lies; one that has been knocked about is stood back up at its
+// place once the player has been away a while.
 import { MeshRenderer, PhysicalMaterial3D, createBoxGeometry, createConeGeometry, createCylinderGeometry } from '@holtjs/stage/entity';
-import { SLEEP } from './logic/impact.js';
+import { TIDY } from './logic/impact.js';
 import { PROPS, PROP_KINDS } from './logic/layout.js';
-import { boxHalfHeight, layFlat, rollAbout } from './logic/tumble.js';
-
-const TUMBLE_SPEED = 1.7; // m/s over the ground: faster than this a prop rolls over rather than slides
-const LAY_RATE = 9;
 
 function part(parent, geometry, material, y = 0) {
   const e = parent.createChild('Part');
@@ -63,34 +59,43 @@ function kit() {
 export function createProps(scene, { bodies, groundAt }) {
   const root = scene.createRootEntity('Props');
   const looks = kit();
-  const quat = [0, 0, 0, 1];
   const props = PROPS.map((spec) => {
     const kind = PROP_KINDS[spec.kind];
     const entity = root.createChild(spec.id);
     looks[spec.kind](entity);
     const y = groundAt(spec.x, spec.z) + kind.half[1] * (1 + 2 * spec.tier);
     const body = bodies.addBox({ half: kind.half, mass: kind.mass, x: spec.x, y, z: spec.z, yaw: spec.yaw });
-    const prop = { spec, half: kind.half, entity, body, home: [spec.x, y, spec.z], q: [0, 0, 0, 1], tumbled: false, settled: false, away: 0, kickWait: 0 };
+    const prop = { spec, half: kind.half, reach: Math.hypot(kind.half[0], kind.half[1], kind.half[2]), entity, body, home: [spec.x, y, spec.z], shown: false, away: 0, kickWait: 0 };
     body.owner = prop;
     show(prop);
-    prop.settled = true;
     return prop;
   });
 
   function show(prop) {
     const p = prop.body.position;
-    const q = prop.tumbled ? prop.q : prop.body.rotation;
-    const lift = prop.tumbled ? boxHalfHeight(q, prop.half) - prop.half[1] : 0;
-    prop.entity.transform.setPosition(p[0], p[1] + lift, p[2]);
+    const q = prop.body.rotation;
+    prop.entity.transform.setPosition(p[0], p[1], p[2]);
     prop.entity.transform.setRotationQuaternion(q[0], q[1], q[2], q[3]);
+    prop.shown = !prop.body.awake;
+  }
+
+  /** How much the prop's own up axis points up: 1 standing, 0 on its side, -1 on its head. */
+  function upright(prop) {
+    const q = prop.body.rotation;
+    return 1 - 2 * (q[0] * q[0] + q[2] * q[2]);
+  }
+
+  /** Not where it stood, or not standing: lying on a side or leaning on something. */
+  function displaced(prop) {
+    const p = prop.body.position;
+    const off = Math.abs(p[0] - prop.home[0]) + Math.abs(p[1] - prop.home[1]) + Math.abs(p[2] - prop.home[2]);
+    return off > TIDY.moved || upright(prop) < TIDY.upright;
   }
 
   function goHome(prop) {
     bodies.place(prop.body, prop.home[0], prop.home[1], prop.home[2], prop.spec.yaw);
-    prop.tumbled = false;
     prop.away = 0;
     show(prop);
-    prop.settled = true;
   }
 
   /** After `bodies.step`: move what moved. `player` is { x, z }. */
@@ -98,52 +103,21 @@ export function createProps(scene, { bodies, groundAt }) {
     for (const prop of props) {
       const body = prop.body;
       if (prop.kickWait > 0) prop.kickWait -= dt;
-      if (body.awake) {
-        prop.settled = false;
-        const v = body.velocity;
-        const speed = Math.hypot(v[0], v[2]);
-        if (speed > TUMBLE_SPEED) {
-          if (!prop.tumbled) {
-            prop.tumbled = true;
-            prop.q[0] = body.rotation[0];
-            prop.q[1] = body.rotation[1];
-            prop.q[2] = body.rotation[2];
-            prop.q[3] = body.rotation[3];
-          }
-          // Rolling the way it goes: about the horizontal axis across its path.
-          const reach = Math.max(prop.half[0], prop.half[1]);
-          rollAbout(prop.q, v[2] / speed, -v[0] / speed, (speed / reach) * 0.5 * dt, prop.q);
-        } else if (prop.tumbled) {
-          layFlat(prop.q, prop.half, Math.min(1, LAY_RATE * dt), quat);
-          prop.q[0] = quat[0];
-          prop.q[1] = quat[1];
-          prop.q[2] = quat[2];
-          prop.q[3] = quat[3];
-        }
-        show(prop);
-      } else if (!prop.settled) {
-        // Asleep: finish lying down, then leave it alone.
-        const left = prop.tumbled ? layFlat(prop.q, prop.half, Math.min(1, LAY_RATE * dt), quat) : 0;
-        if (prop.tumbled) {
-          prop.q[0] = quat[0];
-          prop.q[1] = quat[1];
-          prop.q[2] = quat[2];
-          prop.q[3] = quat[3];
-        }
-        show(prop);
-        if (left < 0.01) prop.settled = true;
-      }
+      // An awake body is drawn every frame; one that has fallen asleep once more, where it lies.
+      if (body.awake || !prop.shown) show(prop);
+      // The solver knows a cone as a box, and a box can come to rest on its top. A cone cannot stand
+      // on its point: over it goes.
+      if (prop.spec.kind === 'cone' && !body.awake && upright(prop) < -0.9) bodies.tip(body, 6, 3, 1.5);
       // Knocked about and nobody near for a while: someone has tidied up.
       const p = body.position;
-      const moved = prop.tumbled || Math.abs(p[0] - prop.home[0]) + Math.abs(p[2] - prop.home[2]) + Math.abs(p[1] - prop.home[1]) > 0.25;
-      if (moved && !body.awake && Math.hypot(player.x - p[0], player.z - p[2]) > SLEEP.homeRadius) {
+      if (!body.awake && displaced(prop) && Math.hypot(player.x - p[0], player.z - p[2]) > TIDY.radius) {
         prop.away += dt;
-        if (prop.away >= SLEEP.homeSec) goHome(prop);
+        if (prop.away >= TIDY.afterSec) goHome(prop);
       } else {
         prop.away = 0;
       }
     }
   }
 
-  return { props, update, goHome };
+  return { props, update, goHome, displaced, upright };
 }

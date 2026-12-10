@@ -152,8 +152,8 @@ engine's real simulations against the real town colliders: pull away, brake, hit
 take off from the pad, cross the town, land, step out. `test/damage.test.mjs`, `test/effects.test.mjs`
 and `test/crash.test.mjs` cover the damage stages, the particle and debris budgets, and whole crashes in a
 real engine scene (parts off, dents in and out again, rider put out, wreck respawn). `test/impact.test.mjs` and
-`test/knocks.test.mjs` cover collisions: momentum shared by mass, a stack of boxes that rests, sleeps and stays
-within its budget, a pedestrian thrown and back on their feet with the engine's crowd running, a parked car and a
+`test/knocks.test.mjs` cover collisions: momentum shared by mass, a stack of boxes that rests and sleeps in the solver,
+a pedestrian thrown and back on their feet with the engine's crowd running, a parked car and a
 traffic vehicle shoved, a row of cones scattered. `test/foot.test.mjs` walks, sprints and jumps the body
 against the same colliders: up onto the helipad from the street, across it and off the far edge; a 3 m wall still blocks.
 `test/combat.test.mjs` covers the combo chain, who a blow reaches, crates, cones, frozen frames and camera shake, and

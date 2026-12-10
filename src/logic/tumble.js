@@ -75,25 +75,6 @@ export function layFlat(q, half, amount, out = [0, 0, 0, 1]) {
   return angle;
 }
 
-/** Turn `q` by `angle` (rad) about the horizontal world axis (ax, 0, az), a unit vector. Writes `out`. */
-export function rollAbout(q, ax, az, angle, out = [0, 0, 0, 1]) {
-  const [x, y, z, w] = q;
-  const s = Math.sin(angle / 2);
-  const dx = ax * s;
-  const dz = az * s;
-  const dw = Math.cos(angle / 2);
-  const ox = dw * x + dx * w - dz * y;
-  const oy = dw * y + dz * x - dx * z;
-  const oz = dw * z + dz * w + dx * y;
-  const ow = dw * w - dx * x - dz * z;
-  const n = Math.hypot(ox, oy, oz, ow) || 1;
-  out[0] = ox / n;
-  out[1] = oy / n;
-  out[2] = oz / n;
-  out[3] = ow / n;
-  return out;
-}
-
 /** out = a * b (apply b, then a). */
 export function mulQuat(a, b, out = [0, 0, 0, 1]) {
   const [ax, ay, az, aw] = a;

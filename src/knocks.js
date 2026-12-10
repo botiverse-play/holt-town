@@ -17,7 +17,7 @@ const PLAYER_R = 0.35;
 // scooped up and over rather than ploughed along.
 const PUSH_Y = 0.2;
 const ZERO_STICK = { x: 0, y: 0 };
-const KICK = { minSpeed: 3, lift: 1, liftPerSpeed: 0.22, maxLift: 4, aside: 0.22, waitSec: 0.6 };
+const KICK = { minSpeed: 3, lift: 1, liftPerSpeed: 0.1, maxLift: 4, aside: 0.22, shoveAside: 0.6, waitSec: 0.6, touch: 0.06 };
 const UP = [0, 1, 0];
 
 /**
@@ -56,6 +56,7 @@ export function createKnocks(scene, { ambient, cars, collision, groundAt, wrecks
     w.fromY = [0, 0, 0];
   }
   const footPusher = bodies.addPusher(PLAYER_R);
+  const pushing = [...cars.flatMap((car) => car.pushers), ...vehicles.map((v) => v.pusher), footPusher];
   const foot = { x: 0, z: 0, seen: false };
 
   const vel = [0, 0, 0];
@@ -382,7 +383,8 @@ export function createKnocks(scene, { ambient, cars, collision, groundAt, wrecks
       foot.z = player.z;
       foot.seen = true;
     } else {
-      bodies.movePusher(footPusher, 0, -100, 0, 0, 0, 0);
+      // Out of the way, straight down: a pusher wakes what it sweeps past, even on its way to nowhere.
+      bodies.movePusher(footPusher, player.x, -100, player.z, 0, 0, 0);
       foot.seen = false;
     }
 
@@ -391,30 +393,58 @@ export function createKnocks(scene, { ambient, cars, collision, groundAt, wrecks
     for (const car of cars) if (car.shoved && car !== driven) movers.push(car);
     stepWalkers(dt, player, onFoot, movers);
 
-    const hits = bodies.step(dt, player.x, player.z);
+    const hits = bodies.step(dt);
     for (let i = 0; i < hits; i++) {
       const c = bodies.contacts[i];
       if (c.speed < KICK.minSpeed) continue;
       puffs.emit(PUFF.dust, 2, c.x, c.y + 0.1, c.z);
-      // Struck by a vehicle: up and a little aside, so it goes over or past rather than being ploughed along.
       const pusher = c.a && c.a.pusher ? c.a : c.b && c.b.pusher ? c.b : null;
       const box = pusher === c.a ? c.b : c.a;
-      const prop = pusher && box ? box.owner : null;
-      if (!prop || prop.kickWait > 0) continue;
-      prop.kickWait = KICK.waitSec;
-      const pace = Math.hypot(pusher.velocity[0], pusher.velocity[2]) || 1;
-      const side = (((prop.spec.x * 7 + prop.spec.z * 13 + prop.body.position[0] * 31) % 2) - 1) * KICK.aside * c.speed;
-      bodies.kick(box, (pusher.velocity[2] / pace) * side, Math.min(KICK.maxLift, KICK.lift + KICK.liftPerSpeed * c.speed), (-pusher.velocity[0] / pace) * side);
+      if (pusher && box && box.owner) kickAway(box.owner, pusher, c.speed);
+    }
+    // Not struck but pushed along (a vehicle pulling away with a cone lying against it): the same way out.
+    for (const prop of props.props) {
+      const box = prop.body;
+      if (!box.awake || prop.kickWait > 0) continue;
+      for (const p of pushing) {
+        const pace = Math.hypot(p.velocity[0], p.velocity[2]);
+        if (pace < KICK.minSpeed) continue;
+        const dx = box.position[0] - p.position[0];
+        const dy = box.position[1] - p.position[1];
+        const dz = box.position[2] - p.position[2];
+        const reach = p.radius + prop.reach + KICK.touch;
+        if (dx * dx + dy * dy + dz * dz > reach * reach || dx * p.velocity[0] + dz * p.velocity[2] <= 0) continue;
+        kickAway(prop, p, pace, KICK.shoveAside);
+        break;
+      }
     }
     props.update(dt, player);
   }
 
-  const tally = { props: 0, live: 0, awake: 0, down: 0, pushers: 0, walls: 0, shoved: 0 };
+  /**
+   * Struck or pushed by something that does not give way: up and aside, so it goes over or past
+   * rather than being ploughed along. Aside means away from the line the pusher travels on, to the
+   * side the prop is already on; `aside` is that speed as a share of `speed`.
+   */
+  function kickAway(prop, pusher, speed, aside = KICK.aside) {
+    if (prop.kickWait > 0) return;
+    prop.kickWait = KICK.waitSec;
+    const pace = Math.hypot(pusher.velocity[0], pusher.velocity[2]) || 1;
+    const ux = pusher.velocity[0] / pace;
+    const uz = pusher.velocity[2] / pace;
+    const p = prop.body.position;
+    // Which side of the pusher's line the prop is on (dead ahead: decided by where the prop stood).
+    const off = (p[0] - pusher.position[0]) * uz - (p[2] - pusher.position[2]) * ux;
+    const sign = Math.abs(off) > 0.02 ? Math.sign(off) : (Math.round(prop.spec.x * 7 + prop.spec.z * 13) & 1 ? 1 : -1);
+    const side = sign * aside * speed;
+    bodies.kick(prop.body, uz * side, Math.min(KICK.maxLift, KICK.lift + KICK.liftPerSpeed * speed), -ux * side);
+  }
+
+  const tally = { props: 0, awake: 0, down: 0, pushers: 0, walls: 0, shoved: 0 };
   /** For the boot check and the tests. */
   function counts() {
     const b = bodies.counts();
     tally.props = b.boxes;
-    tally.live = b.live;
     tally.awake = b.awake;
     tally.pushers = b.pushers;
     tally.walls = b.walls;

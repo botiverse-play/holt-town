@@ -12,6 +12,7 @@ import {
   impactOf, knockDirection, meleeHits, pressAttack, shoveSpeed, stepShake, tickCombo,
 } from './logic/combat.js';
 import { PROP_KINDS } from './logic/layout.js';
+import { boxHalfHeight } from './logic/tumble.js';
 import { WEAPONS, chainOf, looseKick, shotTarget } from './logic/weapons.js';
 
 const FLASH_TIME = 0.13;
@@ -94,7 +95,7 @@ function stepPerson(p, dt) {
 /** The loose props of src/props.js as things that can be hit: a blow wakes the body and sends it off. */
 function createLoose(knocks) {
   return knocks.props.props.map((prop) => ({
-    kind: 'loose', look: prop.spec.kind, x: 0, y: 0, z: 0, r: Math.max(prop.half[0], prop.half[2]) + 0.1, live: false,
+    kind: 'loose', look: prop.spec.kind, x: 0, y: 0, z: 0, r: Math.max(prop.half[0], prop.half[2]) + 0.1, live: true,
     hitHeight: prop.half[1], prop, mass: PROP_KINDS[prop.spec.kind].mass,
   }));
 }
@@ -102,9 +103,8 @@ function createLoose(knocks) {
 function stepLoose(t) {
   const { body, half } = t.prop;
   t.x = body.position[0];
-  t.y = body.position[1] - half[1];
+  t.y = body.position[1] - boxHalfHeight(body.rotation, half); // its lowest point, however it lies
   t.z = body.position[2];
-  t.live = body.live; // only the ones near the player are in the simulation at all
 }
 
 /**
@@ -176,9 +176,8 @@ export function createCombat({ scene, player, collision, ambient, knocks }) {
     if (t.kind === 'person') {
       hitPerson(t, dx, dz, power, at, player);
     } else if (t.kind === 'loose') {
-      // The body is the physics world's: wake it (and what rests on it) and add to its velocity.
+      // The body is the physics world's: add to its velocity (which wakes it).
       const { body } = t.prop;
-      knocks.bodies.wake(body);
       looseKick(t.mass, power, dx, dz, kick);
       knocks.bodies.kick(body, kick[0], kick[1], kick[2]);
       what = 'knock';
