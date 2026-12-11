@@ -1,4 +1,4 @@
-import { BACKEND_CAPABILITIES_3D, BatchedMesh3D, CHIBI_BLUSH_STYLES_3D, CHIBI_BROW_STYLES_3D, CHIBI_EYE_STYLES_3D, CHIBI_MOUTH_STYLES_3D, CUBEMAP_FACE_DIRECTIONS_3D, CatmullRomCurve3D, CubicBezierCurve3D, DEFAULT_PORTRAIT_DEFORM_TUNE_25D, DEFAULT_SHADOW_MAP_SIZE_3D, InstancedMesh3D, KIT_DEFAULT_SEED_3D, LineSegments3D, MATCAP_PRESETS_3D, MAX_BATCHED_INSTANCES_3D, MAX_BATCHED_POOL_VERTICES_3D, MAX_GPU_MORPH_TARGETS_3D, MAX_PUNCTUAL_LIGHTS_3D, MAX_RECT_AREA_LIGHTS_3D, Mesh3D, OneEuroFilter25D, OrthographicCamera3D, PORTRAIT_DEFORM_TUNE_KEYS_25D, POSTFX_ENABLE_CONVENTION_3D, PerspectiveCamera3D, PhysicalMaterial3D, SCENE_KIT_PRESET_FACTS_3D, SCENE_OPTION_KEYS_3D, SH_BAND_COUNT_3D, SH_FLOAT_COUNT_3D, Scene3D, ShaderMaterial3D, SkinnedMesh3D, TOON_RAMP_PRESETS_3D, addDirectionalLightToSh3D, addGeometryGroup3D, angularVectorToQuat3D, applyKitSeedVariation3D, applyMorphTargets3D, backendSupports3D, bakeEquirectHdrFromCubemapFaces3D, bakeNormalMapFromHeight3D, bakeSkinnedCrowd3D, buildMeshBvh3D, buildTrailGeometry3D, captureMocapNeutralCalibration25D, clearGeometryGroups3D, clearMeshBvh3D, clearProjectiles3D, clipGeometryByPlane3D, colorToLinearRgb, composeChibiFaceTextureRgba3D, computeAerodynamicFlightQuat3D, computeAirshipPortFocalPointLocal3D, computeAnamorphicBloomStepUv3D, computeArchiveFocalPointLocal3D, computeAtmosphericFogFactor3D, computeAtmosphericSkyColor3D, computeBoxParallaxDirection3D, computeBrownConradyAutoScale3D, computeCampFocalPointLocal3D, computeCanonicalGaitPhases3D, computeCatenaryAttachmentPointsLocal3D, computeCivicFocalPointLocal3D, computeConservatoryFocalPointLocal3D, computeDojoKitFocalPointLocal3D, computeFloraApexPointLocal3D, computeFootSlopeAlignmentQuat3D, computeForgeHearthPointLocal3D, computeGeometryBounds3D, computeHaltonJitter2D, computeHarborAnchorPointLocal3D, computeHitImpulseTorqueAxis3D, computeKitShape3D, computeLensFlareElements3D, computeManifoldBasis3D, computeMarketFocalPointLocal3D, computeMechanismHandlePointLocal3D, computeObservatoryFocalPointLocal3D, computePagodaFocalPointLocal3D, computeParallelTransportFrames3D, computeQuarryFocalPointLocal3D, computeRailwayFocalPointLocal3D, computeRectAreaLight3D, computeReflectionCamera3D, computeReprojectedMotionVector3D, computeRoadsideFocalPointLocal3D, computeServiceCraftFocalPointLocal3D, computeSiegeMuzzlePointLocal3D, computeSignedMeshVolume3D, computeSpatialHudAnchor3D, computeSpotLightBoundingSphere3D, computeSunScreenProjection3D, computeTargetAutoExposure3D, computeThinLensCoc3D, computeTransitFocalPointLocal3D, computeTubeLight3D, computeUrbanBlockFocalPointLocal3D, createActuatorMotionSample3D, createArcLengthSplineTable3D, createBicycleDriftState3D, createBillboardMaterial3D, createBillboardQuadGeometry3D, createBladeClashOutcome3D, createBogieChordTrackSample3D, createBoidAgentGeometry3D, createBoidsFlock3D, createBoxGeometry, createCapsuleGeometry, createCatenaryCableGeometry3D, createCinemaLut3D, createClothGeometry3D, createClothSimulation3D, createCombatMaaiDecision3D, createComputeKernel3D, createConeGeometry, createCylinderGeometry, createExtrudeSplineGeometry, createFatLineGeometry3D, createFatLineMaterial3D, createFoliageMaterial3D, createGpuIndirectCuller3D, createGrassBladeGeometry3D, createHelicopterFlightState3D, createIcosphereGeometry, createIsoSurfaceScratch3D, createLatheGeometry, createLensFlareGeometry3D, createLensFlareMaterial3D, createLive2DMocapFilterBank25D, createMeshSurfaceSampler3D, createMetaballGeometry3D, createModularBuildingGeometry3D, createParametricSurfaceGeometry, createPlaneGeometry, createPortraitCompositeGeometry25D, createPortraitRigState25D, createPostProcessPass3D, createProceduralAirshipPortGeometry3D, createProceduralArchiveGeometry3D, createProceduralBillboardAtlas3D, createProceduralCampGeometry3D, createProceduralCivicKitGeometry3D, createProceduralConservatoryGeometry3D, createProceduralDojoKitGeometry3D, createProceduralFloraGeometry3D, createProceduralForgeGeometry3D, createProceduralHarborGeometry3D, createProceduralMarketGeometry3D, createProceduralMatcapTexture3D, createProceduralMechanismGeometry3D, createProceduralObservatoryGeometry3D, createProceduralPagodaGeometry3D, createProceduralPortraitBundle25D, createProceduralPropGeometry3D, createProceduralQuarryGeometry3D, createProceduralRailwayKitGeometry3D, createProceduralRoadsideKitGeometry3D, createProceduralRockGeometry3D, createProceduralServiceCraftGeometry3D, createProceduralSiegeGeometry3D, createProceduralStudioHdr3D, createProceduralTerrainAtlas3D, createProceduralToonRampTexture3D, createProceduralTransitGeometry3D, createProceduralTreeGeometry3D, createProceduralTriplanarTextures3D, createProceduralUrbanBlockGeometry3D, createProfileSweepGeometry3D, createProjectileGeometry3D, createProjectilePool3D, createRainLensDropletSample3D, createRenderTarget3D, createRingGeometry, createRoadTrackGeometry3D, createSdfTextTexture3D, createSoftwareFallbackGpuDeviceShim3D, createSolvedLive2DMocapPose25D, createSphereGeometry, createSphericalHarmonics3D, createStaircaseGeometry3D, createStorageBuffer3D, createStructuralPropagationScratch3D, createSurfaceCarrierSample3D, createTerrainGeometry3D, createTerrainMaterial3D, createText3DGeometry, createTorusGeometry, createTorusKnotGeometry, createTrafficSignalCycleSample3D, createTrailMaterial3D, createTriplanarMaterial3D, createTriplanarShaderHook3D, createTubeGeometry, createVolumetricSpotConeGeometry3D, createVolumetricSpotConeMaterial3D, createWaterMaterial3D, createWeatherGeometry3D, createWeatherMaterial3D, createWebGl2PbrRenderer, createWebGpuPbrRenderer, csgBoolean3D, csgIntersect3D, csgSubtract3D, csgUnion3D, decodeBillboardTileOpacity3D, decodeBloomTintPacked3D, decodeCrowdAnimParam3D, deserializeCraftPortraitBundle25D, encodeBillboardTileOpacity3D, encodeBloomTintPacked3D, encodeCrowdAnimParam3D, encodeCubeLut3D, encodeHdrRgbe, evToExposureLinear3D, evalCatmullRom3D, evalCatmullRomTangent3D, evalCubicBezier3D, evalCubicBezierTangent3D, evaluateActuatorMotion3D, evaluateArmReachIk3D, evaluateBayer8x8Threshold3D, evaluateBicycleDriftStep3D, evaluateBladeClashOutcome3D, evaluateBogieChordTrack3D, evaluateBrownConradyUv3D, evaluateCamLifter3D, evaluateCasSharpenCPU3D, evaluateCatenaryPoint3D, evaluateCelShadeBand3D, evaluateCelShadeCPU3D, evaluateColorBlindnessCPU3D, evaluateColorLut3D, evaluateCombatMaaiDecision3D, evaluateConstrainedLookAtQuat3D, evaluateCrosshatchDensity3D, evaluateCrosshatchInkCPU3D, evaluateCrowdVertexSampleCPU3D, evaluateDuotonePrintCPU3D, evaluateFilmHalationCPU3D, evaluateFootGroundIk3D, evaluateForceFieldVector3D, evaluateGaitPhaseFootTarget3D, evaluateGearTrainAngle3D, evaluateGerstnerWave3D, evaluateGpuSkinVertexCPU3D, evaluateGroundEffectGain3D, evaluateHalftoneDotCoverage3D, evaluateHalftoneScreenCPU3D, evaluateHeatHazeCPU3D, evaluateHeatHazeOffset3D, evaluateHelicopterFlightStep3D, evaluateIdmCarFollowing3D, evaluateIgnTriangularDither3D, evaluateJointVolumeCompensationScale3D, evaluateKuwaharaSectorWeights3D, evaluateMatcapUv3D, evaluateMetaballField3D, evaluateMultiBounceAo3D, evaluateMultiPontoonBuoyancy3D, evaluateOrderedDitherCPU3D, evaluatePendulumEscapement3D, evaluatePursuitInterceptSteering3D, evaluateRainLensCPU3D, evaluateRainLensDroplet3D, evaluateRetroCrtCPU3D, evaluateSceneForceFields3D, evaluateSceneMeteredLuminance3D, evaluateSceneSurfaceCarriers3D, evaluateScreenSpaceGiBounce3D, evaluateShBasis3D, evaluateShIrradiance3D, evaluateSliderCrank3D, evaluateSocialForceSteering3D, evaluateSpeedLinesCPU3D, evaluateSpeedLinesPattern3D, evaluateSphericalCapSubmergence3D, evaluateSplineFrenetFrame3D, evaluateStainedGlassCPU3D, evaluateStructuralLoadPropagation3D, evaluateSunSkyBalance3D, evaluateSurfaceCarrierMotion3D, evaluateSyntheticMocapPerformance25D, evaluateTaaYCoCgClampCPU3D, evaluateTacticalVisionCPU3D, evaluateTerrainSplatWeights3D, evaluateTiltShiftFactor3D, evaluateToneMappingCPU3D, evaluateToonShading3D, evaluateTrafficSignalCycle3D, evaluateVisemeWeightsFromSpeech25D, evaluateVitalityWave3D, evaluateVoronoiFacet3D, evaluateWeatherParticlePosition3D, evaluateWetSurfaceCPU3D, evaluateWetSurfaceRipple3D, evaluateWoodblockPrintCPU3D, evaluateWoodblockQuantize3D, extractHeadEulerFromTransformMatrix25D, extractIsoSurfaceGeometry3D, filterLive2DMocapPose25D, fireProjectile3D, fractureGeometry3D, generateAutoLodChain3D, getSceneKitPresetFacts3D, isKnownOptionKey3D, isRgbaFrameBlank3D, isSoftwareWebGpuAdapter3D, isSphereOccluded3D, isSphereOccludedByBox3D, lerpSh3D, mat4ComposeBasis, mat4ComposeQuaternionTRS, mat4Identity, mat4Invert3D, mat4LookAt, mat4Multiply, mat4OrthoZO, mat4PerspectiveZO, measureVectorText3D, mergeSubMeshGeometries3D, meterRgbaLuminance3D, packL1ProbeExitanceCorners3D, packLutToHaldRgba8_3D, parseCubeLut3D, parseHdrRgbe, parsePortraitDeformTune25D, projectAtmosphericSkyToSh3D, projectDecalGeometry3D, projectHdrToSh3D, projectWorldToScreen3D, radicalInverseVdC3D, raycastAllBatchedMesh3D, raycastAllInstancedMesh3D, raycastBatchedMesh3D, raycastGeometry3D, raycastInstancedMesh3D, raycastMesh3D, raycastMeshBvh3D, raycastTerrain3D, renderPbrSceneToMp4, renderScene3DFallbackCanvas2D, renderScene3DFallbackRgba, resetLive2DMocapFilterBank25D, resetPortraitRigState25D, resolveKitVariationSeed3D, resolvePortraitDeformTune25D, resolveShadowMapSize3D, rgbToYCoCg3D, sampleMatcapTextureLinear3D, sampleTerrainHeight3D, sampleTerrainNormal3D, sampleToonRampLinear3D, scaleSh3D, scatterTerrainFoliage3D, screenToRay3D, serializeCraftPortraitBundleJson25D, simplifyGeometry3D, simplifyGeometryWithStats3D, solveArkitBlendshapesToLive2D25D, solveBallisticLaunchVelocity3D, solveFabrikChain3D, stepAutoExposureEv3D, stepBoidsFlock3D, stepClothSimulation3D, stepDampedAngularSpring3D, stepPortraitPhysics25D, stepProjectiles3D, structuralFailureCodeToReason3D, transformBoundingSphere3D, transformKitShape3D, tubeLightToAreaLight3D, updateBillboardMaterial3D, updateFatLineMaterial3D, updateFoliageTrample3D, updateLensFlareMaterial3D, updatePortraitCompositeGeometry25D, updateTerrainGeometry3D, updateTrailMaterial3D, updateTriplanarMaterial3D, updateVolumetricSpotConeMaterial3D, updateWaterMaterial3D, updateWeatherMaterial3D, writeBoidsFlockToInstancedMesh3D, writeProjectilesToInstancedMesh3D, yCoCgToRgb3D } from "./pbr3d.js";
+import { BACKEND_CAPABILITIES_3D, BatchedMesh3D, CHIBI_BLUSH_STYLES_3D, CHIBI_BROW_STYLES_3D, CHIBI_EYE_STYLES_3D, CHIBI_MOUTH_STYLES_3D, CUBEMAP_FACE_DIRECTIONS_3D, CatmullRomCurve3D, CubicBezierCurve3D, DEFAULT_PORTRAIT_DEFORM_TUNE_25D, DEFAULT_SHADOW_MAP_SIZE_3D, FOG_DEFAULTS_3D, InstancedMesh3D, KIT_DEFAULT_SEED_3D, LineSegments3D, MATCAP_PRESETS_3D, MAX_BATCHED_INSTANCES_3D, MAX_BATCHED_POOL_VERTICES_3D, MAX_GPU_MORPH_TARGETS_3D, MAX_PUNCTUAL_LIGHTS_3D, MAX_RECT_AREA_LIGHTS_3D, Mesh3D, OneEuroFilter25D, OrthographicCamera3D, PORTRAIT_DEFORM_TUNE_KEYS_25D, POSTFX_ENABLE_CONVENTION_3D, PerspectiveCamera3D, PhysicalMaterial3D, SCENE_KIT_PRESET_FACTS_3D, SCENE_OPTION_KEYS_3D, SH_BAND_COUNT_3D, SH_FLOAT_COUNT_3D, Scene3D, ShaderMaterial3D, SkinnedMesh3D, TOON_RAMP_PRESETS_3D, addDirectionalLightToSh3D, addGeometryGroup3D, angularVectorToQuat3D, applyKitSeedVariation3D, applyMorphTargets3D, backendSupports3D, bakeEquirectHdrFromCubemapFaces3D, bakeNormalMapFromHeight3D, bakeSkinnedCrowd3D, buildMeshBvh3D, buildTrailGeometry3D, captureMocapNeutralCalibration25D, clearGeometryGroups3D, clearMeshBvh3D, clearProjectiles3D, clipGeometryByPlane3D, colorToLinearRgb, composeChibiFaceTextureRgba3D, computeAerodynamicFlightQuat3D, computeAirshipPortFocalPointLocal3D, computeAnamorphicBloomStepUv3D, computeArchiveFocalPointLocal3D, computeAtmosphericFogFactor3D, computeAtmosphericSkyColor3D, computeBoxParallaxDirection3D, computeBrownConradyAutoScale3D, computeCampFocalPointLocal3D, computeCanonicalGaitPhases3D, computeCatenaryAttachmentPointsLocal3D, computeCivicFocalPointLocal3D, computeConservatoryFocalPointLocal3D, computeDojoKitFocalPointLocal3D, computeFloraApexPointLocal3D, computeFootSlopeAlignmentQuat3D, computeForgeHearthPointLocal3D, computeGeometryBounds3D, computeHaltonJitter2D, computeHarborAnchorPointLocal3D, computeHitImpulseTorqueAxis3D, computeKitShape3D, computeLensFlareElements3D, computeManifoldBasis3D, computeMarketFocalPointLocal3D, computeMechanismHandlePointLocal3D, computeObservatoryFocalPointLocal3D, computePagodaFocalPointLocal3D, computeParallelTransportFrames3D, computeQuarryFocalPointLocal3D, computeRailwayFocalPointLocal3D, computeRectAreaLight3D, computeReflectionCamera3D, computeReprojectedMotionVector3D, computeRoadsideFocalPointLocal3D, computeServiceCraftFocalPointLocal3D, computeSiegeMuzzlePointLocal3D, computeSignedMeshVolume3D, computeSpatialHudAnchor3D, computeSpotLightBoundingSphere3D, computeSunScreenProjection3D, computeTargetAutoExposure3D, computeThinLensCoc3D, computeTransitFocalPointLocal3D, computeTubeLight3D, computeUrbanBlockFocalPointLocal3D, createActuatorMotionSample3D, createArcLengthSplineTable3D, createBicycleDriftState3D, createBillboardMaterial3D, createBillboardQuadGeometry3D, createBladeClashOutcome3D, createBogieChordTrackSample3D, createBoidAgentGeometry3D, createBoidsFlock3D, createBoxGeometry, createCapsuleGeometry, createCatenaryCableGeometry3D, createCinemaLut3D, createClothGeometry3D, createClothSimulation3D, createCombatMaaiDecision3D, createComputeKernel3D, createConeGeometry, createCylinderGeometry, createExtrudeSplineGeometry, createFatLineGeometry3D, createFatLineMaterial3D, createFoliageMaterial3D, createGpuIndirectCuller3D, createGrassBladeGeometry3D, createHelicopterFlightState3D, createIcosphereGeometry, createIsoSurfaceScratch3D, createLatheGeometry, createLensFlareGeometry3D, createLensFlareMaterial3D, createLive2DMocapFilterBank25D, createMeshSurfaceSampler3D, createMetaballGeometry3D, createModularBuildingGeometry3D, createParametricSurfaceGeometry, createPlaneGeometry, createPortraitCompositeGeometry25D, createPortraitRigState25D, createPostProcessPass3D, createProceduralAirshipPortGeometry3D, createProceduralArchiveGeometry3D, createProceduralBillboardAtlas3D, createProceduralCampGeometry3D, createProceduralCivicKitGeometry3D, createProceduralConservatoryGeometry3D, createProceduralDojoKitGeometry3D, createProceduralFloraGeometry3D, createProceduralForgeGeometry3D, createProceduralHarborGeometry3D, createProceduralMarketGeometry3D, createProceduralMatcapTexture3D, createProceduralMechanismGeometry3D, createProceduralObservatoryGeometry3D, createProceduralPagodaGeometry3D, createProceduralPortraitBundle25D, createProceduralPropGeometry3D, createProceduralQuarryGeometry3D, createProceduralRailwayKitGeometry3D, createProceduralRoadsideKitGeometry3D, createProceduralRockGeometry3D, createProceduralServiceCraftGeometry3D, createProceduralSiegeGeometry3D, createProceduralStudioHdr3D, createProceduralTerrainAtlas3D, createProceduralToonRampTexture3D, createProceduralTransitGeometry3D, createProceduralTreeGeometry3D, createProceduralTriplanarTextures3D, createProceduralUrbanBlockGeometry3D, createProfileSweepGeometry3D, createProjectileGeometry3D, createProjectilePool3D, createRainLensDropletSample3D, createRenderTarget3D, createRingGeometry, createRoadTrackGeometry3D, createSdfTextTexture3D, createSoftwareFallbackGpuDeviceShim3D, createSolvedLive2DMocapPose25D, createSphereGeometry, createSphericalHarmonics3D, createStaircaseGeometry3D, createStorageBuffer3D, createStructuralPropagationScratch3D, createSurfaceCarrierSample3D, createTerrainGeometry3D, createTerrainMaterial3D, createText3DGeometry, createTorusGeometry, createTorusKnotGeometry, createTrafficSignalCycleSample3D, createTrailMaterial3D, createTriplanarMaterial3D, createTriplanarShaderHook3D, createTubeGeometry, createVolumetricSpotConeGeometry3D, createVolumetricSpotConeMaterial3D, createWaterMaterial3D, createWeatherGeometry3D, createWeatherMaterial3D, createWebGl2PbrRenderer, createWebGpuPbrRenderer, csgBoolean3D, csgIntersect3D, csgSubtract3D, csgUnion3D, decodeBillboardTileOpacity3D, decodeBloomTintPacked3D, decodeCrowdAnimParam3D, deserializeCraftPortraitBundle25D, encodeBillboardTileOpacity3D, encodeBloomTintPacked3D, encodeCrowdAnimParam3D, encodeCubeLut3D, encodeHdrRgbe, evToExposureLinear3D, evalCatmullRom3D, evalCatmullRomTangent3D, evalCubicBezier3D, evalCubicBezierTangent3D, evaluateActuatorMotion3D, evaluateArmReachIk3D, evaluateBayer8x8Threshold3D, evaluateBicycleDriftStep3D, evaluateBladeClashOutcome3D, evaluateBogieChordTrack3D, evaluateBrownConradyUv3D, evaluateCamLifter3D, evaluateCasSharpenCPU3D, evaluateCatenaryPoint3D, evaluateCelShadeBand3D, evaluateCelShadeCPU3D, evaluateColorBlindnessCPU3D, evaluateColorLut3D, evaluateCombatMaaiDecision3D, evaluateConstrainedLookAtQuat3D, evaluateCrosshatchDensity3D, evaluateCrosshatchInkCPU3D, evaluateCrowdVertexSampleCPU3D, evaluateDuotonePrintCPU3D, evaluateFilmHalationCPU3D, evaluateFootGroundIk3D, evaluateForceFieldVector3D, evaluateGaitPhaseFootTarget3D, evaluateGearTrainAngle3D, evaluateGerstnerWave3D, evaluateGpuSkinVertexCPU3D, evaluateGroundEffectGain3D, evaluateHalftoneDotCoverage3D, evaluateHalftoneScreenCPU3D, evaluateHeatHazeCPU3D, evaluateHeatHazeOffset3D, evaluateHelicopterFlightStep3D, evaluateIdmCarFollowing3D, evaluateIgnTriangularDither3D, evaluateJointVolumeCompensationScale3D, evaluateKuwaharaSectorWeights3D, evaluateMatcapUv3D, evaluateMetaballField3D, evaluateMultiBounceAo3D, evaluateMultiPontoonBuoyancy3D, evaluateOrderedDitherCPU3D, evaluatePendulumEscapement3D, evaluatePursuitInterceptSteering3D, evaluateRainLensCPU3D, evaluateRainLensDroplet3D, evaluateRetroCrtCPU3D, evaluateSceneForceFields3D, evaluateSceneMeteredLuminance3D, evaluateSceneSurfaceCarriers3D, evaluateScreenSpaceGiBounce3D, evaluateShBasis3D, evaluateShIrradiance3D, evaluateSliderCrank3D, evaluateSocialForceSteering3D, evaluateSpeedLinesCPU3D, evaluateSpeedLinesPattern3D, evaluateSphericalCapSubmergence3D, evaluateSplineFrenetFrame3D, evaluateStainedGlassCPU3D, evaluateStructuralLoadPropagation3D, evaluateSunSkyBalance3D, evaluateSurfaceCarrierMotion3D, evaluateSyntheticMocapPerformance25D, evaluateTaaYCoCgClampCPU3D, evaluateTacticalVisionCPU3D, evaluateTerrainSplatWeights3D, evaluateTiltShiftFactor3D, evaluateToneMappingCPU3D, evaluateToonShading3D, evaluateTrafficSignalCycle3D, evaluateVisemeWeightsFromSpeech25D, evaluateVitalityWave3D, evaluateVoronoiFacet3D, evaluateWeatherParticlePosition3D, evaluateWetSurfaceCPU3D, evaluateWetSurfaceRipple3D, evaluateWoodblockPrintCPU3D, evaluateWoodblockQuantize3D, extractHeadEulerFromTransformMatrix25D, extractIsoSurfaceGeometry3D, filterLive2DMocapPose25D, fireProjectile3D, fractureGeometry3D, generateAutoLodChain3D, getSceneKitPresetFacts3D, isKnownOptionKey3D, isRgbaFrameBlank3D, isSoftwareWebGpuAdapter3D, isSphereOccluded3D, isSphereOccludedByBox3D, lerpSh3D, mat4ComposeBasis, mat4ComposeQuaternionTRS, mat4Identity, mat4Invert3D, mat4LookAt, mat4Multiply, mat4OrthoZO, mat4PerspectiveZO, measureVectorText3D, mergeSubMeshGeometries3D, meterRgbaLuminance3D, packL1ProbeExitanceCorners3D, packLutToHaldRgba8_3D, parseCubeLut3D, parseHdrRgbe, parsePortraitDeformTune25D, projectAtmosphericSkyToSh3D, projectDecalGeometry3D, projectHdrToSh3D, projectWorldToScreen3D, radicalInverseVdC3D, raycastAllBatchedMesh3D, raycastAllInstancedMesh3D, raycastBatchedMesh3D, raycastGeometry3D, raycastInstancedMesh3D, raycastMesh3D, raycastMeshBvh3D, raycastTerrain3D, renderPbrSceneToMp4, renderScene3DFallbackCanvas2D, renderScene3DFallbackRgba, resetLive2DMocapFilterBank25D, resetPortraitRigState25D, resolveKitVariationSeed3D, resolvePortraitDeformTune25D, resolveShadowMapSize3D, rgbToYCoCg3D, sampleMatcapTextureLinear3D, sampleTerrainHeight3D, sampleTerrainNormal3D, sampleToonRampLinear3D, scaleSh3D, scatterTerrainFoliage3D, screenToRay3D, serializeCraftPortraitBundleJson25D, simplifyGeometry3D, simplifyGeometryWithStats3D, solveArkitBlendshapesToLive2D25D, solveBallisticLaunchVelocity3D, solveFabrikChain3D, stepAutoExposureEv3D, stepBoidsFlock3D, stepClothSimulation3D, stepDampedAngularSpring3D, stepPortraitPhysics25D, stepProjectiles3D, structuralFailureCodeToReason3D, transformBoundingSphere3D, transformKitShape3D, tubeLightToAreaLight3D, updateBillboardMaterial3D, updateFatLineMaterial3D, updateFoliageTrample3D, updateLensFlareMaterial3D, updatePortraitCompositeGeometry25D, updateTerrainGeometry3D, updateTrailMaterial3D, updateTriplanarMaterial3D, updateVolumetricSpotConeMaterial3D, updateWaterMaterial3D, updateWeatherMaterial3D, writeBoidsFlockToInstancedMesh3D, writeProjectilesToInstancedMesh3D, yCoCgToRgb3D } from "./pbr3d.js";
 import { SPEED_OF_SOUND_3D, SpatialAudioMixer3D, computeSpatialAudio3D, encodeStereoWavPcm16, renderSpatialAudioClip3D } from "./audio.js";
 import { t as _defineProperty } from "./defineProperty-V_h3eZNW.js";
 import { g as parseColor } from "./types-ByQrZXka.js";
@@ -1547,10 +1547,6 @@ var DevWarnings3D = class {
 			this.warnOnce(`zero:${backend}:${key}`, `scene.postProcessing.${key} is on but draws nothing: no \`intensity\` was given and its default on the ${backend} backend is 0. Set \`intensity\` explicitly. ${SILENCE_HINT}`);
 			return;
 		}
-		if (key === "celShade" && backend === "webgl2" && value.enabled === void 0) {
-			warned.add(key);
-			this.warnOnce(`convention:${backend}:${key}`, `scene.postProcessing.celShade has no \`enabled\` flag: the webgl2 backend only applies it with \`enabled: true\` (webgpu and software apply it whenever the object is present). ${SILENCE_HINT}`);
-		}
 	}
 	_unsupported(feature, label, backend, warned) {
 		warned.add(feature);
@@ -2416,6 +2412,9 @@ var InstancedMeshRenderer = class InstancedMeshRenderer extends Component {
 		_defineProperty(this, "castShadow", true);
 		_defineProperty(this, "receiveShadow", true);
 		_defineProperty(this, "frustumCulled", true);
+		_defineProperty(this, "_cpuCuller", null);
+		_defineProperty(this, "_cpuCullerVersion", -1);
+		_defineProperty(this, "_cpuCullerActiveCount", 0);
 		_defineProperty(this, "_capacity", 1);
 		_defineProperty(this, "_count", 0);
 		_defineProperty(this, "_matrices", /* @__PURE__ */ new Float32Array(16));
@@ -2486,6 +2485,17 @@ var InstancedMeshRenderer = class InstancedMeshRenderer extends Component {
 	}
 	/** Bind a `GpuIndirectCuller3D` (`visibleBuffer` + `indirectBuffer`) for zero-readback GPU `drawIndexedIndirect` rendering. */
 	bindGpuIndirectCuller(culler, activeCount = culler.capacity) {
+		if (culler.cpuInstances) {
+			if (this._capacity < culler.capacity || this._matrices.length < culler.capacity * 16) this.allocate(culler.capacity, 0);
+			this._cpuCuller = culler;
+			this._cpuCullerVersion = -1;
+			this._cpuCullerActiveCount = Math.max(0, activeCount | 0);
+			this.gpuInstanceBuffer = null;
+			this.gpuIndirectBuffer = null;
+			this._pullCpuCullerInstances();
+			return this;
+		}
+		this._cpuCuller = null;
 		if (this._capacity < culler.capacity) {
 			this._capacity = culler.capacity;
 			this._node = null;
@@ -2496,6 +2506,18 @@ var InstancedMeshRenderer = class InstancedMeshRenderer extends Component {
 		this._count = Math.max(0, Math.min(this._capacity, activeCount | 0));
 		this._instanceVersion++;
 		return this;
+	}
+	/** Copy the bound culler's CPU-side instances when it has new ones (see `GpuIndirectCuller3D.cpuInstances`). */
+	_pullCpuCullerInstances() {
+		var _this$_cpuCuller;
+		const cpu = (_this$_cpuCuller = this._cpuCuller) === null || _this$_cpuCuller === void 0 ? void 0 : _this$_cpuCuller.cpuInstances;
+		if (!cpu || cpu.version === this._cpuCullerVersion) return;
+		this._cpuCullerVersion = cpu.version;
+		const n = Math.min(this._capacity, cpu.count);
+		this._matrices.set(cpu.matrices.subarray(0, n * 16));
+		this._colors.set(cpu.colors.subarray(0, n * 4));
+		this._count = Math.min(n, this._cpuCullerActiveCount);
+		this._instanceVersion++;
 	}
 	setMatrixAt(index, mat16) {
 		if (index < 0 || index >= this._capacity) return this;
@@ -2562,6 +2584,7 @@ var InstancedMeshRenderer = class InstancedMeshRenderer extends Component {
 	}
 	/** @internal */
 	_syncNode() {
+		if (this._cpuCuller) this._pullCpuCullerInstances();
 		if (!this.geometry || this._count <= 0) return null;
 		if (!this._node || this._node.capacity !== this._capacity) {
 			this._node = new InstancedMesh3D(this.geometry, this.material, this._capacity, this._count);
@@ -13067,7 +13090,18 @@ var Scene = class {
 		_defineProperty(this, "background", 594724);
 		_defineProperty(this, "horizonColor", 1452362);
 		_defineProperty(this, "fogDensity", .025);
-		_defineProperty(this, "environmentIntensity", 1);
+		_defineProperty(
+			this,
+			/**
+			* Brightness of the environment that lights the scene: `environmentMap` if set, else the default environment
+			* (matte surfaces get the neutral studio fill `STUDIO_ENV_SH_3D`, glossy ones mirror the backdrop: the
+			* `background` / `horizonColor` gradient or the physical sky). `0` switches that ambient light off. The
+			* `ambientSh` sky has its own `ambientShIntensity`.
+			* A surface takes diffuse light and reflections from that one environment, the same on WebGPU and WebGL2.
+			*/
+			"environmentIntensity",
+			1
+		);
 		_defineProperty(this, "exposure", 1.12);
 		_defineProperty(this, "floor", {
 			enabled: true,
@@ -13180,7 +13214,7 @@ var Scene = class {
 		);
 		_defineProperty(
 			this,
-			/** Diffuse L2 Spherical Harmonics GI multiplier (`default = 1.0`). One is not "as bright as a sun of 1": a directional light is divided by pi and this is not, so with the studio probe `1.0` equals a sun of about `6.5` overhead. `evaluateSunSkyBalance3D` gives the share each carries. */
+			/** Diffuse L2 Spherical Harmonics GI multiplier (`default = 1.0`). A matte surface gets `albedo * E(n) / pi * ambientShIntensity` on every backend, the same scale as a directional light: surroundings of constant radiance `1` light it like a sun of intensity `pi` overhead, and with the studio probe `1.0` equals a sun of about `2.3` overhead. `evaluateSunSkyBalance3D` gives the share each carries. */
 			"ambientShIntensity",
 			1
 		);
@@ -15232,7 +15266,7 @@ var Scene = class {
 	* and `LineRenderer` components from `componentsManager` into a flat GPU-ready `Scene3D` + `PerspectiveCamera3D`.
 	*/
 	toScene3D(cameraOverride) {
-		var _this$engine10, _this$engine$width5, _this$engine11, _this$engine$height5, _this$engine12;
+		var _this$engine10, _this$engine$width5, _this$engine12, _this$engine$height5, _this$engine13;
 		this.updateWorldMatrices();
 		const s3 = this._scene3d;
 		s3.timeSec = this.effectiveTimeSec;
@@ -15410,7 +15444,7 @@ var Scene = class {
 			s3.children.push(node);
 		});
 		cm.skinnedMeshRenderers.forEach((smr) => {
-			var _smr$bindGeometry$mor, _smr$bindGeometry$mor2;
+			var _this$engine11, _smr$bindGeometry$mor, _smr$bindGeometry$mor2;
 			const allMats = smr.materials && smr.materials.length > 0 ? smr.materials : [smr.material];
 			let matsGpuCompatible = true;
 			for (let mi = 0; mi < allMats.length; mi++) {
@@ -15420,7 +15454,7 @@ var Scene = class {
 					break;
 				}
 			}
-			if (smr.gpuSkinning && smr.bindGeometry !== null && smr.skin !== null && smr.skin.joints.length > 0 && smr.jointIndices !== null && smr.jointWeights !== null && ((_smr$bindGeometry$mor = (_smr$bindGeometry$mor2 = smr.bindGeometry.morphTargets) === null || _smr$bindGeometry$mor2 === void 0 ? void 0 : _smr$bindGeometry$mor2.length) !== null && _smr$bindGeometry$mor !== void 0 ? _smr$bindGeometry$mor : 0) <= 16 && matsGpuCompatible) {
+			if (smr.gpuSkinning && !((_this$engine11 = this.engine) === null || _this$engine11 === void 0 ? void 0 : _this$engine11.isSoftwareFallback) && smr.bindGeometry !== null && smr.skin !== null && smr.skin.joints.length > 0 && smr.jointIndices !== null && smr.jointWeights !== null && ((_smr$bindGeometry$mor = (_smr$bindGeometry$mor2 = smr.bindGeometry.morphTargets) === null || _smr$bindGeometry$mor2 === void 0 ? void 0 : _smr$bindGeometry$mor2.length) !== null && _smr$bindGeometry$mor !== void 0 ? _smr$bindGeometry$mor : 0) <= 16 && matsGpuCompatible) {
 				const skNode = smr.updateGpuPoseOnly();
 				if (skNode) {
 					skNode.parent = s3;
@@ -15513,8 +15547,8 @@ var Scene = class {
 			batchedSprites,
 			drawCalls: spriteDrawCalls
 		};
-		const screenW = (_this$engine$width5 = (_this$engine11 = this.engine) === null || _this$engine11 === void 0 ? void 0 : _this$engine11.width) !== null && _this$engine$width5 !== void 0 ? _this$engine$width5 : this._viewportW;
-		const screenH = (_this$engine$height5 = (_this$engine12 = this.engine) === null || _this$engine12 === void 0 ? void 0 : _this$engine12.height) !== null && _this$engine$height5 !== void 0 ? _this$engine$height5 : this._viewportH;
+		const screenW = (_this$engine$width5 = (_this$engine12 = this.engine) === null || _this$engine12 === void 0 ? void 0 : _this$engine12.width) !== null && _this$engine$width5 !== void 0 ? _this$engine$width5 : this._viewportW;
+		const screenH = (_this$engine$height5 = (_this$engine13 = this.engine) === null || _this$engine13 === void 0 ? void 0 : _this$engine13.height) !== null && _this$engine$height5 !== void 0 ? _this$engine$height5 : this._viewportH;
 		cm.uiCanvases.forEach((uc) => {
 			if (uc.renderMode === "screen-overlay") return;
 			const node = uc._sync3dQuad(cam3d, screenW, screenH);
@@ -15887,8 +15921,8 @@ var Scene = class {
 * |---|---|---|
 * | `scene.background` / `scene.horizonColor` | `0x091324` / `0x16294a` | dark blue studio backdrop |
 * | `scene.fog` | `null` | no fog object: the legacy `scene.fogDensity` below applies |
-* | `scene.fogDensity` | `0.025` | blends into the backdrop with distance: 99% at 100 m on WebGPU, 92% on WebGL2 (`0` turns it off) |
-* | `scene.fog = {}` field defaults | `mode 'exp2'`, `density 0.038`, `near 4`, `far 42`, `maxOpacity 1`, `sunScatterIntensity 0.28`, `sunScatterExponent 8` (WebGL2 falls back to `mode 'exp'`, `density 0.025`, `near 8`, `far 48` instead) | still a room-sized fog: set `mode` and `near` / `far` or `density` yourself |
+* | `scene.fogDensity` | `0.025` | blends into the backdrop with distance: 10% at 10 m, 99% at 100 m, the same on WebGPU and WebGL2 (`0` turns it off) |
+* | `scene.fog = {}` field defaults | `mode 'exp2'`, `density 0.038`, `near 4`, `far 42`, `maxOpacity 1`, `sunScatterIntensity 0.28`, `sunScatterExponent 8`; one table for WebGPU and WebGL2 (`FOG_DEFAULTS_3D`) | still a room-sized fog: set `mode` and `near` / `far` or `density` yourself |
 * | `scene.exposure` | `1.12` | |
 * | `scene.environmentIntensity` | `1.0` | |
 * | `scene.ambientSh` / `scene.ambientShIntensity` | `null` / `1.0` | |
@@ -15998,16 +16032,16 @@ const SCENE_DEFAULTS_3D = Object.freeze({
 			sunCosineRadius: .9992
 		})
 	}),
-	/** What the fields of a `scene.fog` object fall back to when it is set without them (WebGPU and `computeAtmosphericFogFactor3D`; WebGL2 uses `'exp'`, `0.025`, `8`, `48`). */
+	/** What the fields of a `scene.fog` object fall back to when it is set without them (`FOG_DEFAULTS_3D`: the one table the WebGPU and WebGL2 renderers and `computeAtmosphericFogFactor3D` read). */
 	fog: Object.freeze({
-		mode: "exp2",
-		density: .038,
-		near: 4,
-		far: 42,
-		baseHeight: 0,
-		maxOpacity: 1,
-		sunScatterIntensity: .28,
-		sunScatterExponent: 8
+		mode: FOG_DEFAULTS_3D.mode,
+		density: FOG_DEFAULTS_3D.density,
+		near: FOG_DEFAULTS_3D.near,
+		far: FOG_DEFAULTS_3D.far,
+		baseHeight: FOG_DEFAULTS_3D.baseHeight,
+		maxOpacity: FOG_DEFAULTS_3D.maxOpacity,
+		sunScatterIntensity: FOG_DEFAULTS_3D.sunScatterIntensity,
+		sunScatterExponent: FOG_DEFAULTS_3D.sunScatterExponent
 	}),
 	camera: Object.freeze({
 		fovDeg: 35,
@@ -16732,11 +16766,22 @@ var Engine = class Engine {
 	async createComputeKernel(options) {
 		if (this._softwareFallback) {
 			var _this$_fallbackReason2;
+			this._warnNoCompute();
 			return createComputeKernel3D(createSoftwareFallbackGpuDeviceShim3D((_this$_fallbackReason2 = this._fallbackReason) !== null && _this$_fallbackReason2 !== void 0 ? _this$_fallbackReason2 : void 0), options);
 		}
-		return (await this.ensureRenderer()).createComputeKernel(options);
+		const renderer = await this.ensureRenderer();
+		if (renderer.backend === "webgl2") this._warnNoCompute();
+		return renderer.createComputeKernel(options);
 	}
-	/** Create a GPU-driven `drawIndexedIndirect` + WGSL `@compute` 6-plane frustum & distance instance culler on this engine's `GPUDevice`. */
+	/** A compute kernel is created on a backend that cannot run it: say so once instead of silently doing nothing. */
+	_warnNoCompute() {
+		this._devWarnings.warnOnce(`compute:${this.backend}`, `engine.createComputeKernel(): the ${this.backend} backend cannot run compute kernels, so dispatch() does nothing and buffers it should fill stay empty. Run the compute part only when engine.backend === 'webgpu'. Silence engine warnings with createEngine({ warnings: false }).`);
+	}
+	/**
+	* Create a GPU-driven `drawIndexedIndirect` + WGSL `@compute` 6-plane frustum & distance instance culler on this engine's `GPUDevice`.
+	* On WebGL2 and the software rasterizer there is no compute: `bindGpuIndirectCuller` then draws every instance given to
+	* `writeInstances`, unculled (`culler.cpuInstances`).
+	*/
 	async createGpuIndirectCuller(options) {
 		if (this._softwareFallback) {
 			var _this$_fallbackReason3;
@@ -18979,6 +19024,12 @@ var AudioSource3D = class AudioSource3D extends Component {
 			"_needsVoiceRestart",
 			false
 		);
+		_defineProperty(
+			this,
+			/** How often `play()` and `stop()` were called: whoever plays this source starts it from the top when this changes. */
+			"restartCount",
+			0
+		);
 		_defineProperty(this, "_prevPos", [
 			0,
 			0,
@@ -18990,6 +19041,7 @@ var AudioSource3D = class AudioSource3D extends Component {
 		if (clip !== void 0) this.clip = clip;
 		this.playing = true;
 		this._needsVoiceRestart = true;
+		this.restartCount++;
 		return this;
 	}
 	pause() {
@@ -18999,6 +19051,7 @@ var AudioSource3D = class AudioSource3D extends Component {
 	stop() {
 		this.playing = false;
 		this._needsVoiceRestart = true;
+		this.restartCount++;
 		return this;
 	}
 	/** Evaluate live 3D acoustic parameters (`pan`, `gainLeft`, `gainRight`, `itdSignedSec`, `dopplerPitch`, `occlusion`, `lowPassCutoffHz`). */
@@ -20352,6 +20405,13 @@ var InstancedCrowdRenderer3D = class InstancedCrowdRenderer3D extends Component 
 		return this;
 	}
 	bindGpuIndirectCuller(culler, activeCount = culler.capacity) {
+		if (culler.cpuInstances) {
+			this._gpuInstanceBuffer = null;
+			this._gpuIndirectBuffer = null;
+			this._count = Math.max(0, Math.min(this._capacity, activeCount | 0));
+			this._version++;
+			return this;
+		}
 		this._gpuInstanceBuffer = culler.visibleBuffer;
 		this._gpuIndirectBuffer = culler.indirectBuffer;
 		this._gpuIndirectOffset = 0;

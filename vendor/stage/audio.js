@@ -27,18 +27,18 @@ function softClipSample(x, knee = .85) {
 function foleyDuration(layers) {
 	let end = 0;
 	for (const l of layers) {
-		var _l$t, _l$a, _l$h, _l$d, _l$durMax, _l$a2, _l$d2;
+		var _l$t, _l$a, _l$h, _l$d, _l$durMax, _l$a2, _l$h2, _l$d2, _l$a3, _l$d3;
 		const t0 = (_l$t = l.t) !== null && _l$t !== void 0 ? _l$t : 0;
-		const len = l.kind === "noise" ? ((_l$a = l.a) !== null && _l$a !== void 0 ? _l$a : .006) + ((_l$h = l.h) !== null && _l$h !== void 0 ? _l$h : .01) + ((_l$d = l.d) !== null && _l$d !== void 0 ? _l$d : .08) : l.kind === "bubbles" ? l.span + ((_l$durMax = l.durMax) !== null && _l$durMax !== void 0 ? _l$durMax : .024) + .01 : ((_l$a2 = l.a) !== null && _l$a2 !== void 0 ? _l$a2 : .002) + ((_l$d2 = l.d) !== null && _l$d2 !== void 0 ? _l$d2 : .05);
+		const len = l.kind === "noise" ? ((_l$a = l.a) !== null && _l$a !== void 0 ? _l$a : .006) + ((_l$h = l.h) !== null && _l$h !== void 0 ? _l$h : .01) + ((_l$d = l.d) !== null && _l$d !== void 0 ? _l$d : .08) : l.kind === "bubbles" ? l.span + ((_l$durMax = l.durMax) !== null && _l$durMax !== void 0 ? _l$durMax : .024) + .01 : l.kind === "voice" ? ((_l$a2 = l.a) !== null && _l$a2 !== void 0 ? _l$a2 : .03) + ((_l$h2 = l.h) !== null && _l$h2 !== void 0 ? _l$h2 : .1) + ((_l$d2 = l.d) !== null && _l$d2 !== void 0 ? _l$d2 : .15) : ((_l$a3 = l.a) !== null && _l$a3 !== void 0 ? _l$a3 : .002) + ((_l$d3 = l.d) !== null && _l$d3 !== void 0 ? _l$d3 : .05);
 		if (t0 + len > end) end = t0 + len;
 	}
 	return end;
 }
 function renderNoiseLayer(out, sr, l) {
-	var _l$a3, _l$h2, _l$d3, _l$t2, _l$vol, _l$color, _l$curve, _l$seed, _l$q;
-	const a = Math.max(5e-4, (_l$a3 = l.a) !== null && _l$a3 !== void 0 ? _l$a3 : .006);
-	const h = Math.max(0, (_l$h2 = l.h) !== null && _l$h2 !== void 0 ? _l$h2 : .01);
-	const d = Math.max(.002, (_l$d3 = l.d) !== null && _l$d3 !== void 0 ? _l$d3 : .08);
+	var _l$a4, _l$h3, _l$d4, _l$t2, _l$vol, _l$color, _l$curve, _l$seed, _l$q;
+	const a = Math.max(5e-4, (_l$a4 = l.a) !== null && _l$a4 !== void 0 ? _l$a4 : .006);
+	const h = Math.max(0, (_l$h3 = l.h) !== null && _l$h3 !== void 0 ? _l$h3 : .01);
+	const d = Math.max(.002, (_l$d4 = l.d) !== null && _l$d4 !== void 0 ? _l$d4 : .08);
 	const len = a + h + d;
 	const i0 = Math.max(0, Math.round(((_l$t2 = l.t) !== null && _l$t2 !== void 0 ? _l$t2 : 0) * sr));
 	const n = Math.min(Math.ceil(len * sr), out.length - i0);
@@ -117,9 +117,9 @@ function renderNoiseLayer(out, sr, l) {
 	}
 }
 function renderModalLayer(out, sr, l) {
-	var _l$a4, _l$d4, _l$t3, _l$f, _l$slide, _l$vol2, _l$harm;
-	const a = Math.max(5e-4, (_l$a4 = l.a) !== null && _l$a4 !== void 0 ? _l$a4 : .002);
-	const d = Math.max(.004, (_l$d4 = l.d) !== null && _l$d4 !== void 0 ? _l$d4 : .05);
+	var _l$a5, _l$d5, _l$t3, _l$f, _l$slide, _l$vol2, _l$harm;
+	const a = Math.max(5e-4, (_l$a5 = l.a) !== null && _l$a5 !== void 0 ? _l$a5 : .002);
+	const d = Math.max(.004, (_l$d5 = l.d) !== null && _l$d5 !== void 0 ? _l$d5 : .05);
 	const len = a + d;
 	const i0 = Math.max(0, Math.round(((_l$t3 = l.t) !== null && _l$t3 !== void 0 ? _l$t3 : 0) * sr));
 	const n = Math.min(Math.ceil(len * sr), out.length - i0);
@@ -179,6 +179,75 @@ function renderBubbleLayer(out, sr, l) {
 		});
 	}
 }
+const MOUTH = [
+	640,
+	1150,
+	2400
+];
+function renderVoiceLayer(out, sr, l) {
+	var _l$a6, _l$h4, _l$d6, _l$t5, _l$f2, _l$breath, _l$rough, _l$vol4, _l$seed3, _l$formants, _l$close, _l$q2;
+	const a = Math.max(5e-4, (_l$a6 = l.a) !== null && _l$a6 !== void 0 ? _l$a6 : .03);
+	const h = Math.max(0, (_l$h4 = l.h) !== null && _l$h4 !== void 0 ? _l$h4 : .1);
+	const d = Math.max(.002, (_l$d6 = l.d) !== null && _l$d6 !== void 0 ? _l$d6 : .15);
+	const i0 = Math.max(0, Math.round(((_l$t5 = l.t) !== null && _l$t5 !== void 0 ? _l$t5 : 0) * sr));
+	const n = Math.min(Math.ceil((a + h + d) * sr), out.length - i0);
+	if (n <= 0) return;
+	const aN = Math.max(1, a * sr);
+	const hN = h * sr;
+	const dN = Math.max(1, d * sr);
+	const top = sr * .4;
+	let pitch = Math.max(20, Math.min(l.f, top));
+	const glide = Math.pow(Math.max(20, Math.min((_l$f2 = l.f1) !== null && _l$f2 !== void 0 ? _l$f2 : l.f, top)) / pitch, 1 / n);
+	const breath = Math.max(0, Math.min(1, (_l$breath = l.breath) !== null && _l$breath !== void 0 ? _l$breath : .12));
+	const rough = Math.max(0, Math.min(1, (_l$rough = l.rough) !== null && _l$rough !== void 0 ? _l$rough : .1));
+	const vol = (_l$vol4 = l.vol) !== null && _l$vol4 !== void 0 ? _l$vol4 : .5;
+	const rand = mulberry32((_l$seed3 = l.seed) !== null && _l$seed3 !== void 0 ? _l$seed3 : 528734635);
+	const formants = ((_l$formants = l.formants) !== null && _l$formants !== void 0 ? _l$formants : MOUTH).filter((hz) => hz > 0);
+	const close = Math.max(.25, Math.min(4, (_l$close = l.close) !== null && _l$close !== void 0 ? _l$close : .9));
+	const q = Math.max(1, Math.min(20, (_l$q2 = l.q) !== null && _l$q2 !== void 0 ? _l$q2 : 6));
+	const count = formants.length;
+	const g = new Float64Array(count), c1 = new Float64Array(count), c2 = new Float64Array(count);
+	const y1 = new Float64Array(count), y2 = new Float64Array(count);
+	let x1 = 0, x2 = 0;
+	let phase = 0;
+	let wobble = 1 + rough * (rand() - .5);
+	for (let i = 0; i < n; i++) {
+		if ((i & 31) === 0) {
+			const ratio = Math.pow(close, i / n);
+			for (let k = 0; k < count; k++) {
+				const w = TAU * Math.max(20, Math.min(formants[k] * ratio, top)) / sr;
+				const alpha = Math.sin(w) / (2 * q);
+				g[k] = alpha / (1 + alpha);
+				c1[k] = -2 * Math.cos(w) / (1 + alpha);
+				c2[k] = (1 - alpha) / (1 + alpha);
+			}
+		}
+		pitch *= glide;
+		phase += pitch * wobble / sr;
+		if (phase >= 1) {
+			phase -= Math.floor(phase);
+			wobble = 1 + rough * (rand() - .5);
+		}
+		const x = (2 * phase - 1) * (1 - breath) + (rand() * 2 - 1) * breath;
+		let s = 0;
+		for (let k = 0; k < count; k++) {
+			const y = g[k] * (x - x2) - c1[k] * y1[k] - c2[k] * y2[k];
+			y2[k] = y1[k];
+			y1[k] = y;
+			s += y / (1 + k * .6);
+		}
+		x2 = x1;
+		x1 = x;
+		let env;
+		if (i < aN) env = .5 - .5 * Math.cos(Math.PI * (i / aN));
+		else if (i < aN + hN) env = 1;
+		else {
+			const r = Math.max(0, 1 - (i - aN - hN) / dN);
+			env = r * r;
+		}
+		out[i0 + i] += s * 2 * env * vol;
+	}
+}
 /**
 * Render a layered procedural foley sound into a mono Float32Array at `sr` Hz.
 * Pure & deterministic: runs identically in browsers and Node.
@@ -190,6 +259,7 @@ function renderFoley(layers, sr = 44100, opts = {}) {
 	const out = new Float32Array(total);
 	for (const layer of layers) if (layer.kind === "noise") renderNoiseLayer(out, sr, layer);
 	else if (layer.kind === "bubbles") renderBubbleLayer(out, sr, layer);
+	else if (layer.kind === "voice") renderVoiceLayer(out, sr, layer);
 	else renderModalLayer(out, sr, layer);
 	let dcX = 0, dcY = 0, maxAbs = 0;
 	for (let i = 0; i < out.length; i++) {
@@ -712,7 +782,8 @@ function synthVoice(out, sr, v) {
 		sq: 0,
 		tri: 1,
 		saw: 2,
-		sin: 3
+		sin: 3,
+		noise: 4
 	}[(_v$w = v.w) !== null && _v$w !== void 0 ? _v$w : "sq"]) !== null && _WAVE_MAP !== void 0 ? _WAVE_MAP : 4;
 	const duty0 = (_v$duty = v.duty) !== null && _v$duty !== void 0 ? _v$duty : .5, dDuty = (((_v$duty2 = v.duty1) !== null && _v$duty2 !== void 0 ? _v$duty2 : duty0) - duty0) / (len * sr), vib = v.vib, arp = v.arp, punch = (_v$punch = v.punch) !== null && _v$punch !== void 0 ? _v$punch : 0;
 	const lp0 = (_v$lp = v.lp) !== null && _v$lp !== void 0 ? _v$lp : 0, dLp = (((_v$lp2 = v.lp1) !== null && _v$lp2 !== void 0 ? _v$lp2 : lp0) - lp0) / (len * sr), hpA = v.hp ? Math.exp(-2 * Math.PI * v.hp / sr) : 0, q = v.bits ? Math.pow(2, v.bits - 1) : 0;

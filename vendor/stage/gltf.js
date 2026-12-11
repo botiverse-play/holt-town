@@ -1,5 +1,579 @@
 import { PhysicalMaterial3D, applyMorphTargets3D, colorToLinearRgb, computeVertexNormals, mat4ComposeQuaternionTRS, mat4Identity } from "./pbr3d.js";
 import { Animator, Camera, DirectLight, Entity, InstancedMeshRenderer, LineRenderer, MeshRenderer, PointLight, SkinnedMeshRenderer, SpotLight, decomposeMat4TRS } from "./entity.js";
+// src/gltf/meshopt.ts
+const fail = (what) => {
+	throw new Error(`EXT_meshopt_compression: ${what}.`);
+};
+const ATTR_HEADER = 160;
+const ATTR_BLOCK_BYTES = 8192;
+const ATTR_BLOCK_MAX = 256;
+const ATTR_GROUP = 16;
+const ATTR_TAIL_MIN_V0 = 32;
+const ATTR_TAIL_MIN_V1 = 24;
+/** Bits per delta for the four group codes: stream version 0, then version 1 with control mode 0 and 1. */
+const ATTR_WIDTHS_V0 = [
+	0,
+	2,
+	4,
+	8
+];
+const ATTR_WIDTHS_V1 = [
+	0,
+	1,
+	2,
+	4,
+	8
+];
+/**
+* Decode an `ATTRIBUTES` stream into `count * byteStride` bytes. Reads both stream versions: version 0 (the only
+* one `EXT_meshopt_compression` defines) and version 1 (`KHR_meshopt_compression`), which adds a control mode per
+* byte column of each block (finer bit widths, all-zero and verbatim columns) and a channel mode per 4 bytes of
+* the element (byte deltas, 16-bit deltas, or 32-bit XOR deltas with a rotation).
+*/
+function decodeMeshoptVertexBuffer(source, count, byteStride) {
+	var _source$;
+	if (byteStride <= 0 || byteStride > 256 || byteStride % 4 !== 0) fail(`ATTRIBUTES byteStride ${byteStride} is not a multiple of 4 in 4..256`);
+	const end = source.length;
+	const head = (_source$ = source[0]) !== null && _source$ !== void 0 ? _source$ : 0;
+	if (end < 1 || (head & 240) !== ATTR_HEADER || (head & 15) > 1) fail(`ATTRIBUTES stream starts with 0x${head.toString(16)}, expected 0xa0 or 0xa1`);
+	const v1 = (head & 15) === 1;
+	const channelCount = byteStride >> 2;
+	const tailBlock = byteStride + (v1 ? channelCount : 0);
+	const tailSize = Math.max(tailBlock, v1 ? ATTR_TAIL_MIN_V1 : ATTR_TAIL_MIN_V0);
+	if (end < 1 + tailSize) fail("ATTRIBUTES stream is shorter than its header and tail");
+	const last = source.slice(end - tailBlock, end - tailBlock + byteStride);
+	const channels = v1 ? source.subarray(end - channelCount, end) : new Uint8Array(channelCount);
+	for (let c = 0; c < channelCount; c++) {
+		const mode = channels[c];
+		if ((mode & 15) > 2 || (mode & 15) < 2 && mode > 15) fail(`ATTRIBUTES stream has an unknown channel mode 0x${mode.toString(16)}`);
+	}
+	const out = new Uint8Array(count * byteStride);
+	const dataEnd = end - tailSize;
+	const blockMax = Math.min(ATTR_BLOCK_MAX, Math.floor(ATTR_BLOCK_BYTES / byteStride) & -16);
+	const deltas = new Uint8Array(byteStride * blockMax);
+	let p = 1;
+	for (let first = 0; first < count; first += blockMax) {
+		const n = Math.min(blockMax, count - first);
+		const groups = n + ATTR_GROUP - 1 >> 4;
+		const headerSize = groups + 3 >> 2;
+		const control = p;
+		if (v1) {
+			p += channelCount;
+			if (p > dataEnd) fail("ATTRIBUTES stream ends inside a block header");
+		}
+		for (let k = 0; k < byteStride; k++) {
+			const row = k * blockMax;
+			const mode = v1 ? source[control + (k >> 2)] >> (k & 3) * 2 & 3 : 0;
+			if (mode === 2) {
+				deltas.fill(0, row, row + n);
+				continue;
+			}
+			if (mode === 3) {
+				if (p + n > dataEnd) fail("ATTRIBUTES stream ends inside a block");
+				deltas.set(source.subarray(p, p + n), row);
+				p += n;
+				continue;
+			}
+			const header = p;
+			p += headerSize;
+			if (p > dataEnd) fail("ATTRIBUTES stream ends inside a block header");
+			for (let g = 0; g < groups; g++) {
+				const code = source[header + (g >> 2)] >> (g & 3) * 2 & 3;
+				const width = v1 ? ATTR_WIDTHS_V1[code + mode] : ATTR_WIDTHS_V0[code];
+				const base = row + g * ATTR_GROUP;
+				if (width === 0) deltas.fill(0, base, base + ATTR_GROUP);
+				else if (width === 8) {
+					if (p + ATTR_GROUP > dataEnd) fail("ATTRIBUTES stream ends inside a group");
+					for (let i = 0; i < ATTR_GROUP; i++) deltas[base + i] = source[p + i];
+					p += ATTR_GROUP;
+				} else {
+					const packed = ATTR_GROUP * width >> 3;
+					const sentinel = (1 << width) - 1;
+					let spill = p + packed;
+					if (spill > dataEnd) fail("ATTRIBUTES stream ends inside a group");
+					for (let i = 0; i < ATTR_GROUP; i++) {
+						const bitPos = i * width;
+						const shift = width === 1 ? bitPos & 7 : 8 - width - (bitPos & 7);
+						const v = source[p + (bitPos >> 3)] >> shift & sentinel;
+						if (v === sentinel) {
+							if (spill >= dataEnd) fail("ATTRIBUTES stream ends inside a group");
+							deltas[base + i] = source[spill++];
+						} else deltas[base + i] = v;
+					}
+					p = spill;
+				}
+			}
+		}
+		const blockStart = first * byteStride;
+		for (let c = 0; c < channelCount; c++) {
+			const k = c * 4;
+			const channel = channels[c] & 15;
+			if (channel === 0) for (let b = k; b < k + 4; b++) {
+				const row = b * blockMax;
+				let prev = last[b];
+				for (let i = 0, o = blockStart + b; i < n; i++, o += byteStride) {
+					const d = deltas[row + i];
+					prev = prev + (d >> 1 ^ -(d & 1)) & 255;
+					out[o] = prev;
+				}
+			}
+			else if (channel === 1) for (let b = k; b < k + 4; b += 2) {
+				const lo = b * blockMax;
+				const hi = lo + blockMax;
+				let prev = last[b] | last[b + 1] << 8;
+				for (let i = 0, o = blockStart + b; i < n; i++, o += byteStride) {
+					const d = deltas[lo + i] | deltas[hi + i] << 8;
+					prev = prev + (d >> 1 ^ -(d & 1)) & 65535;
+					out[o] = prev & 255;
+					out[o + 1] = prev >> 8;
+				}
+			}
+			else {
+				const r = channels[c] >> 4;
+				const row = k * blockMax;
+				let prev = last[k] | last[k + 1] << 8 | last[k + 2] << 16 | last[k + 3] << 24;
+				for (let i = 0, o = blockStart + k; i < n; i++, o += byteStride) {
+					const d = deltas[row + i] | deltas[row + blockMax + i] << 8 | deltas[row + 2 * blockMax + i] << 16 | deltas[row + 3 * blockMax + i] << 24;
+					prev ^= d >>> r | d << (32 - r & 31);
+					out[o] = prev & 255;
+					out[o + 1] = prev >> 8 & 255;
+					out[o + 2] = prev >> 16 & 255;
+					out[o + 3] = prev >>> 24;
+				}
+			}
+		}
+		last.set(out.subarray(blockStart + (n - 1) * byteStride, blockStart + n * byteStride));
+	}
+	if (p !== dataEnd) fail("ATTRIBUTES stream has bytes left over after the last block");
+	return out;
+}
+function writeIndices(count, byteStride) {
+	if (byteStride === 2) return new Uint16Array(count);
+	if (byteStride === 4) return new Uint32Array(count);
+	return fail(`index byteStride ${byteStride} is not 2 or 4`);
+}
+function indexBytes(indices) {
+	const bytes = new Uint8Array(indices.buffer, indices.byteOffset, indices.byteLength);
+	if (new Uint8Array(new Uint16Array([1]).buffer)[0] === 1) return bytes;
+	const size = indices.BYTES_PER_ELEMENT;
+	for (let i = 0; i < bytes.length; i += size) for (let a = 0, b = size - 1; a < b; a++, b--) {
+		const t = bytes[i + a];
+		bytes[i + a] = bytes[i + b];
+		bytes[i + b] = t;
+	}
+	return bytes;
+}
+/** Decode a `TRIANGLES` stream into `count` little-endian indices of `byteStride` (2 or 4) bytes. */
+function decodeMeshoptIndexBuffer(source, count, byteStride) {
+	if (count % 3 !== 0) fail(`TRIANGLES count ${count} is not a multiple of 3`);
+	const out = writeIndices(count, byteStride);
+	const end = source.length;
+	const triangles = count / 3;
+	if (end < 1 + triangles + 16) fail("TRIANGLES stream is shorter than its code bytes and tail");
+	const head = source[0];
+	if ((head & 240) !== 224 || (head & 15) > 1) fail(`TRIANGLES stream starts with 0x${head.toString(16)}, expected 0xe0 or 0xe1`);
+	const historyCodes = (head & 15) >= 1 ? 13 : 15;
+	const edgeA = (/* @__PURE__ */ new Uint32Array(16)).fill(0xffffffff);
+	const edgeB = (/* @__PURE__ */ new Uint32Array(16)).fill(0xffffffff);
+	const verts = (/* @__PURE__ */ new Uint32Array(16)).fill(0xffffffff);
+	let edgeAt = 0;
+	let vertAt = 0;
+	let next = 0;
+	let last = 0;
+	let code = 1;
+	let data = 1 + triangles;
+	const dataEnd = end - 16;
+	const table = dataEnd;
+	const readDelta = () => {
+		let v = 0;
+		for (let shift = 0;; shift += 7) {
+			if (data >= dataEnd) fail("TRIANGLES stream ends inside an index");
+			const b = source[data++];
+			v |= (b & 127) << shift;
+			if (b < 128 || shift >= 28) break;
+		}
+		v >>>= 0;
+		last = last + (v >>> 1 ^ -(v & 1)) >>> 0;
+		return last;
+	};
+	const pushEdge = (a, b) => {
+		edgeA[edgeAt] = a;
+		edgeB[edgeAt] = b;
+		edgeAt = edgeAt + 1 & 15;
+	};
+	const pushVert = (v) => {
+		verts[vertAt] = v;
+		vertAt = vertAt + 1 & 15;
+	};
+	for (let i = 0; i < count; i += 3) {
+		const tri = source[code++];
+		let a;
+		let b;
+		let c;
+		if (tri < 240) {
+			const fe = tri >> 4;
+			const fec = tri & 15;
+			const slot = edgeAt - 1 - fe & 15;
+			a = edgeA[slot];
+			b = edgeB[slot];
+			if (fec === 0) {
+				c = next++;
+				pushVert(c);
+			} else if (fec < historyCodes) c = verts[vertAt - 1 - fec & 15];
+			else {
+				if (fec === 15) c = readDelta();
+				else c = last = last + (fec === 13 ? -1 : 1) >>> 0;
+				pushVert(c);
+			}
+			pushEdge(c, b);
+			pushEdge(a, c);
+		} else {
+			let aux;
+			let explicitA = false;
+			if (tri < 254) aux = source[table + (tri & 15)];
+			else {
+				if (data >= dataEnd) fail("TRIANGLES stream ends inside a triangle");
+				aux = source[data++];
+				if (aux === 0) next = 0;
+				explicitA = tri === 255;
+			}
+			const feb = aux >> 4;
+			const fec = aux & 15;
+			const explicit = tri >= 254;
+			a = explicitA ? 0 : next++;
+			b = feb === 0 ? next++ : verts[vertAt - feb & 15];
+			c = fec === 0 ? next++ : verts[vertAt - fec & 15];
+			if (explicitA) a = readDelta();
+			if (explicit && feb === 15) b = readDelta();
+			if (explicit && fec === 15) c = readDelta();
+			pushVert(a);
+			if (feb === 0 || explicit && feb === 15) pushVert(b);
+			if (fec === 0 || explicit && fec === 15) pushVert(c);
+			pushEdge(b, a);
+			pushEdge(c, b);
+			pushEdge(a, c);
+		}
+		out[i] = a;
+		out[i + 1] = b;
+		out[i + 2] = c;
+	}
+	if (data !== dataEnd) fail("TRIANGLES stream has bytes left over after the last triangle");
+	return indexBytes(out);
+}
+/** Decode an `INDICES` stream into `count` little-endian indices of `byteStride` (2 or 4) bytes. */
+function decodeMeshoptIndexSequence(source, count, byteStride) {
+	const out = writeIndices(count, byteStride);
+	const end = source.length;
+	if (end < 1 + count + 4) fail("INDICES stream is shorter than its indices and tail");
+	const head = source[0];
+	if ((head & 240) !== 208 || (head & 15) > 1) fail(`INDICES stream starts with 0x${head.toString(16)}, expected 0xd0 or 0xd1`);
+	const dataEnd = end - 4;
+	const last = [0, 0];
+	let p = 1;
+	for (let i = 0; i < count; i++) {
+		let v = 0;
+		for (let shift = 0;; shift += 7) {
+			if (p >= dataEnd) fail("INDICES stream ends inside an index");
+			const b = source[p++];
+			v |= (b & 127) << shift;
+			if (b < 128 || shift >= 28) break;
+		}
+		v >>>= 0;
+		const which = v & 1;
+		const d = v >>> 1;
+		const index = last[which] + (d >>> 1 ^ -(d & 1)) >>> 0;
+		last[which] = index;
+		out[i] = index;
+	}
+	if (p !== dataEnd) fail("INDICES stream has bytes left over after the last index");
+	return indexBytes(out);
+}
+const roundHalfAway = (v) => v >= 0 ? Math.floor(v + .5) : -Math.floor(-v + .5);
+function readSigned(bytes, o, size) {
+	return size === 1 ? bytes[o] << 24 >> 24 : (bytes[o] | bytes[o + 1] << 8) << 16 >> 16;
+}
+function writeSigned(bytes, o, size, v) {
+	bytes[o] = v & 255;
+	if (size === 2) bytes[o + 1] = v >> 8 & 255;
+}
+/** `OCTAHEDRAL`: four signed 8-bit (stride 4) or 16-bit (stride 8) components -> unit vector `xyz`, `w` kept. */
+function applyMeshoptOctahedralFilter(bytes, count, byteStride) {
+	if (byteStride !== 4 && byteStride !== 8) fail(`OCTAHEDRAL filter needs byteStride 4 or 8, got ${byteStride}`);
+	const size = byteStride === 4 ? 1 : 2;
+	const max = size === 1 ? 127 : 32767;
+	for (let i = 0; i < count; i++) {
+		const o = i * byteStride;
+		const one = readSigned(bytes, o + 2 * size, size);
+		let x = readSigned(bytes, o, size) / one;
+		let y = readSigned(bytes, o + size, size) / one;
+		const z = 1 - Math.abs(x) - Math.abs(y);
+		const t = Math.max(-z, 0);
+		x -= x >= 0 ? t : -t;
+		y -= y >= 0 ? t : -t;
+		const s = max / Math.hypot(x, y, z);
+		writeSigned(bytes, o, size, roundHalfAway(x * s));
+		writeSigned(bytes, o + size, size, roundHalfAway(y * s));
+		writeSigned(bytes, o + 2 * size, size, roundHalfAway(z * s));
+	}
+}
+/** `QUATERNION`: three smallest components + (scale | index of the largest) as signed 16-bit -> unit quaternion. */
+function applyMeshoptQuaternionFilter(bytes, count, byteStride) {
+	if (byteStride !== 8) fail(`QUATERNION filter needs byteStride 8, got ${byteStride}`);
+	for (let i = 0; i < count; i++) {
+		const o = i * 8;
+		const packed = readSigned(bytes, o + 6, 2);
+		const scale = Math.SQRT1_2 / (packed | 3);
+		const x = readSigned(bytes, o, 2) * scale;
+		const y = readSigned(bytes, o + 2, 2) * scale;
+		const z = readSigned(bytes, o + 4, 2) * scale;
+		const w = Math.sqrt(Math.max(0, 1 - x * x - y * y - z * z));
+		const largest = packed & 3;
+		writeSigned(bytes, o + (largest + 1 & 3) * 2, 2, roundHalfAway(x * 32767));
+		writeSigned(bytes, o + (largest + 2 & 3) * 2, 2, roundHalfAway(y * 32767));
+		writeSigned(bytes, o + (largest + 3 & 3) * 2, 2, roundHalfAway(z * 32767));
+		writeSigned(bytes, o + largest * 2, 2, roundHalfAway(w * 32767));
+	}
+}
+/** `EXPONENTIAL`: each 32-bit word is a signed 8-bit exponent over a signed 24-bit mantissa -> `float32`. */
+function applyMeshoptExponentialFilter(bytes, count, byteStride) {
+	if (byteStride % 4 !== 0) fail(`EXPONENTIAL filter needs a byteStride that is a multiple of 4, got ${byteStride}`);
+	const f32 = /* @__PURE__ */ new Float32Array(1);
+	const fBytes = new Uint8Array(f32.buffer);
+	const littleEndian = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+	const total = count * byteStride;
+	for (let o = 0; o < total; o += 4) {
+		const mantissa = (bytes[o] | bytes[o + 1] << 8 | bytes[o + 2] << 16) << 8 >> 8;
+		const exponent = bytes[o + 3] << 24 >> 24;
+		f32[0] = mantissa * Math.pow(2, exponent);
+		if (littleEndian) {
+			bytes[o] = fBytes[0];
+			bytes[o + 1] = fBytes[1];
+			bytes[o + 2] = fBytes[2];
+			bytes[o + 3] = fBytes[3];
+		} else {
+			bytes[o] = fBytes[3];
+			bytes[o + 1] = fBytes[2];
+			bytes[o + 2] = fBytes[1];
+			bytes[o + 3] = fBytes[0];
+		}
+	}
+}
+/**
+* `COLOR` (`KHR_meshopt_compression`): luma and two signed chroma differences plus alpha, as four 8-bit
+* (stride 4) or 16-bit (stride 8) components -> unsigned normalized `rgba`. The highest set bit of the fourth
+* component marks the precision the element was stored at.
+*/
+function applyMeshoptColorFilter(bytes, count, byteStride) {
+	if (byteStride !== 4 && byteStride !== 8) fail(`COLOR filter needs byteStride 4 or 8, got ${byteStride}`);
+	const size = byteStride === 4 ? 1 : 2;
+	const max = size === 1 ? 255 : 65535;
+	const put = (o, v) => {
+		const q = v >= max ? max : v > 0 ? Math.floor(v + .5) : 0;
+		bytes[o] = q & 255;
+		if (size === 2) bytes[o + 1] = q >> 8;
+	};
+	for (let i = 0; i < count; i++) {
+		const o = i * byteStride;
+		const packedAlpha = size === 1 ? bytes[o + 3] : bytes[o + 6] | bytes[o + 7] << 8;
+		const one = packedAlpha === 0 ? 0 : 2 ** (32 - Math.clz32(packedAlpha)) - 1;
+		const y = size === 1 ? bytes[o] : bytes[o] | bytes[o + 1] << 8;
+		const co = readSigned(bytes, o + size, size);
+		const cg = readSigned(bytes, o + 2 * size, size);
+		const alpha = packedAlpha & one >> 1;
+		const s = one === 0 ? 0 : max / one;
+		put(o, (y + co - cg) * s);
+		put(o + size, (y + cg) * s);
+		put(o + 2 * size, (y - co - cg) * s);
+		put(o + 3 * size, (alpha << 1 | alpha & 1) * s);
+	}
+}
+/**
+* Decode one `EXT_meshopt_compression` or `KHR_meshopt_compression` buffer view: `count * byteStride` bytes, ready to be read as the
+* uncompressed `bufferView` the glTF describes.
+*/
+function decodeMeshoptBuffer(source, count, byteStride, mode = "ATTRIBUTES", filter = "NONE") {
+	if (!Number.isInteger(count) || count < 0) fail(`count ${count} is not a non-negative integer`);
+	if (!Number.isInteger(byteStride)) fail(`byteStride ${byteStride} is not an integer`);
+	if (mode === "TRIANGLES" || mode === "INDICES") {
+		if (filter !== "NONE") fail(`filter ${filter} is only defined for mode ATTRIBUTES`);
+		return mode === "TRIANGLES" ? decodeMeshoptIndexBuffer(source, count, byteStride) : decodeMeshoptIndexSequence(source, count, byteStride);
+	}
+	if (mode !== "ATTRIBUTES") fail(`unknown mode "${String(mode)}"`);
+	const out = decodeMeshoptVertexBuffer(source, count, byteStride);
+	if (filter === "OCTAHEDRAL") applyMeshoptOctahedralFilter(out, count, byteStride);
+	else if (filter === "QUATERNION") applyMeshoptQuaternionFilter(out, count, byteStride);
+	else if (filter === "EXPONENTIAL") applyMeshoptExponentialFilter(out, count, byteStride);
+	else if (filter === "COLOR") applyMeshoptColorFilter(out, count, byteStride);
+	else if (filter !== "NONE") fail(`unknown filter "${String(filter)}"`);
+	return out;
+}
+// src/gltf/ktx2.ts
+/**
+* KTX 2.0 container reader for `KHR_texture_basisu`, written from the published container specification.
+*
+* Reads the header, the level index and the data format descriptor, and turns the plain 8-bit formats
+* (R, RG, RGB, RGBA, BGRA; stored raw or deflate-compressed) into RGBA8 with no outside code. The block-compressed
+* payloads of the extension (ETC1S and UASTC) need a transcoder, which this file does not contain: the caller supplies one.
+*/
+const KTX2_MAGIC = [
+	171,
+	75,
+	84,
+	88,
+	32,
+	50,
+	48,
+	187,
+	13,
+	10,
+	26,
+	10
+];
+function isKtx2Bytes(bytes) {
+	if (bytes.length < KTX2_MAGIC.length) return false;
+	for (let i = 0; i < KTX2_MAGIC.length; i++) if (bytes[i] !== KTX2_MAGIC[i]) return false;
+	return true;
+}
+/** Channels of the plain 8-bit formats: `[bytes per pixel, r, g, b, a]` as byte offsets (`-1`: absent). */
+function plainLayout(vkFormat) {
+	switch (vkFormat) {
+		case 9:
+		case 15: return [
+			1,
+			0,
+			-1,
+			-1,
+			-1
+		];
+		case 16:
+		case 22: return [
+			2,
+			0,
+			1,
+			-1,
+			-1
+		];
+		case 23:
+		case 29: return [
+			3,
+			0,
+			1,
+			2,
+			-1
+		];
+		case 30:
+		case 36: return [
+			3,
+			2,
+			1,
+			0,
+			-1
+		];
+		case 37:
+		case 43: return [
+			4,
+			0,
+			1,
+			2,
+			3
+		];
+		case 44:
+		case 50: return [
+			4,
+			2,
+			1,
+			0,
+			3
+		];
+		default: return null;
+	}
+}
+/** Read the header, level index and data format descriptor of a KTX 2.0 file. Throws when it is not one. */
+function parseKtx2(bytes) {
+	if (!isKtx2Bytes(bytes)) throw new Error("parseKtx2: not a KTX 2.0 file (identifier mismatch).");
+	if (bytes.length < 80) throw new Error("parseKtx2: file is shorter than the KTX 2.0 header.");
+	const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	const u32 = (o) => dv.getUint32(o, true);
+	const u64 = (o) => dv.getUint32(o, true) + dv.getUint32(o + 4, true) * 4294967296;
+	const vkFormat = u32(12);
+	const typeSize = u32(16);
+	const width = u32(20);
+	const height = u32(24);
+	const depth = u32(28);
+	const layerCount = u32(32);
+	const faceCount = u32(36);
+	const levelCount = Math.max(1, u32(40));
+	const supercompressionScheme = u32(44);
+	const dfdOffset = u32(48);
+	const dfdLength = u32(52);
+	const sgdOffset = u64(64);
+	const sgdLength = u64(72);
+	if (80 + levelCount * 24 > bytes.length) throw new Error("parseKtx2: level index runs past the end of the file.");
+	const levels = [];
+	for (let i = 0; i < levelCount; i++) {
+		const o = 80 + i * 24;
+		const level = {
+			byteOffset: u64(o),
+			byteLength: u64(o + 8),
+			uncompressedByteLength: u64(o + 16)
+		};
+		if (level.byteOffset + level.byteLength > bytes.length) throw new Error(`parseKtx2: level ${i} runs past the end of the file.`);
+		levels.push(level);
+	}
+	let colorModel = 0;
+	let transfer = 0;
+	if (dfdLength >= 16 && dfdOffset + 16 <= bytes.length) {
+		colorModel = bytes[dfdOffset + 12];
+		transfer = bytes[dfdOffset + 14];
+	}
+	if (sgdOffset + sgdLength > bytes.length) throw new Error("parseKtx2: global data runs past the end of the file.");
+	const payload = colorModel === 163 || supercompressionScheme === 1 ? "etc1s" : colorModel === 166 ? "uastc" : plainLayout(vkFormat) && depth === 0 ? "rgba8" : "other";
+	return {
+		vkFormat,
+		typeSize,
+		width,
+		height,
+		depth,
+		layerCount,
+		faceCount,
+		levelCount,
+		supercompressionScheme,
+		colorModel,
+		srgb: transfer === 2,
+		payload,
+		levels,
+		globalData: bytes.subarray(sgdOffset, sgdOffset + sgdLength)
+	};
+}
+/**
+* The full-size image of a plain 8-bit KTX 2.0 file as RGBA8 (first layer, first face), or `null` when the
+* payload needs a transcoder (ETC1S, UASTC), a decompressor this runtime lacks (Zstandard), or is a format
+* this reader does not expand. `inflate` unpacks a zlib stream (scheme `3`).
+*/
+async function decodePlainKtx2ToRgba8(bytes, info, inflate) {
+	const layout = info.payload === "rgba8" ? plainLayout(info.vkFormat) : null;
+	if (!layout || info.supercompressionScheme !== 0 && info.supercompressionScheme !== 3) return null;
+	const level = info.levels[0];
+	let src = bytes.subarray(level.byteOffset, level.byteOffset + level.byteLength);
+	if (info.supercompressionScheme === 3) src = await inflate(src);
+	const width = info.width;
+	const height = Math.max(1, info.height);
+	const [bpp, r, g, b, a] = layout;
+	const pixels = width * height;
+	if (src.length < pixels * bpp) throw new Error("KTX2 level 0 holds fewer bytes than width * height pixels.");
+	const data = new Uint8Array(pixels * 4);
+	for (let i = 0, s = 0, d = 0; i < pixels; i++, s += bpp, d += 4) {
+		data[d] = src[s + r];
+		data[d + 1] = g >= 0 ? src[s + g] : 0;
+		data[d + 2] = b >= 0 ? src[s + b] : 0;
+		data[d + 3] = a >= 0 ? src[s + a] : 255;
+	}
+	return {
+		width,
+		height,
+		data
+	};
+}
 // src/gltf.ts
 /**
 * @holtjs/stage/gltf — Zero-Dependency Isomorphic glTF 2.0 & Binary `.glb` Loader / Encoder
@@ -17,6 +591,11 @@ import { Animator, Camera, DirectLight, Entity, InstancedMeshRenderer, LineRende
 * - Principled BSDF materials + `KHR_materials_transmission`, `KHR_materials_ior`, `KHR_materials_volume`,
 *   `KHR_materials_clearcoat`, `KHR_materials_emissive_strength`, `KHR_materials_unlit`, `KHR_texture_transform`
 * - `KHR_lights_punctual` (`directional`, `point`, `spot`), `cameras`, and `STEP`/`LINEAR`/`CUBICSPLINE` TRS animations
+* - `EXT_meshopt_compression` and `KHR_meshopt_compression` (all three modes, both `ATTRIBUTES` stream versions
+*   and all four filters, decoded by `src/gltf/meshopt.ts`)
+* - `KHR_draco_mesh_compression` through a caller-supplied decoder (`LoadGltfOptions.decodeDraco`)
+* - `KHR_texture_basisu`: the KTX 2.0 container and its plain 8-bit formats are read here; ETC1S and UASTC
+*   payloads go through a caller-supplied transcoder (`LoadGltfOptions.transcodeKtx2`)
 *
 * Contains ZERO static `node:*` imports so it bundles cleanly in Browser, Vite, Cloudflare Workers, Bun, and Node 24+.
 */
@@ -1199,12 +1778,233 @@ function buildAnimationClips(gltf, buffers, nodeNames) {
 	}
 	return clips;
 }
+/** `extensionsRequired` entries the loader reads in full, with no help from the caller. */
+const SUPPORTED_REQUIRED_EXTENSIONS = /* @__PURE__ */ new Set([
+	"KHR_mesh_quantization",
+	"EXT_mesh_gpu_instancing",
+	"EXT_meshopt_compression",
+	"KHR_meshopt_compression",
+	"KHR_materials_unlit",
+	"KHR_materials_transmission",
+	"KHR_materials_ior",
+	"KHR_materials_volume",
+	"KHR_materials_dispersion",
+	"KHR_materials_clearcoat",
+	"KHR_materials_anisotropy",
+	"KHR_materials_sheen",
+	"KHR_materials_iridescence",
+	"KHR_materials_specular",
+	"KHR_materials_emissive_strength",
+	"KHR_texture_transform",
+	"KHR_lights_punctual",
+	"EXT_texture_webp",
+	"KHR_texture_basisu"
+]);
+const DRACO_HELP = "loadGltfFromBytes: this model stores its geometry with the glTF extension \"KHR_draco_mesh_compression\", and this loader contains no decoder for it. Pass { decodeDraco } (a function that turns the compressed stream of one primitive into typed arrays, see GltfDracoDecodeRequest), or re-export the model without that extension (uncompressed, or with \"KHR_meshopt_compression\" / \"EXT_meshopt_compression\", which are read here).";
+const TYPED_ARRAY_COMPONENT_TYPES = [
+	[Float32Array, 5126],
+	[Int8Array, 5120],
+	[Uint8Array, 5121],
+	[Int16Array, 5122],
+	[Uint16Array, 5123],
+	[Uint32Array, 5125]
+];
+/** Little-endian bytes of a typed array, as a glTF buffer holds them. */
+function typedArrayToGltfBytes(arr) {
+	const size = arr.BYTES_PER_ELEMENT;
+	const bytes = new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength);
+	if (size === 1 || new Uint8Array(new Uint16Array([1]).buffer)[0] === 1) return bytes;
+	const out = bytes.slice();
+	for (let i = 0; i < out.length; i += size) out.subarray(i, i + size).reverse();
+	return out;
+}
+/** The `KHR_meshopt_compression` or `EXT_meshopt_compression` object of a buffer view or buffer, with its name. */
+function meshoptExtension(def) {
+	const exts = def === null || def === void 0 ? void 0 : def.extensions;
+	if (exts === null || exts === void 0 ? void 0 : exts.KHR_meshopt_compression) return {
+		name: "KHR_meshopt_compression",
+		ext: exts.KHR_meshopt_compression
+	};
+	if (exts === null || exts === void 0 ? void 0 : exts.EXT_meshopt_compression) return {
+		name: "EXT_meshopt_compression",
+		ext: exts.EXT_meshopt_compression
+	};
+}
+/**
+* Decode every `EXT_meshopt_compression` / `KHR_meshopt_compression` buffer view into a buffer of its own and
+* return a copy of the glTF whose buffer views point at the decoded bytes; from there on the model reads as an
+* uncompressed one.
+*/
+function decodeMeshoptBufferViews(gltf, buffers) {
+	const bvDefs = gltf.bufferViews;
+	if (!Array.isArray(bvDefs) || !bvDefs.some(meshoptExtension)) return gltf;
+	const bufferViews = bvDefs.map((bv, index) => {
+		var _ext$buffer, _ext$byteOffset, _ext$byteLength;
+		const found = meshoptExtension(bv);
+		if (!found) return bv;
+		const { name, ext } = found;
+		const src = buffers[(_ext$buffer = ext.buffer) !== null && _ext$buffer !== void 0 ? _ext$buffer : 0];
+		const off = (_ext$byteOffset = ext.byteOffset) !== null && _ext$byteOffset !== void 0 ? _ext$byteOffset : 0;
+		const len = (_ext$byteLength = ext.byteLength) !== null && _ext$byteLength !== void 0 ? _ext$byteLength : 0;
+		if (!src || off + len > src.length) {
+			var _ext$buffer2;
+			throw new Error(`glTF bufferView[${index}]: the ${name} data lies outside buffer ${(_ext$buffer2 = ext.buffer) !== null && _ext$buffer2 !== void 0 ? _ext$buffer2 : 0}.`);
+		}
+		let decoded;
+		try {
+			var _ext$mode, _ext$filter;
+			decoded = decodeMeshoptBuffer(src.subarray(off, off + len), ext.count, ext.byteStride, (_ext$mode = ext.mode) !== null && _ext$mode !== void 0 ? _ext$mode : "ATTRIBUTES", (_ext$filter = ext.filter) !== null && _ext$filter !== void 0 ? _ext$filter : "NONE");
+		} catch (err) {
+			const message = err instanceof Error ? err.message : String(err);
+			throw new Error(`glTF bufferView[${index}]: ${message.replace(/^EXT_meshopt_compression/, name)}`);
+		}
+		buffers.push(decoded);
+		return {
+			...bv,
+			buffer: buffers.length - 1,
+			byteOffset: 0,
+			byteLength: decoded.length
+		};
+	});
+	return {
+		...gltf,
+		bufferViews
+	};
+}
+/**
+* Run the caller's decoder over every `KHR_draco_mesh_compression` primitive and return a copy of the glTF whose
+* primitives read the decoded arrays through ordinary accessors. Without a decoder, a primitive that also carries
+* uncompressed data keeps it; one that does not makes the load fail (or is dropped when `lenient`).
+*/
+async function decodeDracoPrimitives(gltf, buffers, options, lenient) {
+	var _gltf$accessors2, _gltf$bufferViews5;
+	const meshDefs = gltf.meshes;
+	const isDraco = (p) => {
+		var _p$extensions;
+		return Boolean(p === null || p === void 0 || (_p$extensions = p.extensions) === null || _p$extensions === void 0 ? void 0 : _p$extensions.KHR_draco_mesh_compression);
+	};
+	if (!Array.isArray(meshDefs) || !meshDefs.some((m) => Array.isArray(m === null || m === void 0 ? void 0 : m.primitives) && m.primitives.some(isDraco))) return gltf;
+	const accessors = ((_gltf$accessors2 = gltf.accessors) !== null && _gltf$accessors2 !== void 0 ? _gltf$accessors2 : []).slice();
+	const bufferViews = ((_gltf$bufferViews5 = gltf.bufferViews) !== null && _gltf$bufferViews5 !== void 0 ? _gltf$bufferViews5 : []).slice();
+	const addAccessor = (base, arr, numComponents, what) => {
+		const entry = TYPED_ARRAY_COMPONENT_TYPES.find(([ctor]) => arr instanceof ctor);
+		if (!entry) throw new Error(`decodeDraco returned ${what} as something other than a supported typed array.`);
+		const count = arr.length / numComponents;
+		if (!Number.isInteger(count) || typeof (base === null || base === void 0 ? void 0 : base.count) === "number" && base.count !== count) throw new Error(`decodeDraco returned ${arr.length} values for ${what}; the glTF declares ${base === null || base === void 0 ? void 0 : base.count} elements of ${numComponents}.`);
+		buffers.push(typedArrayToGltfBytes(arr));
+		bufferViews.push({
+			buffer: buffers.length - 1,
+			byteOffset: 0,
+			byteLength: arr.byteLength
+		});
+		const { sparse: _sparse, ...rest } = base !== null && base !== void 0 ? base : {};
+		accessors.push({
+			...rest,
+			bufferView: bufferViews.length - 1,
+			byteOffset: 0,
+			componentType: entry[1],
+			normalized: entry[1] === 5126 ? false : Boolean(base === null || base === void 0 ? void 0 : base.normalized),
+			count
+		});
+		return accessors.length - 1;
+	};
+	const meshes = [];
+	for (let mi = 0; mi < meshDefs.length; mi++) {
+		const mDef = meshDefs[mi];
+		if (!Array.isArray(mDef === null || mDef === void 0 ? void 0 : mDef.primitives) || !mDef.primitives.some(isDraco)) {
+			meshes.push(mDef);
+			continue;
+		}
+		const primitives = [];
+		for (let pi = 0; pi < mDef.primitives.length; pi++) {
+			var _prim$extensions, _ext$attributes, _gltf$accessors5, _idxAcc$count;
+			const prim = mDef.primitives[pi];
+			const ext = prim === null || prim === void 0 || (_prim$extensions = prim.extensions) === null || _prim$extensions === void 0 ? void 0 : _prim$extensions.KHR_draco_mesh_compression;
+			if (!ext) {
+				primitives.push(prim);
+				continue;
+			}
+			if (!options.decodeDraco) {
+				var _gltf$accessors3, _prim$attributes2;
+				const posAcc = (_gltf$accessors3 = gltf.accessors) === null || _gltf$accessors3 === void 0 ? void 0 : _gltf$accessors3[(_prim$attributes2 = prim.attributes) === null || _prim$attributes2 === void 0 ? void 0 : _prim$attributes2.POSITION];
+				if (posAcc && posAcc.bufferView !== void 0) primitives.push(prim);
+				else if (!lenient) throw new Error(DRACO_HELP);
+				continue;
+			}
+			const attrIds = { ...(_ext$attributes = ext.attributes) !== null && _ext$attributes !== void 0 ? _ext$attributes : {} };
+			const accInfo = {};
+			for (const name of Object.keys(attrIds)) {
+				var _gltf$accessors4, _prim$attributes3, _acc$count2;
+				const acc = (_gltf$accessors4 = gltf.accessors) === null || _gltf$accessors4 === void 0 ? void 0 : _gltf$accessors4[(_prim$attributes3 = prim.attributes) === null || _prim$attributes3 === void 0 ? void 0 : _prim$attributes3[name]];
+				if (!acc) throw new Error(`glTF mesh[${mi}].primitive[${pi}]: compressed attribute ${name} has no accessor.`);
+				accInfo[name] = {
+					type: acc.type,
+					componentType: acc.componentType,
+					normalized: Boolean(acc.normalized),
+					count: (_acc$count2 = acc.count) !== null && _acc$count2 !== void 0 ? _acc$count2 : 0
+				};
+			}
+			const idxAcc = prim.indices !== void 0 ? (_gltf$accessors5 = gltf.accessors) === null || _gltf$accessors5 === void 0 ? void 0 : _gltf$accessors5[prim.indices] : void 0;
+			const where = `mesh[${mi}].primitive[${pi}]`;
+			const result = await options.decodeDraco({
+				data: readBufferViewSlice(gltf, buffers, ext.bufferView),
+				attributes: attrIds,
+				accessors: accInfo,
+				indexCount: idxAcc ? (_idxAcc$count = idxAcc.count) !== null && _idxAcc$count !== void 0 ? _idxAcc$count : 0 : null,
+				meshIndex: mi,
+				primitiveIndex: pi
+			});
+			const attributes = { ...prim.attributes };
+			for (const name of Object.keys(attrIds)) {
+				var _result$attributes, _TYPE_COUNTS$acc$type2;
+				const arr = result === null || result === void 0 || (_result$attributes = result.attributes) === null || _result$attributes === void 0 ? void 0 : _result$attributes[name];
+				if (!arr) throw new Error(`decodeDraco returned no data for ${name} of ${where}.`);
+				const acc = gltf.accessors[prim.attributes[name]];
+				attributes[name] = addAccessor(acc, arr, (_TYPE_COUNTS$acc$type2 = TYPE_COUNTS[acc.type]) !== null && _TYPE_COUNTS$acc$type2 !== void 0 ? _TYPE_COUNTS$acc$type2 : 1, `${name} of ${where}`);
+			}
+			const patched = {
+				...prim,
+				attributes
+			};
+			if (result.indices) patched.indices = addAccessor(idxAcc !== null && idxAcc !== void 0 ? idxAcc : { type: "SCALAR" }, result.indices, 1, `the indices of ${where}`);
+			else if (idxAcc) throw new Error(`decodeDraco returned no indices for ${where}; the glTF declares ${idxAcc.count}.`);
+			primitives.push(patched);
+		}
+		meshes.push({
+			...mDef,
+			primitives
+		});
+	}
+	return {
+		...gltf,
+		accessors,
+		bufferViews,
+		meshes
+	};
+}
+/** Expand one KTX 2.0 image to RGBA8: plain formats here, ETC1S and UASTC through the caller's transcoder. */
+async function decodeKtx2Image(bytes, imageIndex, options) {
+	const info = parseKtx2(bytes);
+	const plain = await decodePlainKtx2ToRgba8(bytes, info, inflateZlibBytes);
+	if (plain) return plain;
+	const what = info.payload === "etc1s" || info.payload === "uastc" ? `${info.payload === "etc1s" ? "an ETC1S" : "a UASTC"} payload` : info.supercompressionScheme === 2 && info.payload === "rgba8" ? "Zstandard-compressed pixels" : `pixel format ${info.vkFormat}`;
+	if ((info.payload === "etc1s" || info.payload === "uastc") && options.transcodeKtx2) {
+		const out = await options.transcodeKtx2({
+			data: bytes,
+			info,
+			imageIndex
+		});
+		if (!out || !(out.data instanceof Uint8Array) || out.data.length !== out.width * out.height * 4) throw new Error(`transcodeKtx2 must return { width, height, data } with width * height * 4 RGBA8 bytes (image[${imageIndex}]).`);
+		return out;
+	}
+	throw new Error(`loadGltfFromBytes: image[${imageIndex}] is a KTX 2.0 texture ("KHR_texture_basisu") with ${what}, which this loader does not expand. Pass { transcodeKtx2 } (a function that returns the image as RGBA8, see GltfKtx2TranscodeRequest; it is called for ETC1S and UASTC payloads), re-export the model with PNG, JPEG or WebP textures, or pass { decodeTextures: false } to load it without textures.`);
+}
 /**
 * Parse a `.glb` binary or UTF-8 `.gltf` JSON byte buffer into a reusable `GltfAsset`
 * (ready to be instantiated one or many times into `Entity` hierarchies via `instantiateGltf`).
 */
 async function loadGltfFromBytes(bytes, options = {}) {
-	var _gltf$buffers, _options$decodeTextur, _gltf$images, _gltf$textures, _gltf$samplers, _gltf$materials, _gltf$meshes2, _gltf$skins, _gltf$nodes2;
+	var _gltf$buffers, _gltf$bufferViews6, _options$decodeTextur, _gltf$images, _gltf$textures, _gltf$samplers, _gltf$materials, _gltf$meshes2, _gltf$skins, _gltf$nodes2;
 	let gltf;
 	let binChunk = null;
 	if (isGlbBytes(bytes)) {
@@ -1212,32 +2012,28 @@ async function loadGltfFromBytes(bytes, options = {}) {
 		gltf = parsed.json;
 		binChunk = parsed.binChunk;
 	} else gltf = JSON.parse(new TextDecoder().decode(bytes));
-	if (!options.ignoreUnsupportedRequiredExtensions && Array.isArray(gltf.extensionsRequired)) {
-		const SUPPORTED_REQUIRED = /* @__PURE__ */ new Set([
-			"KHR_mesh_quantization",
-			"EXT_mesh_gpu_instancing",
-			"KHR_materials_unlit",
-			"KHR_materials_transmission",
-			"KHR_materials_ior",
-			"KHR_materials_volume",
-			"KHR_materials_dispersion",
-			"KHR_materials_clearcoat",
-			"KHR_materials_anisotropy",
-			"KHR_materials_sheen",
-			"KHR_materials_iridescence",
-			"KHR_materials_specular",
-			"KHR_materials_emissive_strength",
-			"KHR_texture_transform",
-			"KHR_lights_punctual",
-			"EXT_texture_webp"
-		]);
-		for (const reqExt of gltf.extensionsRequired) if (typeof reqExt === "string" && !SUPPORTED_REQUIRED.has(reqExt)) throw new Error(`loadGltfFromBytes: unsupported required glTF extension "${reqExt}".`);
+	const sourceJson = gltf;
+	const lenient = options.ignoreUnsupportedRequiredExtensions === true;
+	if (!lenient && Array.isArray(gltf.extensionsRequired)) for (const reqExt of gltf.extensionsRequired) {
+		if (typeof reqExt !== "string" || SUPPORTED_REQUIRED_EXTENSIONS.has(reqExt)) continue;
+		if (reqExt === "KHR_draco_mesh_compression") {
+			if (!options.decodeDraco) throw new Error(DRACO_HELP);
+			continue;
+		}
+		throw new Error(`loadGltfFromBytes: this model requires the glTF extension "${reqExt}", which this loader does not read. Re-export the model without "${reqExt}", or pass { ignoreUnsupportedRequiredExtensions: true } to load the parts that can be read (the result will differ from the model as authored).`);
 	}
 	const bufDefs = (_gltf$buffers = gltf.buffers) !== null && _gltf$buffers !== void 0 ? _gltf$buffers : [];
 	const buffers = [];
+	const plainlyRead = /* @__PURE__ */ new Set();
+	for (const bv of (_gltf$bufferViews6 = gltf.bufferViews) !== null && _gltf$bufferViews6 !== void 0 ? _gltf$bufferViews6 : []) {
+		var _bv$buffer5;
+		if (!meshoptExtension(bv)) plainlyRead.add((_bv$buffer5 = bv === null || bv === void 0 ? void 0 : bv.buffer) !== null && _bv$buffer5 !== void 0 ? _bv$buffer5 : 0);
+	}
 	for (let i = 0; i < bufDefs.length; i++) {
+		var _meshoptExtension;
 		const bDef = bufDefs[i];
-		if (!bDef.uri) {
+		if (((_meshoptExtension = meshoptExtension(bDef)) === null || _meshoptExtension === void 0 ? void 0 : _meshoptExtension.ext.fallback) === true && !plainlyRead.has(i)) buffers.push(/* @__PURE__ */ new Uint8Array(0));
+		else if (!bDef.uri) {
 			if (i === 0 && binChunk) buffers.push(binChunk);
 			else throw new Error(`glTF buffer[${i}] has no URI and no binary GLB chunk.`);
 		} else {
@@ -1247,13 +2043,30 @@ async function loadGltfFromBytes(bytes, options = {}) {
 			else throw new Error(`glTF buffer[${i}] references external URI "${bDef.uri}" without options.resolveExternalUri.`);
 		}
 	}
+	gltf = decodeMeshoptBufferViews(gltf, buffers);
+	gltf = await decodeDracoPrimitives(gltf, buffers, options, lenient);
 	const decodeTextures = (_options$decodeTextur = options.decodeTextures) !== null && _options$decodeTextur !== void 0 ? _options$decodeTextur : true;
 	const imgDefs = (_gltf$images = gltf.images) !== null && _gltf$images !== void 0 ? _gltf$images : [];
 	const decodedImages = [];
+	const texDefs = (_gltf$textures = gltf.textures) !== null && _gltf$textures !== void 0 ? _gltf$textures : [];
+	const samplerDefs = (_gltf$samplers = gltf.samplers) !== null && _gltf$samplers !== void 0 ? _gltf$samplers : [];
+	const textureImage = (tDef) => {
+		var _ref2, _tDef$source, _tDef$extensions, _tDef$extensions2;
+		return (_ref2 = (_tDef$source = tDef === null || tDef === void 0 ? void 0 : tDef.source) !== null && _tDef$source !== void 0 ? _tDef$source : tDef === null || tDef === void 0 || (_tDef$extensions = tDef.extensions) === null || _tDef$extensions === void 0 || (_tDef$extensions = _tDef$extensions.KHR_texture_basisu) === null || _tDef$extensions === void 0 ? void 0 : _tDef$extensions.source) !== null && _ref2 !== void 0 ? _ref2 : tDef === null || tDef === void 0 || (_tDef$extensions2 = tDef.extensions) === null || _tDef$extensions2 === void 0 || (_tDef$extensions2 = _tDef$extensions2.EXT_texture_webp) === null || _tDef$extensions2 === void 0 ? void 0 : _tDef$extensions2.source;
+	};
+	const usedImages = /* @__PURE__ */ new Set();
+	for (const tDef of texDefs) {
+		const srcIdx = textureImage(tDef);
+		if (typeof srcIdx === "number") usedImages.add(srcIdx);
+	}
 	if (decodeTextures) for (let i = 0; i < imgDefs.length; i++) {
 		const imgDef = imgDefs[i];
 		let imgBytes = null;
 		let mimeType = imgDef.mimeType;
+		if (!usedImages.has(i)) {
+			decodedImages.push(null);
+			continue;
+		}
 		if (typeof imgDef.bufferView === "number") imgBytes = readBufferViewSlice(gltf, buffers, imgDef.bufferView);
 		else if (typeof imgDef.uri === "string") {
 			const inline = parseDataUri(imgDef.uri);
@@ -1263,16 +2076,20 @@ async function loadGltfFromBytes(bytes, options = {}) {
 				mimeType = (_mimeType = mimeType) !== null && _mimeType !== void 0 ? _mimeType : inline.mimeType;
 			} else if (options.resolveExternalUri) imgBytes = await options.resolveExternalUri(imgDef.uri);
 		}
-		if (imgBytes) decodedImages.push(await decodeImageBytesToRgba8(imgBytes, mimeType));
+		if (imgBytes && (mimeType === "image/ktx2" || isKtx2Bytes(imgBytes))) try {
+			decodedImages.push(await decodeKtx2Image(imgBytes, i, options));
+		} catch (err) {
+			if (!lenient) throw err;
+			decodedImages.push(null);
+		}
+		else if (imgBytes) decodedImages.push(await decodeImageBytesToRgba8(imgBytes, mimeType));
 		else decodedImages.push(null);
 	}
-	const texDefs = (_gltf$textures = gltf.textures) !== null && _gltf$textures !== void 0 ? _gltf$textures : [];
-	const samplerDefs = (_gltf$samplers = gltf.samplers) !== null && _gltf$samplers !== void 0 ? _gltf$samplers : [];
 	const textures = [];
 	for (let i = 0; i < texDefs.length; i++) {
-		var _ref2, _tDef$source, _tDef$extensions, _tDef$extensions2, _decodedImages$srcIdx;
+		var _decodedImages$srcIdx;
 		const tDef = texDefs[i];
-		const srcIdx = (_ref2 = (_tDef$source = tDef.source) !== null && _tDef$source !== void 0 ? _tDef$source : (_tDef$extensions = tDef.extensions) === null || _tDef$extensions === void 0 || (_tDef$extensions = _tDef$extensions.KHR_texture_basisu) === null || _tDef$extensions === void 0 ? void 0 : _tDef$extensions.source) !== null && _ref2 !== void 0 ? _ref2 : (_tDef$extensions2 = tDef.extensions) === null || _tDef$extensions2 === void 0 || (_tDef$extensions2 = _tDef$extensions2.EXT_texture_webp) === null || _tDef$extensions2 === void 0 ? void 0 : _tDef$extensions2.source;
+		const srcIdx = textureImage(tDef);
 		const img = typeof srcIdx === "number" ? (_decodedImages$srcIdx = decodedImages[srcIdx]) !== null && _decodedImages$srcIdx !== void 0 ? _decodedImages$srcIdx : null : null;
 		if (!img) {
 			textures.push(null);
@@ -1407,13 +2224,12 @@ async function loadGltfFromBytes(bytes, options = {}) {
 		};
 	}
 	const nodeNames = computeUniqueNodeNames(rawNodeDefs);
-	const animations = buildAnimationClips(gltf, buffers, nodeNames);
 	return {
-		json: gltf,
+		json: sourceJson,
 		textures,
 		materials,
 		meshes,
-		animations,
+		animations: buildAnimationClips(gltf, buffers, nodeNames),
 		skins,
 		nodeInstancing
 	};
@@ -2684,4 +3500,4 @@ function normalizeCharacterEntity3D(root, options = {}) {
 		calibratedMaterials
 	};
 }
-export { decodeImageBytesToRgba8, decodePngRgba8, encodeGlb, encodeMeshToGlb, encodePngRgba8, instantiateGltf, isGlbBytes, loadGltfFile, loadGltfFromBytes, loadGltfIntoScene, loadGltfUrl, normalizeCharacterEntity3D, parseGlb };
+export { applyMeshoptColorFilter, applyMeshoptExponentialFilter, applyMeshoptOctahedralFilter, applyMeshoptQuaternionFilter, decodeImageBytesToRgba8, decodeMeshoptBuffer, decodeMeshoptIndexBuffer, decodeMeshoptIndexSequence, decodeMeshoptVertexBuffer, decodePngRgba8, encodeGlb, encodeMeshToGlb, encodePngRgba8, instantiateGltf, isGlbBytes, isKtx2Bytes, loadGltfFile, loadGltfFromBytes, loadGltfIntoScene, loadGltfUrl, normalizeCharacterEntity3D, parseGlb, parseKtx2 };

@@ -1660,7 +1660,7 @@ var PhysicalMaterial3D = class {
 		this.subsurfacePower = (_opts$subsurfacePower = opts.subsurfacePower) !== null && _opts$subsurfacePower !== void 0 ? _opts$subsurfacePower : 3;
 		this.specularIntensity = (_opts$specularIntensi = opts.specularIntensity) !== null && _opts$specularIntensi !== void 0 ? _opts$specularIntensi : 1;
 		this.specularColor = (_opts$specularColor = opts.specularColor) !== null && _opts$specularColor !== void 0 ? _opts$specularColor : 0xffffff;
-		this.envMapIntensity = (_opts$envMapIntensity = opts.envMapIntensity) !== null && _opts$envMapIntensity !== void 0 ? _opts$envMapIntensity : 1.15;
+		this.envMapIntensity = (_opts$envMapIntensity = opts.envMapIntensity) !== null && _opts$envMapIntensity !== void 0 ? _opts$envMapIntensity : 1;
 		this.opacity = (_opts$opacity = opts.opacity) !== null && _opts$opacity !== void 0 ? _opts$opacity : 1;
 		this.alphaMode = (_opts$alphaMode = opts.alphaMode) !== null && _opts$alphaMode !== void 0 ? _opts$alphaMode : "OPAQUE";
 		this.alphaCutoff = (_opts$alphaCutoff = opts.alphaCutoff) !== null && _opts$alphaCutoff !== void 0 ? _opts$alphaCutoff : .5;
@@ -1675,6 +1675,7 @@ var PhysicalMaterial3D = class {
 * First-class Custom WGSL + WebGL2 GLSL ES 3.00 Material (`@holtjs/stage/pbr3d` & `@holtjs/stage/entity`, equivalent to Three.js `ShaderMaterial` / TSL).
 * Compiles & caches custom WGSL pipelines on WebGPU and `#version 300 es` GLSL programs on WebGL2 into Stage's HDR + Bloom + Depth render graph
 * while sharing `36` custom uniform floats (`9 x vec4`) + `5` texture slots per draw.
+* To write the pixel program once for both backends, see `compileSharedSurfaceShader3D` in `@holtjs/stage/shader3d`.
 */
 var ShaderMaterial3D = class {
 	constructor(opts) {
@@ -1885,6 +1886,160 @@ fn evalTriplanarWeights3D(nVec: vec3<f32>, sharpness: f32) -> vec3<f32> {
 			topRoughness: topRough
 		}
 	};
+}
+// src/pbr3d/shared-fog.ts
+/** What each field of a `scene.fog` object falls back to when it is not set. The same on every backend. */
+const FOG_DEFAULTS_3D = Object.freeze({
+	mode: "exp2",
+	density: .038,
+	near: 4,
+	far: 42,
+	baseHeight: 0,
+	/** `heightFalloff` of every mode but `'height-exp'`: no change of density with height. */
+	heightFalloff: 0,
+	/** `heightFalloff` of `'height-exp'` fog. */
+	heightExpFalloff: .35,
+	maxOpacity: 1,
+	sunScatterIntensity: .28,
+	sunScatterExponent: 8
+});
+/** The mode number the shaders receive. `off` draws no fog; `legacy` is `scene.fogDensity` with no `scene.fog` object. */
+const FOG_MODE_CODES_3D = Object.freeze({
+	off: -1,
+	legacy: 0,
+	linear: 1,
+	exp: 2,
+	exp2: 3,
+	"height-exp": 4
+});
+/** The legacy `scene.fogDensity` curve is `1 - exp(-(distance * density) ^ 1.65)`. */
+const FOG_LEGACY_EXPONENT_3D = 1.65;
+/** A gradient backdrop is `mix(background, horizonColor, (1 - |direction.y|) ^ 2.8)`. */
+const SKY_GRADIENT_EXPONENT_3D = 2.8;
+/**
+* Reduce `scene.fog` and `scene.fogDensity` to the numbers the fog curve takes. With no fog object the legacy
+* `fogDensity` applies; a fog object with `enabled: false` or `mode: 'none'` switches fog off altogether.
+*/
+function resolveSceneFog3D(fog, fogDensity) {
+	var _fog$mode, _fog$maxOpacity, _fog$sunScatterIntens, _fog$sunScatterExpone;
+	const out = {
+		modeCode: FOG_MODE_CODES_3D.legacy,
+		p1: 0,
+		p2: 0,
+		baseHeight: 0,
+		legacyDensity: Math.max(0, Number.isFinite(fogDensity) ? fogDensity : 0),
+		maxOpacity: 1,
+		color: null,
+		sunScatterIntensity: 0,
+		sunScatterExponent: FOG_DEFAULTS_3D.sunScatterExponent
+	};
+	if (!fog) return out;
+	if (fog.enabled === false || fog.mode === "none") {
+		out.modeCode = FOG_MODE_CODES_3D.off;
+		return out;
+	}
+	const mode = (_fog$mode = fog.mode) !== null && _fog$mode !== void 0 ? _fog$mode : FOG_DEFAULTS_3D.mode;
+	out.maxOpacity = Math.max(0, Math.min(1, (_fog$maxOpacity = fog.maxOpacity) !== null && _fog$maxOpacity !== void 0 ? _fog$maxOpacity : FOG_DEFAULTS_3D.maxOpacity));
+	out.color = fog.color !== void 0 ? fog.color : null;
+	out.sunScatterIntensity = Math.max(0, (_fog$sunScatterIntens = fog.sunScatterIntensity) !== null && _fog$sunScatterIntens !== void 0 ? _fog$sunScatterIntens : FOG_DEFAULTS_3D.sunScatterIntensity);
+	out.sunScatterExponent = Math.max(1, (_fog$sunScatterExpone = fog.sunScatterExponent) !== null && _fog$sunScatterExpone !== void 0 ? _fog$sunScatterExpone : FOG_DEFAULTS_3D.sunScatterExponent);
+	if (mode === "linear") {
+		var _fog$near, _fog$far;
+		out.modeCode = FOG_MODE_CODES_3D.linear;
+		out.p1 = (_fog$near = fog.near) !== null && _fog$near !== void 0 ? _fog$near : FOG_DEFAULTS_3D.near;
+		out.p2 = Math.max(out.p1 + .01, (_fog$far = fog.far) !== null && _fog$far !== void 0 ? _fog$far : FOG_DEFAULTS_3D.far);
+	} else {
+		var _fog$density, _fog$heightFalloff, _fog$baseHeight;
+		out.modeCode = mode === "exp" ? FOG_MODE_CODES_3D.exp : mode === "exp2" ? FOG_MODE_CODES_3D.exp2 : FOG_MODE_CODES_3D["height-exp"];
+		out.p1 = Math.max(0, (_fog$density = fog.density) !== null && _fog$density !== void 0 ? _fog$density : FOG_DEFAULTS_3D.density);
+		out.p2 = Math.max(0, (_fog$heightFalloff = fog.heightFalloff) !== null && _fog$heightFalloff !== void 0 ? _fog$heightFalloff : mode === "height-exp" ? FOG_DEFAULTS_3D.heightExpFalloff : FOG_DEFAULTS_3D.heightFalloff);
+		out.baseHeight = (_fog$baseHeight = fog.baseHeight) !== null && _fog$baseHeight !== void 0 ? _fog$baseHeight : FOG_DEFAULTS_3D.baseHeight;
+	}
+	return out;
+}
+/** How much fog (`0..1`) lies on a ray of length `distance` from a camera at height `eyeY` to a point at height `worldY`. */
+function evalResolvedFogFactor3D(fog, distance, eyeY, worldY) {
+	const dist = Math.max(0, distance);
+	if (fog.modeCode < -.5) return 0;
+	if (fog.modeCode < .5) return Math.max(0, Math.min(1, 1 - Math.exp(-Math.pow(Math.max(0, dist * fog.legacyDensity), FOG_LEGACY_EXPONENT_3D))));
+	const maxOp = Math.max(0, Math.min(1, fog.maxOpacity));
+	if (dist <= 0 || maxOp <= 1e-4) return 0;
+	let rawF = 0;
+	if (fog.modeCode < 1.5) {
+		const fNear = fog.p1;
+		const fFar = Math.max(fNear + .01, fog.p2);
+		rawF = Math.max(0, Math.min(1, (dist - fNear) / (fFar - fNear)));
+	} else {
+		const density = Math.max(0, fog.p1);
+		const falloff = Math.max(0, fog.p2);
+		let heightMul = 1;
+		if (falloff > 1e-4) {
+			const hCam = Math.max(-20, Math.min(20, (eyeY - fog.baseHeight) * falloff));
+			const kDy = (worldY - eyeY) * falloff;
+			let lineInt = 1 - .5 * kDy;
+			if (Math.abs(kDy) >= .001) lineInt = (1 - Math.exp(-Math.max(-30, Math.min(30, kDy)))) / kDy;
+			heightMul = Math.exp(-hCam) * Math.max(0, lineInt);
+		}
+		const optDepth = dist * density * heightMul;
+		rawF = 1 - Math.exp(-optDepth);
+		if (fog.modeCode > 2.5 && fog.modeCode < 3.5) rawF = 1 - Math.exp(-(optDepth * optDepth));
+	}
+	return Math.max(0, Math.min(maxOp, rawF));
+}
+/** Format a number as a float literal both shader languages accept (`4` -> `4.0`). */
+function floatLiteral(value) {
+	const text = String(value);
+	return /[.e]/.test(text) ? text : text + ".0";
+}
+const FOG_FACTOR_BODY_3D = `
+  F32 modeCode = cfg.x;
+  if (modeCode < -0.5) { return 0.0; }
+  if (modeCode < 0.5) {
+    return clamp(1.0 - exp(-pow(max(0.0, dist * legacyDensity), ${floatLiteral(FOG_LEGACY_EXPONENT_3D)})), 0.0, 1.0);
+  }
+  F32 maxOp = clamp(maxOpacity, 0.0, 1.0);
+  if (dist <= 0.0 || maxOp <= 0.0001) { return 0.0; }
+  F32 rawF = 0.0;
+  if (modeCode < 1.5) {
+    F32 fNear = cfg.y;
+    F32 fFar = max(fNear + 0.01, cfg.z);
+    rawF = clamp((dist - fNear) / (fFar - fNear), 0.0, 1.0);
+  } else {
+    F32 density = max(0.0, cfg.y);
+    F32 falloff = max(0.0, cfg.z);
+    F32 heightMul = 1.0;
+    if (falloff > 0.0001) {
+      F32 hCam = clamp((eyeY - cfg.w) * falloff, -20.0, 20.0);
+      F32 kDy = (worldY - eyeY) * falloff;
+      F32 lineInt = 1.0 - 0.5 * kDy;
+      if (abs(kDy) >= 0.001) { lineInt = (1.0 - exp(-clamp(kDy, -30.0, 30.0))) / kDy; }
+      heightMul = exp(-hCam) * max(0.0, lineInt);
+    }
+    F32 optDepth = dist * density * heightMul;
+    rawF = 1.0 - exp(-optDepth);
+    if (modeCode > 2.5 && modeCode < 3.5) { rawF = 1.0 - exp(-(optDepth * optDepth)); }
+  }
+  return clamp(rawF, 0.0, maxOp);
+`;
+const SKY_GRADIENT_MIX_BODY_3D = `
+  return pow(1.0 - clamp(abs(dirY), 0.0, 1.0), ${floatLiteral(SKY_GRADIENT_EXPONENT_3D)});
+`;
+function emitBody(body, language) {
+	return language === "wgsl" ? body.replace(/\bF32 (\w+) =/g, "var $1: f32 =") : body.replace(/\bF32 (\w+) =/g, "float $1 =");
+}
+/**
+* Shader text of `stageFogFactor3D(cfg, legacyDensity, maxOpacity, dist, eyeY, worldY)`: the fog amount `0..1`.
+* `cfg` is `(modeCode, p1, p2, baseHeight)` of a `ResolvedFog3D`.
+*/
+function buildFogFactorShader3D(language) {
+	return `${language === "wgsl" ? "fn stageFogFactor3D(cfg: vec4<f32>, legacyDensity: f32, maxOpacity: f32, dist: f32, eyeY: f32, worldY: f32) -> f32 {" : "float stageFogFactor3D(vec4 cfg, float legacyDensity, float maxOpacity, float dist, float eyeY, float worldY) {"}${emitBody(FOG_FACTOR_BODY_3D, language)}}\n`;
+}
+/**
+* Shader text of `stageSkyGradientMix3D(dirY)`: `0` looking straight up or down, `1` at the horizon. A gradient
+* backdrop is `mix(background, horizonColor, stageSkyGradientMix3D(direction.y))`.
+*/
+function buildSkyGradientMixShader3D(language) {
+	return `${language === "wgsl" ? "fn stageSkyGradientMix3D(dirY: f32) -> f32 {" : "float stageSkyGradientMix3D(float dirY) {"}${emitBody(SKY_GRADIENT_MIX_BODY_3D, language)}}\n`;
 }
 // src/pbr3d/water.ts
 const DEFAULT_OCEAN_WAVES_3D = [
@@ -2207,6 +2362,8 @@ fn vsWaterMain(in: ShaderVsIn) -> ShaderVsOut {
 }
 `;
 const WATER_FRAGMENT_WGSL = `
+// Shared with the mesh shaders and the WebGL2 backend: see shared-fog.ts.
+${buildFogFactorShader3D("wgsl")}
 fn waterHash21(p: vec2<f32>) -> f32 {
   let q = fract(p * vec2<f32>(127.1, 311.7));
   let d = dot(q, q + 45.32);
@@ -2413,32 +2570,8 @@ fn fsWaterMain(in: ShaderVsOut) -> @location(0) vec4<f32> {
   surfaceHdr = mix(surfaceHdr, foamLit, foamMask);
 
   // Apply Scene.fog (linear | exp | exp2 | height-exp) seamlessly over ocean horizons
-  let fogMode = extFrame.fogCfg0.x;
-  if (fogMode > -0.5) {
-    var fogFactor = 0.0;
-    let maxFogOp = abs(extFrame.fogCfg1.w);
-    if (fogMode < 0.5) {
-      let dF = frame.camPosAndFog.w;
-      fogFactor = select(0.0, 1.0 - exp(-(waterDist * dF) * (waterDist * dF)), dF > 0.0001);
-    } else if (fogMode < 1.5) {
-      let nearF = extFrame.fogCfg0.y;
-      let farF = max(nearF + 0.01, extFrame.fogCfg0.z);
-      fogFactor = clamp((waterDist - nearF) / (farF - nearF), 0.0, maxFogOp);
-    } else {
-      let densF = max(0.0, extFrame.fogCfg0.y);
-      let falloffF = max(0.0, extFrame.fogCfg0.z);
-      let baseYF = extFrame.fogCfg0.w;
-      var hMul = 1.0;
-      if (falloffF > 1e-4) {
-        let hCam = clamp((ro.y - baseYF) * falloffF, -20.0, 20.0);
-        let kDy = (in.worldPos.y - ro.y) * falloffF;
-        let lineInt = select((1.0 - exp(-clamp(kDy, -30.0, 30.0))) / kDy, 1.0 - 0.5 * kDy, abs(kDy) < 1e-3);
-        hMul = exp(-hCam) * max(0.0, lineInt);
-      }
-      let optD = waterDist * densF * hMul;
-      let rawF = select(1.0 - exp(-optD), 1.0 - exp(-(optD * optD)), fogMode > 2.5 && fogMode < 3.5);
-      fogFactor = clamp(rawF, 0.0, maxFogOp);
-    }
+  let fogFactor = stageFogFactor3D(extFrame.fogCfg0, frame.camPosAndFog.w, abs(extFrame.fogCfg1.w), waterDist, ro.y, in.worldPos.y);
+  if (fogFactor > 0.0) {
     let fogRgb = select(evalWaterSkyReflection(normalize(vec3<f32>(-v.x, max(0.01, -v.y), -v.z)), 0.5), extFrame.fogCfg1.xyz, extFrame.fogCfg1.w > 0.0);
     surfaceHdr = mix(surfaceHdr, fogRgb, clamp(fogFactor, 0.0, 1.0));
   }
@@ -5426,6 +5559,13 @@ function createComputeKernel3D(device, options) {
 		}
 	};
 }
+/**
+* Whether `device` executes WGSL `@compute` kernels. The WebGL2 renderer and the software rasterizer hand out a
+* stand-in device on which `ComputeKernel3D.dispatch()` does nothing.
+*/
+function deviceRunsCompute3D(device) {
+	return Boolean(device) && device.__holtSoftwareFallbackDevice !== true;
+}
 const GPU_INDIRECT_RESET_WGSL = `
 struct CullParams {
   planes: array<vec4<f32>, 6>,
@@ -5623,6 +5763,12 @@ function createGpuIndirectCuller3D(device, options) {
 	];
 	let packScratch = null;
 	let activeWrittenCount = capacity;
+	const cpuInstances = deviceRunsCompute3D(device) ? null : {
+		matrices: new Float32Array(capacity * 16),
+		colors: new Float32Array(capacity * 4).fill(1),
+		count: 0,
+		version: 0
+	};
 	const resetResources = [paramsBuffer, indirectBuffer];
 	const cullResources = [
 		paramsBuffer,
@@ -5640,9 +5786,16 @@ function createGpuIndirectCuller3D(device, options) {
 		visibleBuffer,
 		indirectBuffer,
 		paramsBuffer,
+		cpuInstances,
 		writeInstances(matrices, colors, count) {
 			const avail = Math.floor(matrices.length / 16);
 			const n = Math.max(0, Math.min(capacity, count !== void 0 ? count | 0 : avail, avail));
+			if (cpuInstances) {
+				cpuInstances.matrices.set(matrices.subarray(0, n * 16));
+				if (colors) cpuInstances.colors.set(colors.subarray(0, Math.min(colors.length, n * 4)));
+				cpuInstances.count = n;
+				cpuInstances.version++;
+			}
 			if (n <= 0) {
 				activeWrittenCount = 0;
 				return 0;
@@ -6237,6 +6390,17 @@ var InstancedMesh3D = class extends Node3D {
 	}
 	/** Bind a `GpuIndirectCuller3D` (`visibleBuffer` + `indirectBuffer`) for zero-readback GPU `drawIndexedIndirect` rendering. */
 	bindGpuIndirectCuller(culler, activeCount = culler.capacity) {
+		const cpu = culler.cpuInstances;
+		if (cpu) {
+			const n = Math.min(this.capacity, cpu.count);
+			this.instanceMatrices.set(cpu.matrices.subarray(0, n * 16));
+			this.instanceColors.set(cpu.colors.subarray(0, n * 4));
+			this.gpuInstanceBuffer = null;
+			this.gpuIndirectBuffer = null;
+			this.count = Math.max(0, Math.min(n, activeCount | 0));
+			this.instanceVersion++;
+			return this;
+		}
 		this.gpuInstanceBuffer = culler.visibleBuffer;
 		this.gpuIndirectBuffer = culler.indirectBuffer;
 		this.gpuIndirectOffset = 0;
@@ -7071,7 +7235,18 @@ var Scene3D = class extends Node3D {
 		_defineProperty(this, "background", 594724);
 		_defineProperty(this, "horizonColor", 1452362);
 		_defineProperty(this, "fogDensity", .028);
-		_defineProperty(this, "environmentIntensity", 1);
+		_defineProperty(
+			this,
+			/**
+			* Brightness of the environment that lights the scene: `environmentMap` if set, else the default environment
+			* (matte surfaces get the neutral studio fill `STUDIO_ENV_SH_3D`, glossy ones mirror the backdrop: the
+			* `background` / `horizonColor` gradient or the physical sky). `0` switches that ambient light off. The
+			* `ambientSh` sky has its own `ambientShIntensity`.
+			* A surface takes diffuse light and reflections from that one environment, the same on WebGPU and WebGL2.
+			*/
+			"environmentIntensity",
+			1
+		);
 		_defineProperty(this, "exposure", 1.12);
 		_defineProperty(this, "floor", {
 			enabled: true,
@@ -7186,7 +7361,7 @@ var Scene3D = class extends Node3D {
 		);
 		_defineProperty(
 			this,
-			/** Multiplier for `ambientSh` diffuse irradiance (`default = 1.0`). One is not "as bright as a sun of 1": a directional light is divided by pi and this is not, so with the studio probe `1.0` equals a sun of about `6.5` overhead. `evaluateSunSkyBalance3D` gives the share each carries. */
+			/** Multiplier for `ambientSh` diffuse irradiance (`default = 1.0`). A matte surface gets `albedo * E(n) / pi * ambientShIntensity` on every backend, the same scale as a directional light: surroundings of constant radiance `1` light it like a sun of intensity `pi` overhead, and with the studio probe `1.0` equals a sun of about `2.3` overhead. `evaluateSunSkyBalance3D` gives the share each carries. */
 			"ambientShIntensity",
 			1
 		);
@@ -8071,34 +8246,13 @@ const FOG_OPTIONS_3D_KEYS = {
 };
 /**
 * Deterministically evaluate the exact atmospheric / height-attenuated fog opacity factor in `[0, 1]`
-* along a ray of length `distance` from `eyeY` to `worldY` (matching `evalSceneFog3D` in WGSL 1:1).
+* along a ray of length `distance` from `eyeY` to `worldY`. It runs the same curve, from the same source
+* (`shared-fog.ts`), as the WebGPU and WebGL2 shaders. Without a fog object the answer is `0`: the legacy
+* `scene.fogDensity` is not covered here (use `resolveSceneFog3D` + `evalResolvedFogFactor3D` for that).
 */
 function computeAtmosphericFogFactor3D(distance, eyeY, worldY, options) {
-	var _options$maxOpacity, _options$mode, _options$density, _options$heightFallof, _options$baseHeight;
-	if (!options || options.enabled === false || options.mode === "none") return 0;
-	const d = Math.max(0, distance);
-	const maxOp = Math.max(0, Math.min(1, (_options$maxOpacity = options.maxOpacity) !== null && _options$maxOpacity !== void 0 ? _options$maxOpacity : 1));
-	if (d <= 0 || maxOp <= 0) return 0;
-	const mode = (_options$mode = options.mode) !== null && _options$mode !== void 0 ? _options$mode : "exp2";
-	if (mode === "linear") {
-		var _options$near, _options$far;
-		const near = (_options$near = options.near) !== null && _options$near !== void 0 ? _options$near : 4;
-		const far = Math.max(near + .01, (_options$far = options.far) !== null && _options$far !== void 0 ? _options$far : 42);
-		return Math.max(0, Math.min(maxOp, (d - near) / (far - near)));
-	}
-	const density = Math.max(0, (_options$density = options.density) !== null && _options$density !== void 0 ? _options$density : .038);
-	const falloff = Math.max(0, (_options$heightFallof = options.heightFalloff) !== null && _options$heightFallof !== void 0 ? _options$heightFallof : mode === "height-exp" ? .35 : 0);
-	const baseY = (_options$baseHeight = options.baseHeight) !== null && _options$baseHeight !== void 0 ? _options$baseHeight : 0;
-	let heightMul = 1;
-	if (falloff > 1e-4) {
-		const hCam = Math.max(-20, Math.min(20, (eyeY - baseY) * falloff));
-		const kDy = (worldY - eyeY) * falloff;
-		const lineIntegral = Math.abs(kDy) < .001 ? 1 - .5 * kDy : (1 - Math.exp(-Math.max(-30, Math.min(30, kDy)))) / kDy;
-		heightMul = Math.exp(-hCam) * Math.max(0, lineIntegral);
-	}
-	const optDepth = d * density * heightMul;
-	const raw = mode === "exp2" ? 1 - Math.exp(-(optDepth * optDepth)) : 1 - Math.exp(-optDepth);
-	return Math.max(0, Math.min(maxOp, raw));
+	if (!options) return 0;
+	return evalResolvedFogFactor3D(resolveSceneFog3D(options, 0), distance, eyeY, worldY);
 }
 /** Every key of `OutlineOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
 const OUTLINE_OPTIONS_3D_KEYS = {
@@ -8397,6 +8551,1592 @@ const POST_PROCESSING_OPTIONS_3D_KEYS = {
 	fxaa: true,
 	passes: true
 };
+// src/pbr3d/shared-shader-text.ts
+const TYPE_NAMES_3D = {
+	wgsl: {
+		F32: "f32",
+		V3: "vec3<f32>"
+	},
+	glsl: {
+		F32: "float",
+		V3: "vec3"
+	}
+};
+/** Format a number as a float literal both shader languages accept (`4` -> `4.0`). */
+function sharedFloatLiteral3D(value) {
+	const text = String(value);
+	return /[.e]/.test(text) ? text : text + ".0";
+}
+/** Replace the placeholders of a shared body by the spelling of one language. */
+function emitSharedShaderBody3D(body, language) {
+	const names = TYPE_NAMES_3D[language];
+	return (language === "wgsl" ? body.replace(/\b(F32|V3) (\w+) =/g, (_m, type, name) => `var ${name}: ${names[type]} =`) : body.replace(/\b(F32|V3) (\w+) =/g, (_m, type, name) => `${names[type]} ${name} =`)).replace(/\bV3\(/g, names.V3 + "(");
+}
+/** The text of one shared function in one language, ending in a newline. */
+function emitSharedShaderFunction3D(fn, language) {
+	const names = TYPE_NAMES_3D[language];
+	return `${language === "wgsl" ? `fn ${fn.name}(${fn.params.map(([name, type]) => `${name}: ${names[type]}`).join(", ")}) -> ${names[fn.returns]} {` : `${names[fn.returns]} ${fn.name}(${fn.params.map(([name, type]) => `${names[type]} ${name}`).join(", ")}) {`}${emitSharedShaderBody3D(fn.body, language)}}\n`;
+}
+/** Several shared functions in one language, in the order given (a function must come after the ones it calls). */
+function emitSharedShaderFunctions3D(fns, language) {
+	return fns.map((fn) => emitSharedShaderFunction3D(fn, language)).join("");
+}
+// src/pbr3d/shared-tone-mapping.ts
+/** The mode number the shaders receive, by `ToneMappingMode3D`. */
+const TONE_MAPPING_MODE_CODES_3D = Object.freeze({
+	aces: 0,
+	agx: 1,
+	neutral: 2,
+	reinhard: 3,
+	linear: 4
+});
+/** `'reinhard'` is `x (1 + x / white^2) / (1 + x)`: input at this value (and above) maps to `1`. */
+const TONE_MAPPING_REINHARD_WHITE_3D = 4;
+/** `'agx'` works on `log2` of the colour, between these two exposure values. */
+const TONE_MAPPING_AGX_MIN_EV_3D = -12.47393;
+const TONE_MAPPING_AGX_MAX_EV_3D = 4.026069;
+/** `'neutral'` leaves colour alone (after its toe) below this peak value and compresses above it. */
+const TONE_MAPPING_NEUTRAL_START_3D = .76;
+/** How strongly `'neutral'` pulls a compressed highlight towards white. */
+const TONE_MAPPING_NEUTRAL_DESATURATION_3D = .15;
+const lit$4 = sharedFloatLiteral3D;
+const REINHARD_INV_WHITE_SQ = 1 / 16;
+const AGX_EV_SPAN = 16.499999;
+const TONE_MAPPING_FUNCTIONS_3D = [
+	{
+		name: "stageToneAces1",
+		returns: "F32",
+		params: [["x", "F32"]],
+		body: `
+  return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+`
+	},
+	{
+		name: "stageToneReinhard1",
+		returns: "F32",
+		params: [["x", "F32"]],
+		body: `
+  return clamp((x * (1.0 + x * ${lit$4(REINHARD_INV_WHITE_SQ)})) / (1.0 + x), 0.0, 1.0);
+`
+	},
+	{
+		name: "stageToneAgxCurve1",
+		returns: "F32",
+		params: [["lin", "F32"]],
+		body: `
+  F32 ev = clamp(log2(max(lin, 1e-10)), ${lit$4(TONE_MAPPING_AGX_MIN_EV_3D)}, ${lit$4(TONE_MAPPING_AGX_MAX_EV_3D)});
+  F32 x = (ev - ${lit$4(TONE_MAPPING_AGX_MIN_EV_3D)}) / ${lit$4(AGX_EV_SPAN)};
+  F32 x2 = x * x;
+  F32 x4 = x2 * x2;
+  return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232;
+`
+	},
+	{
+		name: "stageToneMap3D",
+		returns: "V3",
+		params: [["hdr", "V3"], ["mode", "F32"]],
+		body: `
+  F32 r = max(hdr.x, 0.0);
+  F32 g = max(hdr.y, 0.0);
+  F32 b = max(hdr.z, 0.0);
+  if (mode < 0.5) {
+    return V3(stageToneAces1(r), stageToneAces1(g), stageToneAces1(b));
+  }
+  if (mode < 1.5) {
+    F32 sr = stageToneAgxCurve1(0.842479062253094 * r + 0.0784335999999992 * g + 0.0792237451477643 * b);
+    F32 sg = stageToneAgxCurve1(0.0423282422610123 * r + 0.878468636469772 * g + 0.0791661274605434 * b);
+    F32 sb = stageToneAgxCurve1(0.0423756549057051 * r + 0.0784336 * g + 0.879142973793104 * b);
+    F32 outR = 1.19687900512017 * sr - 0.0980208811401368 * sg - 0.0990297440797205 * sb;
+    F32 outG = -0.0528968517574562 * sr + 1.15190312990417 * sg - 0.0989611768448433 * sb;
+    F32 outB = -0.0529716355144438 * sr - 0.0980434501171241 * sg + 1.15107367264116 * sb;
+    return V3(clamp(pow(max(outR, 0.0), 2.2), 0.0, 1.0), clamp(pow(max(outG, 0.0), 2.2), 0.0, 1.0), clamp(pow(max(outB, 0.0), 2.2), 0.0, 1.0));
+  }
+  if (mode < 2.5) {
+    F32 start = ${lit$4(TONE_MAPPING_NEUTRAL_START_3D)};
+    F32 lo = min(r, min(g, b));
+    F32 offset = 0.04;
+    if (lo < 0.08) { offset = lo - 6.25 * lo * lo; }
+    F32 cr = max(r - offset, 0.0);
+    F32 cg = max(g - offset, 0.0);
+    F32 cb = max(b - offset, 0.0);
+    F32 peak = max(cr, max(cg, cb));
+    if (peak < start) {
+      return V3(min(cr, 1.0), min(cg, 1.0), min(cb, 1.0));
+    }
+    F32 d = 1.0 - start;
+    F32 newPeak = 1.0 - (d * d) / (peak + d - start);
+    F32 scale = newPeak / max(peak, 0.000001);
+    F32 toWhite = 1.0 - 1.0 / (${lit$4(TONE_MAPPING_NEUTRAL_DESATURATION_3D)} * (peak - newPeak) + 1.0);
+    return V3(clamp(mix(cr * scale, newPeak, toWhite), 0.0, 1.0), clamp(mix(cg * scale, newPeak, toWhite), 0.0, 1.0), clamp(mix(cb * scale, newPeak, toWhite), 0.0, 1.0));
+  }
+  if (mode < 3.5) {
+    return V3(stageToneReinhard1(r), stageToneReinhard1(g), stageToneReinhard1(b));
+  }
+  return V3(min(r, 1.0), min(g, 1.0), min(b, 1.0));
+`
+	}
+];
+/**
+* Shader text of `stageToneMap3D(hdr, mode)` and the one-channel curves it calls. `hdr` is exposed linear colour,
+* `mode` one of `TONE_MAPPING_MODE_CODES_3D` as a float; the result is linear display colour in `[0, 1]`.
+*/
+function buildToneMappingShader3D(language) {
+	return emitSharedShaderFunctions3D(TONE_MAPPING_FUNCTIONS_3D, language);
+}
+const clamp01 = (v) => Math.max(0, Math.min(1, v));
+const mixNum = (a, b, t) => a * (1 - t) + b * t;
+function toneAces1(x) {
+	return clamp01(x * (2.51 * x + .03) / (x * (2.43 * x + .59) + .14));
+}
+function toneReinhard1(x) {
+	return clamp01(x * (1 + x * REINHARD_INV_WHITE_SQ) / (1 + x));
+}
+function toneAgxCurve1(lin) {
+	const x = (Math.max(TONE_MAPPING_AGX_MIN_EV_3D, Math.min(TONE_MAPPING_AGX_MAX_EV_3D, Math.log2(Math.max(lin, 1e-10)))) - TONE_MAPPING_AGX_MIN_EV_3D) / AGX_EV_SPAN;
+	const x2 = x * x;
+	const x4 = x2 * x2;
+	return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + .4298 * x2 + .1191 * x - .00232;
+}
+/**
+* `stageToneMap3D` on the CPU: exposed linear HDR colour and a mode code of `TONE_MAPPING_MODE_CODES_3D` in, linear
+* display colour in `[0, 1]` out. Mirrors the shader text line for line.
+*/
+function evalSharedToneMapping3D(hdr, mode, out = [
+	0,
+	0,
+	0
+]) {
+	const r = Math.max(hdr[0], 0);
+	const g = Math.max(hdr[1], 0);
+	const b = Math.max(hdr[2], 0);
+	if (mode < .5) {
+		out[0] = toneAces1(r);
+		out[1] = toneAces1(g);
+		out[2] = toneAces1(b);
+		return out;
+	}
+	if (mode < 1.5) {
+		const sr = toneAgxCurve1(.842479062253094 * r + .0784335999999992 * g + .0792237451477643 * b);
+		const sg = toneAgxCurve1(.0423282422610123 * r + .878468636469772 * g + .0791661274605434 * b);
+		const sb = toneAgxCurve1(.0423756549057051 * r + .0784336 * g + .879142973793104 * b);
+		const outR = 1.19687900512017 * sr - .0980208811401368 * sg - .0990297440797205 * sb;
+		const outG = -.0528968517574562 * sr + 1.15190312990417 * sg - .0989611768448433 * sb;
+		const outB = -.0529716355144438 * sr - .0980434501171241 * sg + 1.15107367264116 * sb;
+		out[0] = clamp01(Math.pow(Math.max(outR, 0), 2.2));
+		out[1] = clamp01(Math.pow(Math.max(outG, 0), 2.2));
+		out[2] = clamp01(Math.pow(Math.max(outB, 0), 2.2));
+		return out;
+	}
+	if (mode < 2.5) {
+		const start = TONE_MAPPING_NEUTRAL_START_3D;
+		const lo = Math.min(r, Math.min(g, b));
+		let offset = .04;
+		if (lo < .08) offset = lo - 6.25 * lo * lo;
+		const cr = Math.max(r - offset, 0);
+		const cg = Math.max(g - offset, 0);
+		const cb = Math.max(b - offset, 0);
+		const peak = Math.max(cr, Math.max(cg, cb));
+		if (peak < start) {
+			out[0] = Math.min(cr, 1);
+			out[1] = Math.min(cg, 1);
+			out[2] = Math.min(cb, 1);
+			return out;
+		}
+		const d = .24;
+		const newPeak = 1 - d * d / (peak + d - start);
+		const scale = newPeak / Math.max(peak, 1e-6);
+		const toWhite = 1 - 1 / (TONE_MAPPING_NEUTRAL_DESATURATION_3D * (peak - newPeak) + 1);
+		out[0] = clamp01(mixNum(cr * scale, newPeak, toWhite));
+		out[1] = clamp01(mixNum(cg * scale, newPeak, toWhite));
+		out[2] = clamp01(mixNum(cb * scale, newPeak, toWhite));
+		return out;
+	}
+	if (mode < 3.5) {
+		out[0] = toneReinhard1(r);
+		out[1] = toneReinhard1(g);
+		out[2] = toneReinhard1(b);
+		return out;
+	}
+	out[0] = Math.min(r, 1);
+	out[1] = Math.min(g, 1);
+	out[2] = Math.min(b, 1);
+	return out;
+}
+// src/pbr3d/shared-sh-ambient.ts
+/**
+* Weights that turn radiance coefficients into irradiance: the cosine lobe convolved with each band, times the basis
+* constant. Coefficient order is that of `evaluateShBasis3D`: `1, y, z, x, xy, yz, 3z^2 - 1, xz, x^2 - y^2`.
+*/
+const SH_IRRADIANCE_WEIGHTS_3D = Object.freeze({
+	/** Band 0 (constant). */
+	l0: .88622693,
+	/** Band 1 (`y`, `z`, `x`). */
+	l1: 1.02332671,
+	/** Band 2, the products `xy`, `yz`, `xz`. */
+	l2Cross: .85808553,
+	/** Band 2, `3z^2 - 1`. */
+	l2Zonal: .24770796,
+	/** Band 2, `x^2 - y^2`. */
+	l2Diff: .42904277
+});
+/** `1 / pi`: from irradiance to the radiance a white matte surface sends back. */
+const SH_DIFFUSE_INV_PI_3D = .3183098861837907;
+const W = SH_IRRADIANCE_WEIGHTS_3D;
+const lit$3 = sharedFloatLiteral3D;
+const SH_PARAMS_F32$1 = [
+	"c0",
+	"c1",
+	"c2",
+	"c3",
+	"c4",
+	"c5",
+	"c6",
+	"c7",
+	"c8"
+].map((name) => [name, "F32"]);
+const SH_PARAMS_V3$1 = [
+	"sh0",
+	"sh1",
+	"sh2",
+	"sh3",
+	"sh4",
+	"sh5",
+	"sh6",
+	"sh7",
+	"sh8"
+].map((name) => [name, "V3"]);
+const channelArgs$1 = (channel) => SH_PARAMS_V3$1.map(([name]) => `${name}.${channel}`).join(", ");
+const SH_AMBIENT_FUNCTIONS_3D = [
+	{
+		name: "stageShIrradiance1",
+		returns: "F32",
+		params: [["n", "V3"], ...SH_PARAMS_F32$1],
+		body: `
+  F32 irr = c0 * ${lit$3(W.l0)};
+  irr = irr + c1 * (${lit$3(W.l1)} * n.y);
+  irr = irr + c2 * (${lit$3(W.l1)} * n.z);
+  irr = irr + c3 * (${lit$3(W.l1)} * n.x);
+  irr = irr + c4 * (${lit$3(W.l2Cross)} * n.x * n.y);
+  irr = irr + c5 * (${lit$3(W.l2Cross)} * n.y * n.z);
+  irr = irr + c6 * (${lit$3(W.l2Zonal)} * (3.0 * n.z * n.z - 1.0));
+  irr = irr + c7 * (${lit$3(W.l2Cross)} * n.x * n.z);
+  irr = irr + c8 * (${lit$3(W.l2Diff)} * (n.x * n.x - n.y * n.y));
+  return max(irr, 0.0);
+`
+	},
+	{
+		name: "stageShIrradiance3D",
+		returns: "V3",
+		params: [["n", "V3"], ...SH_PARAMS_V3$1],
+		body: `
+  return V3(stageShIrradiance1(n, ${channelArgs$1("x")}), stageShIrradiance1(n, ${channelArgs$1("y")}), stageShIrradiance1(n, ${channelArgs$1("z")}));
+`
+	},
+	{
+		name: "stageShDiffuse3D",
+		returns: "V3",
+		params: [["n", "V3"], ...SH_PARAMS_V3$1],
+		body: `
+  return stageShIrradiance3D(n, ${SH_PARAMS_V3$1.map(([name]) => name).join(", ")}) * ${lit$3(SH_DIFFUSE_INV_PI_3D)};
+`
+	}
+];
+/**
+* Shader text of `stageShIrradiance3D(n, sh0 .. sh8)` (irradiance `E`) and `stageShDiffuse3D(n, sh0 .. sh8)`
+* (`E / pi`, what a matte surface multiplies its albedo by). `n` is a unit normal, `sh0 .. sh8` the 9 RGB radiance
+* coefficients of `scene.ambientSh`.
+*/
+function buildShAmbientShader3D(language) {
+	return emitSharedShaderFunctions3D(SH_AMBIENT_FUNCTIONS_3D, language);
+}
+/** Irradiance `E(n)` from 27 radiance coefficients (9 RGB triples). `normal` need not be unit length. Never negative. */
+function evalShIrradiance3D(sh27, normal, outRgb = [
+	0,
+	0,
+	0
+]) {
+	const nl = Math.hypot(normal[0], normal[1], normal[2]) || 1;
+	const x = normal[0] / nl;
+	const y = normal[1] / nl;
+	const z = normal[2] / nl;
+	for (let c = 0; c < 3; c++) {
+		var _sh, _sh2, _sh3, _sh4, _sh5, _sh6, _sh7, _sh8, _sh9;
+		let irr = ((_sh = sh27[0 + c]) !== null && _sh !== void 0 ? _sh : 0) * W.l0;
+		irr = irr + ((_sh2 = sh27[3 + c]) !== null && _sh2 !== void 0 ? _sh2 : 0) * (W.l1 * y);
+		irr = irr + ((_sh3 = sh27[6 + c]) !== null && _sh3 !== void 0 ? _sh3 : 0) * (W.l1 * z);
+		irr = irr + ((_sh4 = sh27[9 + c]) !== null && _sh4 !== void 0 ? _sh4 : 0) * (W.l1 * x);
+		irr = irr + ((_sh5 = sh27[12 + c]) !== null && _sh5 !== void 0 ? _sh5 : 0) * (W.l2Cross * x * y);
+		irr = irr + ((_sh6 = sh27[15 + c]) !== null && _sh6 !== void 0 ? _sh6 : 0) * (W.l2Cross * y * z);
+		irr = irr + ((_sh7 = sh27[18 + c]) !== null && _sh7 !== void 0 ? _sh7 : 0) * (W.l2Zonal * (3 * z * z - 1));
+		irr = irr + ((_sh8 = sh27[21 + c]) !== null && _sh8 !== void 0 ? _sh8 : 0) * (W.l2Cross * x * z);
+		irr = irr + ((_sh9 = sh27[24 + c]) !== null && _sh9 !== void 0 ? _sh9 : 0) * (W.l2Diff * (x * x - y * y));
+		outRgb[c] = Math.max(irr, 0);
+	}
+	return outRgb;
+}
+/**
+* `E(n) / pi`: the radiance a white matte surface with this normal sends back under the `ambientSh` sky, which is
+* what both mesh shaders multiply `albedo * ambientShIntensity` by. Constant surroundings of radiance `L` give `L`.
+*/
+function evalShDiffuse3D(sh27, normal, outRgb = [
+	0,
+	0,
+	0
+]) {
+	evalShIrradiance3D(sh27, normal, outRgb);
+	outRgb[0] *= SH_DIFFUSE_INV_PI_3D;
+	outRgb[1] *= SH_DIFFUSE_INV_PI_3D;
+	outRgb[2] *= SH_DIFFUSE_INV_PI_3D;
+	return outRgb;
+}
+// src/pbr3d/shared-punctual-light.ts
+/** What an unset field of a `PointLight3D` / `SpotLight3D` falls back to, and the limits they are held to. */
+const PUNCTUAL_LIGHT_DEFAULTS_3D = Object.freeze({
+	/** `range` of a point light. */
+	pointRange: 16,
+	/** `range` of a spot light. */
+	spotRange: 28,
+	/** The shortest range a light can have. */
+	minRange: .25,
+	/** `innerConeAngle` of a spot light, in radians. */
+	innerConeAngle: .28,
+	/** `outerConeAngle` of a spot light, in radians. */
+	outerConeAngle: .58,
+	/** The narrowest outer cone, in radians. */
+	minOuterConeAngle: .02,
+	/** The widest outer cone is `PI` minus this (a spot can be wider than a half space). */
+	maxOuterConeMargin: .01,
+	/** The inner cone stays at least this much narrower than the outer one, in radians. */
+	minConeGap: .005
+});
+/** The squared distance to a light is never taken below this (`0.2` world units, squared). */
+const PUNCTUAL_LIGHT_MIN_DIST2_3D = .04;
+const PUNCTUAL_LIGHT_FUNCTIONS_3D = [{
+	name: "stagePunctualFalloff3D",
+	returns: "F32",
+	params: [["dist2", "F32"], ["invRange2", "F32"]],
+	body: `
+  F32 d2 = max(dist2, ${sharedFloatLiteral3D(PUNCTUAL_LIGHT_MIN_DIST2_3D)});
+  F32 frac = d2 * invRange2;
+  if (frac >= 1.0) { return 0.0; }
+  F32 win = 1.0 - frac * frac;
+  return (win * win) / d2;
+`
+}, {
+	name: "stageSpotCone3D",
+	returns: "F32",
+	params: [
+		["cosAngle", "F32"],
+		["cosInner", "F32"],
+		["cosOuter", "F32"]
+	],
+	body: `
+  if (cosAngle <= cosOuter) { return 0.0; }
+  F32 ramp = clamp((cosAngle - cosOuter) / max(cosInner - cosOuter, 0.0001), 0.0, 1.0);
+  return ramp * ramp;
+`
+}];
+/**
+* Shader text of `stagePunctualFalloff3D(dist2, invRange2)` (what a light of intensity 1 delivers at that squared
+* distance) and `stageSpotCone3D(cosAngle, cosInner, cosOuter)` (the share of a spot light in that direction).
+*/
+function buildPunctualLightShader3D(language) {
+	return emitSharedShaderFunctions3D(PUNCTUAL_LIGHT_FUNCTIONS_3D, language);
+}
+/** `range` of a point (`'point'`) or spot (`'spot'`) light as the falloff takes it. */
+function resolvePunctualLightRange3D(range, kind) {
+	const fallback = kind === "spot" ? PUNCTUAL_LIGHT_DEFAULTS_3D.spotRange : PUNCTUAL_LIGHT_DEFAULTS_3D.pointRange;
+	const r = Math.max(PUNCTUAL_LIGHT_DEFAULTS_3D.minRange, range !== null && range !== void 0 ? range : fallback);
+	return {
+		range: r,
+		invRange2: 1 / (r * r)
+	};
+}
+/** The cone of a spot light as the cone ramp takes it: the angles held to their limits, and their cosines. */
+function resolveSpotLightCone3D(innerConeAngle, outerConeAngle) {
+	const D = PUNCTUAL_LIGHT_DEFAULTS_3D;
+	const outerAngle = Math.max(D.minOuterConeAngle, Math.min(Math.PI - D.maxOuterConeMargin, outerConeAngle !== null && outerConeAngle !== void 0 ? outerConeAngle : D.outerConeAngle));
+	const innerAngle = Math.max(0, Math.min(outerAngle - D.minConeGap, innerConeAngle !== null && innerConeAngle !== void 0 ? innerConeAngle : D.innerConeAngle));
+	const cosOuter = Math.cos(outerAngle);
+	return {
+		innerAngle,
+		outerAngle,
+		cosInner: Math.max(cosOuter + 1e-4, Math.cos(innerAngle)),
+		cosOuter
+	};
+}
+/**
+* What a point or spot light of intensity 1 delivers at squared distance `dist2` (`invRange2` is `1 / range^2`):
+* inverse square, brought smoothly to zero at the range. Multiply by the light's colour and intensity.
+*/
+function evalPunctualLightFalloff3D(dist2, invRange2) {
+	const d2 = Math.max(dist2, PUNCTUAL_LIGHT_MIN_DIST2_3D);
+	const frac = d2 * invRange2;
+	if (frac >= 1) return 0;
+	const win = 1 - frac * frac;
+	return win * win / d2;
+}
+/** The share (`0..1`) of a spot light that reaches a direction whose angle to the cone axis has cosine `cosAngle`. */
+function evalSpotLightCone3D(cosAngle, cosInner, cosOuter) {
+	if (cosAngle <= cosOuter) return 0;
+	const ramp = Math.max(0, Math.min(1, (cosAngle - cosOuter) / Math.max(cosInner - cosOuter, 1e-4)));
+	return ramp * ramp;
+}
+// src/pbr3d/shared-physical-sky.ts
+/** What each field of a physical `scene.sky` falls back to when it is not set. The same on every backend. */
+const PHYSICAL_SKY_DEFAULTS_3D = Object.freeze({
+	rayleigh: 1.15,
+	turbidity: 2.4,
+	mieCoefficient: .012,
+	mieDirectionalG: .82,
+	/**
+	* `sunGlow` as the renderers read it: with the field unset they draw no sun disc. (`computeAtmosphericSkyColor3D`
+	* on its own assumes `1` when the field is unset, as it always has.)
+	*/
+	sunGlow: 0,
+	sunCosineRadius: .9992,
+	groundColor: 1976635,
+	/** The direction to the sun when neither `sky.sunDirection` nor a directional light gives one. */
+	sunDirection: Object.freeze([
+		.48,
+		.78,
+		.42
+	])
+});
+/** Rayleigh scattering per colour channel at `rayleigh = 1`: blue scatters about six times as much as red. */
+const PHYSICAL_SKY_RAYLEIGH_RGB_3D = Object.freeze([
+	.058,
+	.135,
+	.331
+]);
+/** The colour of the sky with the sun far under the horizon (linear). */
+const PHYSICAL_SKY_NIGHT_RGB_3D = Object.freeze([
+	.01,
+	.018,
+	.042
+]);
+/**
+* Reduce `scene.sky` to the numbers the sky model takes. The sun is `sky.sunDirection`, else the direction of the
+* key directional light, else a fixed direction. `sunGlowFallback` is what an unset `sunGlow` means.
+*/
+function resolvePhysicalSky3D(sky, keyLightDirection, sunGlowFallback = PHYSICAL_SKY_DEFAULTS_3D.sunGlow) {
+	var _ref, _sky$sunDirection, _sky$rayleigh, _sky$turbidity, _sky$mieCoefficient, _sky$mieDirectionalG, _sky$sunGlow, _sky$sunCosineRadius, _sky$groundColor;
+	const D = PHYSICAL_SKY_DEFAULTS_3D;
+	const raw = (_ref = (_sky$sunDirection = sky === null || sky === void 0 ? void 0 : sky.sunDirection) !== null && _sky$sunDirection !== void 0 ? _sky$sunDirection : keyLightDirection) !== null && _ref !== void 0 ? _ref : D.sunDirection;
+	const len = Math.hypot(raw[0], raw[1], raw[2]) || 1;
+	return {
+		active: (sky === null || sky === void 0 ? void 0 : sky.mode) === "physical",
+		sunDirection: [
+			raw[0] / len,
+			raw[1] / len,
+			raw[2] / len
+		],
+		rayleigh: Math.max(0, (_sky$rayleigh = sky === null || sky === void 0 ? void 0 : sky.rayleigh) !== null && _sky$rayleigh !== void 0 ? _sky$rayleigh : D.rayleigh),
+		turbidity: Math.max(.5, (_sky$turbidity = sky === null || sky === void 0 ? void 0 : sky.turbidity) !== null && _sky$turbidity !== void 0 ? _sky$turbidity : D.turbidity),
+		mieCoefficient: Math.max(0, (_sky$mieCoefficient = sky === null || sky === void 0 ? void 0 : sky.mieCoefficient) !== null && _sky$mieCoefficient !== void 0 ? _sky$mieCoefficient : D.mieCoefficient),
+		mieDirectionalG: Math.max(0, Math.min(.985, (_sky$mieDirectionalG = sky === null || sky === void 0 ? void 0 : sky.mieDirectionalG) !== null && _sky$mieDirectionalG !== void 0 ? _sky$mieDirectionalG : D.mieDirectionalG)),
+		sunGlow: Math.max(0, (_sky$sunGlow = sky === null || sky === void 0 ? void 0 : sky.sunGlow) !== null && _sky$sunGlow !== void 0 ? _sky$sunGlow : sunGlowFallback),
+		sunCosineRadius: Math.max(.985, Math.min(.99995, (_sky$sunCosineRadius = sky === null || sky === void 0 ? void 0 : sky.sunCosineRadius) !== null && _sky$sunCosineRadius !== void 0 ? _sky$sunCosineRadius : D.sunCosineRadius)),
+		groundRgb: colorToLinearRgb((_sky$groundColor = sky === null || sky === void 0 ? void 0 : sky.groundColor) !== null && _sky$groundColor !== void 0 ? _sky$groundColor : D.groundColor)
+	};
+}
+const lit$2 = sharedFloatLiteral3D;
+const R = PHYSICAL_SKY_RAYLEIGH_RGB_3D;
+const N = PHYSICAL_SKY_NIGHT_RGB_3D;
+const UPPER1_SHARED_ARGS = "scatter.x, scatter.y, scatter.z, mieG, sunGlow, sunCos";
+const PHYSICAL_SKY_FUNCTIONS_3D = [
+	{
+		name: "stagePhysicalSkyUpper1",
+		returns: "F32",
+		params: [
+			["mu", "F32"],
+			["ey", "F32"],
+			["sunY", "F32"],
+			["rayleighBase", "F32"],
+			["nightAmbient", "F32"],
+			["rayleigh", "F32"],
+			["turbidity", "F32"],
+			["mieCoefficient", "F32"],
+			["mieG", "F32"],
+			["sunGlow", "F32"],
+			["sunCos", "F32"]
+		],
+		body: `
+  F32 g = clamp(mieG, 0.0, 0.985);
+  F32 betaR = rayleighBase * max(0.0, rayleigh);
+  F32 betaM = 0.021 * max(0.5, turbidity) + max(0.0, mieCoefficient) * 4.0;
+  F32 zCos = max(ey, 0.005);
+  F32 viewAir = 2.0 / (zCos + sqrt(zCos * zCos + 0.006));
+  F32 sClamped = max(sunY, -0.04);
+  F32 sunAir = 2.0 / max(0.035, sClamped + sqrt(sClamped * sClamped + 0.006));
+  F32 daySmooth = smoothstep(-0.14, 0.04, sunY);
+  F32 sunTrans = exp(-(betaR * (sunAir * 0.52) + betaM * (sunAir * 0.12))) * daySmooth;
+  F32 fex = exp(-(betaR * (viewAir * 0.55) + betaM * (viewAir * 0.32)));
+  F32 phaseR = (3.0 / (16.0 * 3.14159265359)) * (1.0 + mu * mu);
+  F32 g2 = g * g;
+  F32 phaseM = (1.0 / (4.0 * 3.14159265359)) * ((1.0 - g2) / pow(max(0.0001, 1.0 + g2 - 2.0 * g * mu), 1.5));
+  F32 nightFade = 1.0 - clamp((sunY + 0.05) / 0.30, 0.0, 1.0);
+  F32 outCol = sunTrans * ((betaR * phaseR + betaM * phaseM) / max(0.0001, betaR + betaM)) * (1.0 - fex) * 14.5 + nightAmbient * nightFade;
+  if (sunGlow > 0.001 && ey > -0.02) {
+    F32 discCos = clamp(sunCos, 0.985, 0.99995);
+    F32 disc = smoothstep(discCos - 0.0014, discCos + 0.0004, mu) * 12.0 * sunGlow;
+    outCol = outCol + fex * sunTrans * disc;
+  }
+  return outCol;
+`
+	},
+	{
+		name: "stagePhysicalSkyUpper3D",
+		returns: "V3",
+		params: [
+			["d", "V3"],
+			["ey", "F32"],
+			["sunDir", "V3"],
+			["scatter", "V3"],
+			["mieG", "F32"],
+			["sunGlow", "F32"],
+			["sunCos", "F32"]
+		],
+		body: `
+  F32 mu = dot(V3(d.x, ey, d.z), sunDir);
+  return V3(
+    stagePhysicalSkyUpper1(mu, ey, sunDir.y, ${lit$2(R[0])}, ${lit$2(N[0])}, ${UPPER1_SHARED_ARGS}),
+    stagePhysicalSkyUpper1(mu, ey, sunDir.y, ${lit$2(R[1])}, ${lit$2(N[1])}, ${UPPER1_SHARED_ARGS}),
+    stagePhysicalSkyUpper1(mu, ey, sunDir.y, ${lit$2(R[2])}, ${lit$2(N[2])}, ${UPPER1_SHARED_ARGS}));
+`
+	},
+	{
+		name: "stagePhysicalSky3D",
+		returns: "V3",
+		params: [
+			["d", "V3"],
+			["sunDir", "V3"],
+			["scatter", "V3"],
+			["mieG", "F32"],
+			["sunGlow", "F32"],
+			["sunCos", "F32"],
+			["ground", "V3"]
+		],
+		body: `
+  if (d.y >= 0.0) { return stagePhysicalSkyUpper3D(d, d.y, sunDir, scatter, mieG, sunGlow, sunCos); }
+  V3 horizon = stagePhysicalSkyUpper3D(d, 0.005, sunDir, scatter, mieG, sunGlow, sunCos);
+  F32 groundLit = 0.18 + 0.82 * max(sunDir.y, 0.05);
+  return mix(ground * groundLit, horizon, exp(d.y * 12.0));
+`
+	}
+];
+/**
+* Shader text of `stagePhysicalSky3D(d, sunDir, scatter, mieG, sunGlow, sunCos, ground)`: the linear colour of the
+* physical sky in the unit direction `d`. `sunDir` is the unit vector to the sun, `scatter` is
+* `(rayleigh, turbidity, mieCoefficient)` and `ground` the linear ground colour of a `ResolvedPhysicalSky3D`.
+*/
+function buildPhysicalSkyShader3D(language) {
+	return emitSharedShaderFunctions3D(PHYSICAL_SKY_FUNCTIONS_3D, language);
+}
+function smoothstep$2(edge0, edge1, x) {
+	const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+	return t * t * (3 - 2 * t);
+}
+/** One colour channel of the sky at or above the horizon: `stagePhysicalSkyUpper1` on the CPU. */
+function evalPhysicalSkyUpper1(mu, ey, sunY, rayleighBase, nightAmbient, rayleigh, turbidity, mieCoefficient, mieG, sunGlow, sunCos) {
+	const g = Math.max(0, Math.min(.985, mieG));
+	const betaR = rayleighBase * Math.max(0, rayleigh);
+	const betaM = .021 * Math.max(.5, turbidity) + Math.max(0, mieCoefficient) * 4;
+	const zCos = Math.max(ey, .005);
+	const viewAir = 2 / (zCos + Math.sqrt(zCos * zCos + .006));
+	const sClamped = Math.max(sunY, -.04);
+	const sunAir = 2 / Math.max(.035, sClamped + Math.sqrt(sClamped * sClamped + .006));
+	const daySmooth = smoothstep$2(-.14, .04, sunY);
+	const sunTrans = Math.exp(-(betaR * (sunAir * .52) + betaM * (sunAir * .12))) * daySmooth;
+	const fex = Math.exp(-(betaR * (viewAir * .55) + betaM * (viewAir * .32)));
+	const phaseR = 3 / 50.26548245744 * (1 + mu * mu);
+	const g2 = g * g;
+	const phaseM = 1 / 12.56637061436 * ((1 - g2) / Math.pow(Math.max(1e-4, 1 + g2 - 2 * g * mu), 1.5));
+	const nightFade = 1 - Math.max(0, Math.min(1, (sunY + .05) / .3));
+	let outCol = sunTrans * ((betaR * phaseR + betaM * phaseM) / Math.max(1e-4, betaR + betaM)) * (1 - fex) * 14.5 + nightAmbient * nightFade;
+	if (sunGlow > .001 && ey > -.02) {
+		const discCos = Math.max(.985, Math.min(.99995, sunCos));
+		const disc = smoothstep$2(discCos - .0014, discCos + 4e-4, mu) * 12 * sunGlow;
+		outCol = outCol + fex * sunTrans * disc;
+	}
+	return outCol;
+}
+function evalUpper(dx, ey, dz, sky, out) {
+	const s = sky.sunDirection;
+	const mu = dx * s[0] + ey * s[1] + dz * s[2];
+	for (let c = 0; c < 3; c++) out[c] = evalPhysicalSkyUpper1(mu, ey, s[1], R[c], N[c], sky.rayleigh, sky.turbidity, sky.mieCoefficient, sky.mieDirectionalG, sky.sunGlow, sky.sunCosineRadius);
+	return out;
+}
+/**
+* The linear colour of the physical sky in a direction (need not be unit length): what `stagePhysicalSky3D` returns
+* in the shaders. Clouds are not included.
+*/
+function evalPhysicalSky3D(sky, direction, out = [
+	0,
+	0,
+	0
+]) {
+	const dl = Math.hypot(direction[0], direction[1], direction[2]) || 1;
+	const dx = direction[0] / dl;
+	const dy = direction[1] / dl;
+	const dz = direction[2] / dl;
+	if (dy >= 0) return evalUpper(dx, dy, dz, sky, out);
+	evalUpper(dx, .005, dz, sky, out);
+	const groundLit = .18 + .82 * Math.max(sky.sunDirection[1], .05);
+	const k = Math.exp(dy * 12);
+	for (let c = 0; c < 3; c++) out[c] = sky.groundRgb[c] * groundLit * (1 - k) + out[c] * k;
+	return out;
+}
+// src/pbr3d/shared-clouds.ts
+/** What each field of `scene.sky.clouds` falls back to when it is not set. The same on every backend. */
+const SKY_CLOUD_DEFAULTS_3D = Object.freeze({
+	coverage: .48,
+	density: .92,
+	/** Height of the layer over the camera. */
+	altitude: 420,
+	speed: 1,
+	windDirection: Object.freeze([1, .35]),
+	color: 0xffffff,
+	shadowColor: 6583435,
+	silverLining: .65
+});
+/** How far the noise field moves per second at `speed = 1` and a wind of length 1 (in units of the field). */
+const SKY_CLOUD_WIND_RATE_3D = .035;
+/** Reduce `scene.sky.clouds` at a time (`scene.timeSec`) to the numbers the cloud layer takes. */
+function resolveSkyClouds3D(clouds, timeSec = 0) {
+	var _clouds$speed, _clouds$coverage, _clouds$density, _clouds$altitude, _clouds$windDirection, _clouds$windDirection2, _clouds$windDirection3, _clouds$windDirection4, _clouds$color, _clouds$shadowColor, _clouds$silverLining;
+	const D = SKY_CLOUD_DEFAULTS_3D;
+	const speed = (_clouds$speed = clouds === null || clouds === void 0 ? void 0 : clouds.speed) !== null && _clouds$speed !== void 0 ? _clouds$speed : D.speed;
+	return {
+		active: Boolean(clouds === null || clouds === void 0 ? void 0 : clouds.enabled),
+		coverage: Math.max(0, Math.min(.98, (_clouds$coverage = clouds === null || clouds === void 0 ? void 0 : clouds.coverage) !== null && _clouds$coverage !== void 0 ? _clouds$coverage : D.coverage)),
+		density: Math.max(0, (_clouds$density = clouds === null || clouds === void 0 ? void 0 : clouds.density) !== null && _clouds$density !== void 0 ? _clouds$density : D.density),
+		altitude: Math.max(40, (_clouds$altitude = clouds === null || clouds === void 0 ? void 0 : clouds.altitude) !== null && _clouds$altitude !== void 0 ? _clouds$altitude : D.altitude),
+		windOffset: [((_clouds$windDirection = clouds === null || clouds === void 0 || (_clouds$windDirection2 = clouds.windDirection) === null || _clouds$windDirection2 === void 0 ? void 0 : _clouds$windDirection2[0]) !== null && _clouds$windDirection !== void 0 ? _clouds$windDirection : D.windDirection[0]) * timeSec * speed * SKY_CLOUD_WIND_RATE_3D, ((_clouds$windDirection3 = clouds === null || clouds === void 0 || (_clouds$windDirection4 = clouds.windDirection) === null || _clouds$windDirection4 === void 0 ? void 0 : _clouds$windDirection4[1]) !== null && _clouds$windDirection3 !== void 0 ? _clouds$windDirection3 : D.windDirection[1]) * timeSec * speed * SKY_CLOUD_WIND_RATE_3D],
+		litRgb: colorToLinearRgb((_clouds$color = clouds === null || clouds === void 0 ? void 0 : clouds.color) !== null && _clouds$color !== void 0 ? _clouds$color : D.color),
+		shadowRgb: colorToLinearRgb((_clouds$shadowColor = clouds === null || clouds === void 0 ? void 0 : clouds.shadowColor) !== null && _clouds$shadowColor !== void 0 ? _clouds$shadowColor : D.shadowColor),
+		silverLining: Math.max(0, (_clouds$silverLining = clouds === null || clouds === void 0 ? void 0 : clouds.silverLining) !== null && _clouds$silverLining !== void 0 ? _clouds$silverLining : D.silverLining)
+	};
+}
+/**
+* The unit direction the clouds are lit from. Over a physical sky it is the sun of that sky (`sky.sunDirection`, else
+* the key light, else a fixed direction); over a gradient backdrop it is the key light when that light is on, else the
+* fixed direction.
+*/
+function resolveSkyCloudSun3D(sky, keyLight) {
+	if ((sky === null || sky === void 0 ? void 0 : sky.mode) === "physical") return resolvePhysicalSky3D(sky, keyLight === null || keyLight === void 0 ? void 0 : keyLight.direction).sunDirection;
+	const raw = keyLight && keyLight.intensity > .001 ? keyLight.direction : PHYSICAL_SKY_DEFAULTS_3D.sunDirection;
+	const len = Math.hypot(raw[0], raw[1], raw[2]) || 1;
+	return [
+		raw[0] / len,
+		raw[1] / len,
+		raw[2] / len
+	];
+}
+const SKY_CLOUD_FUNCTIONS_3D = [
+	{
+		name: "stageCloudHash1",
+		returns: "F32",
+		params: [["x", "F32"], ["y", "F32"]],
+		body: `
+  return fract(sin(x * 127.1 + y * 311.7) * 43758.5453123);
+`
+	},
+	{
+		name: "stageCloudNoise1",
+		returns: "F32",
+		params: [["x", "F32"], ["y", "F32"]],
+		body: `
+  F32 ix = floor(x);
+  F32 iy = floor(y);
+  F32 fx = x - ix;
+  F32 fy = y - iy;
+  F32 ux = fx * fx * (3.0 - 2.0 * fx);
+  F32 uy = fy * fy * (3.0 - 2.0 * fy);
+  F32 a = stageCloudHash1(ix, iy);
+  F32 b = stageCloudHash1(ix + 1.0, iy);
+  F32 c = stageCloudHash1(ix, iy + 1.0);
+  F32 d = stageCloudHash1(ix + 1.0, iy + 1.0);
+  return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+`
+	},
+	{
+		name: "stageCloudFbm1",
+		returns: "F32",
+		params: [["x", "F32"], ["y", "F32"]],
+		body: `
+  F32 v = 0.5 * stageCloudNoise1(x, y);
+  F32 x1 = x * 2.03 - y * 0.28 + 11.3;
+  F32 y1 = x * 0.28 + y * 2.03 - 7.1;
+  v = v + 0.25 * stageCloudNoise1(x1, y1);
+  F32 x2 = x1 * 2.03 - y1 * 0.28 + 11.3;
+  F32 y2 = x1 * 0.28 + y1 * 2.03 - 7.1;
+  v = v + 0.125 * stageCloudNoise1(x2, y2);
+  F32 x3 = x2 * 2.03 - y2 * 0.28 + 11.3;
+  F32 y3 = x2 * 0.28 + y2 * 2.03 - 7.1;
+  v = v + 0.0625 * stageCloudNoise1(x3, y3);
+  return v;
+`
+	},
+	{
+		name: "stageCloudField1",
+		returns: "F32",
+		params: [["cx", "F32"], ["cz", "F32"]],
+		body: `
+  return (stageCloudFbm1(cx, cz) + 0.35 * stageCloudFbm1(cx * 2.35 + 3.7, cz * 2.35 - 1.9)) / 1.35;
+`
+	},
+	{
+		name: "stageCloudCover1",
+		returns: "F32",
+		params: [["field", "F32"], ["coverage", "F32"]],
+		body: `
+  F32 thresh = 1.0 - clamp(coverage, 0.0, 0.98);
+  return smoothstep(thresh - 0.08, thresh + 0.26, field);
+`
+	},
+	{
+		name: "stageSkyClouds3D",
+		returns: "V3",
+		params: [
+			["col", "V3"],
+			["d", "V3"],
+			["sunDir", "V3"],
+			["shape", "V3"],
+			["windX", "F32"],
+			["windZ", "F32"],
+			["litCol", "V3"],
+			["shadowCol", "V3"],
+			["silverLining", "F32"]
+		],
+		body: `
+  if (shape.x < 0.0 || d.y <= 0.008) { return col; }
+  F32 density = max(0.0, shape.y);
+  F32 altitude = max(40.0, shape.z);
+  F32 shellT = altitude / (d.y + 0.11);
+  F32 cx = d.x * (shellT * 0.0028) + windX;
+  F32 cz = d.z * (shellT * 0.0028) + windZ;
+  F32 field = stageCloudField1(cx, cz);
+  F32 rawCloud = stageCloudCover1(field, shape.x);
+  F32 horizonFade = smoothstep(0.008, 0.118, d.y);
+  F32 cloudAlpha = clamp(rawCloud * density * horizonFade, 0.0, 0.96);
+  if (cloudAlpha <= 0.0001) { return col; }
+  F32 towardsSun = stageCloudFbm1(cx + sunDir.x * 0.22, cz + sunDir.z * 0.22);
+  F32 litFactor = clamp(0.55 + (field - towardsSun) * 2.4 + d.y * 0.2, 0.0, 1.0);
+  F32 silver = silverLining * pow(max(dot(d, sunDir), 0.0), 10.0) * (1.0 - rawCloud * 0.55);
+  F32 warmS = smoothstep(0.04, 0.35, sunDir.y);
+  V3 sunTint = V3(1.0, 0.62 + 0.38 * warmS, 0.36 + 0.64 * warmS);
+  F32 dayGain = max(0.18, clamp((sunDir.y + 0.08) / 0.36, 0.0, 1.0) * 1.15);
+  V3 cRgb = (mix(shadowCol, litCol, litFactor) * sunTint + sunTint * silver) * dayGain;
+  return mix(col, cRgb, cloudAlpha);
+`
+	}
+];
+/**
+* Shader text of `stageSkyClouds3D(col, d, sunDir, shape, windX, windZ, litCol, shadowCol, silverLining)`: the linear
+* sky colour `col` in the unit direction `d` with the cloud layer over it. `shape` is `(coverage, density, altitude)`
+* of a `ResolvedSkyClouds3D` (a negative coverage: no clouds), `windX` / `windZ` its `windOffset`, `litCol` /
+* `shadowCol` its linear colours, `sunDir` what `resolveSkyCloudSun3D` returns.
+*/
+function buildSkyCloudsShader3D(language) {
+	return emitSharedShaderFunctions3D(SKY_CLOUD_FUNCTIONS_3D, language);
+}
+function clamp$1(x, lo, hi) {
+	return Math.max(lo, Math.min(hi, x));
+}
+function smoothstep$1(edge0, edge1, x) {
+	const t = clamp$1((x - edge0) / (edge1 - edge0), 0, 1);
+	return t * t * (3 - 2 * t);
+}
+function fract(x) {
+	return x - Math.floor(x);
+}
+/** `stageCloudHash1` on the CPU. */
+function evalSkyCloudHash1(x, y) {
+	return fract(Math.sin(x * 127.1 + y * 311.7) * 43758.5453123);
+}
+/** `stageCloudNoise1` on the CPU. */
+function evalSkyCloudNoise1(x, y) {
+	const ix = Math.floor(x);
+	const iy = Math.floor(y);
+	const fx = x - ix;
+	const fy = y - iy;
+	const ux = fx * fx * (3 - 2 * fx);
+	const uy = fy * fy * (3 - 2 * fy);
+	const a = evalSkyCloudHash1(ix, iy);
+	const b = evalSkyCloudHash1(ix + 1, iy);
+	const c = evalSkyCloudHash1(ix, iy + 1);
+	const d = evalSkyCloudHash1(ix + 1, iy + 1);
+	return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+}
+/** `stageCloudFbm1` on the CPU. */
+function evalSkyCloudFbm1(x, y) {
+	let v = .5 * evalSkyCloudNoise1(x, y);
+	const x1 = x * 2.03 - y * .28 + 11.3;
+	const y1 = x * .28 + y * 2.03 - 7.1;
+	v = v + .25 * evalSkyCloudNoise1(x1, y1);
+	const x2 = x1 * 2.03 - y1 * .28 + 11.3;
+	const y2 = x1 * .28 + y1 * 2.03 - 7.1;
+	v = v + .125 * evalSkyCloudNoise1(x2, y2);
+	const x3 = x2 * 2.03 - y2 * .28 + 11.3;
+	const y3 = x2 * .28 + y2 * 2.03 - 7.1;
+	v = v + .0625 * evalSkyCloudNoise1(x3, y3);
+	return v;
+}
+/** `stageCloudField1` on the CPU: how much cloud stuff there is at a point of the layer. */
+function evalSkyCloudField1(cx, cz) {
+	return (evalSkyCloudFbm1(cx, cz) + .35 * evalSkyCloudFbm1(cx * 2.35 + 3.7, cz * 2.35 - 1.9)) / 1.35;
+}
+/** `stageCloudCover1` on the CPU: the soft threshold of `coverage` on a field value. */
+function evalSkyCloudCover1(field, coverage) {
+	const thresh = 1 - clamp$1(coverage, 0, .98);
+	return smoothstep$1(thresh - .08, thresh + .26, field);
+}
+/**
+* How opaque the cloud layer is in a unit direction (`0..0.96`): the weight `stageSkyClouds3D` blends the cloud
+* colour with.
+*/
+function evalSkyCloudOpacity3D(clouds, direction) {
+	if (!clouds.active || direction[1] <= .008) return 0;
+	const shellT = clouds.altitude / (direction[1] + .11);
+	return clamp$1(evalSkyCloudCover1(evalSkyCloudField1(direction[0] * (shellT * .0028) + clouds.windOffset[0], direction[2] * (shellT * .0028) + clouds.windOffset[1]), clouds.coverage) * clouds.density * smoothstep$1(.008, .118, direction[1]), 0, .96);
+}
+/**
+* The linear sky colour `col` in the unit direction `d` with the cloud layer over it: what `stageSkyClouds3D` returns
+* in the shaders. Writes into `col` and returns it.
+*/
+function evalSkyClouds3D(clouds, col, d, sunDir) {
+	if (!clouds.active || d[1] <= .008) return col;
+	const density = Math.max(0, clouds.density);
+	const shellT = Math.max(40, clouds.altitude) / (d[1] + .11);
+	const cx = d[0] * (shellT * .0028) + clouds.windOffset[0];
+	const cz = d[2] * (shellT * .0028) + clouds.windOffset[1];
+	const field = evalSkyCloudField1(cx, cz);
+	const rawCloud = evalSkyCloudCover1(field, clouds.coverage);
+	const horizonFade = smoothstep$1(.008, .118, d[1]);
+	const cloudAlpha = clamp$1(rawCloud * density * horizonFade, 0, .96);
+	if (cloudAlpha <= 1e-4) return col;
+	const litFactor = clamp$1(.55 + (field - evalSkyCloudFbm1(cx + sunDir[0] * .22, cz + sunDir[2] * .22)) * 2.4 + d[1] * .2, 0, 1);
+	const silver = clouds.silverLining * Math.pow(Math.max(d[0] * sunDir[0] + d[1] * sunDir[1] + d[2] * sunDir[2], 0), 10) * (1 - rawCloud * .55);
+	const warmS = smoothstep$1(.04, .35, sunDir[1]);
+	const sunTint = [
+		1,
+		.62 + .38 * warmS,
+		.36 + .64 * warmS
+	];
+	const dayGain = Math.max(.18, clamp$1((sunDir[1] + .08) / .36, 0, 1) * 1.15);
+	for (let c = 0; c < 3; c++) {
+		const cRgb = ((clouds.shadowRgb[c] + (clouds.litRgb[c] - clouds.shadowRgb[c]) * litFactor) * sunTint[c] + sunTint[c] * silver) * dayGain;
+		col[c] = col[c] * (1 - cloudAlpha) + cRgb * cloudAlpha;
+	}
+	return col;
+}
+// src/pbr3d/shared-cel-shade.ts
+/** What each field of `postProcessing.celShade` falls back to when it is not set. The same on every backend. */
+const CEL_SHADE_DEFAULTS_3D = Object.freeze({
+	bands: 4,
+	softness: .22,
+	rimIntensity: .55,
+	rimTintPreset: "warm-sun",
+	inkStrength: .65,
+	blend: 1
+});
+/** The rim tints, in the order of their shader code (`0..3`), as display-referred sRGB. */
+const CEL_SHADE_RIM_TINTS_3D = Object.freeze([
+	Object.freeze([
+		"warm-sun",
+		1,
+		.93,
+		.76
+	]),
+	Object.freeze([
+		"cool-cyan",
+		.56,
+		.94,
+		1
+	]),
+	Object.freeze([
+		"sakura-pink",
+		1,
+		.72,
+		.88
+	]),
+	Object.freeze([
+		"golden-halo",
+		1,
+		.84,
+		.36
+	])
+]);
+/** A pixel at or beyond this distance from the camera (meters) is left untouched: the sky and the far background. */
+const CEL_SHADE_FAR_DISTANCE_3D = 74;
+/** The distance a backend reports for a pixel that shows the sky. */
+const CEL_SHADE_SKY_DISTANCE_3D = 85;
+/** How far from the pixel its four neighbours are read, in pixels. */
+const CEL_SHADE_TAP_PX_3D = 1.5;
+/** The relative jump in distance at which the rim highlight starts and at which it is full. */
+const CEL_SHADE_RIM_EDGE_3D = Object.freeze([.025, .14]);
+/** The relative jump in distance at which the ink outline starts and at which it is full. */
+const CEL_SHADE_INK_EDGE_3D = Object.freeze([.045, .18]);
+/** How much of the colour full ink at `inkStrength = 1` takes away. */
+const CEL_SHADE_INK_DARKNESS_3D = .85;
+const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+/**
+* Reduce `postProcessing.celShade` to the numbers the effect takes.
+*
+* With `stepped` (the default) the numbers are the ones the WebGPU and WebGL2 backends draw: each setting is carried
+* in eight steps, so `softness` is a multiple of 1/7 (the default 0.22 draws as 2/7), `rimIntensity` a multiple of
+* 0.2 (0.55 draws as 0.6), `inkStrength` a multiple of 1/7 (0.65 draws as 5/7) and `blend` a multiple of 1/8, at least
+* 1/8. With `stepped: false` they are the settings as written, clamped to their ranges (`evaluateCelShadeCPU3D`).
+*/
+function resolveCelShade3D(options, stepped = true) {
+	var _options$blend, _options$softness, _options$rimIntensity, _options$inkStrength, _options$rimTintPrese, _options$bands;
+	const D = CEL_SHADE_DEFAULTS_3D;
+	const blendIn = clamp((_options$blend = options === null || options === void 0 ? void 0 : options.blend) !== null && _options$blend !== void 0 ? _options$blend : D.blend, 0, 1);
+	const softnessIn = clamp((_options$softness = options === null || options === void 0 ? void 0 : options.softness) !== null && _options$softness !== void 0 ? _options$softness : D.softness, 0, 1);
+	const rimIn = clamp((_options$rimIntensity = options === null || options === void 0 ? void 0 : options.rimIntensity) !== null && _options$rimIntensity !== void 0 ? _options$rimIntensity : D.rimIntensity, 0, 1.4);
+	const inkIn = clamp((_options$inkStrength = options === null || options === void 0 ? void 0 : options.inkStrength) !== null && _options$inkStrength !== void 0 ? _options$inkStrength : D.inkStrength, 0, 1);
+	const preset = (_options$rimTintPrese = options === null || options === void 0 ? void 0 : options.rimTintPreset) !== null && _options$rimTintPrese !== void 0 ? _options$rimTintPrese : D.rimTintPreset;
+	const rimTintCode = Math.max(0, CEL_SHADE_RIM_TINTS_3D.findIndex((t) => t[0] === preset));
+	const tint = CEL_SHADE_RIM_TINTS_3D[rimTintCode];
+	const steps = {
+		bands: clamp(Math.round((_options$bands = options === null || options === void 0 ? void 0 : options.bands) !== null && _options$bands !== void 0 ? _options$bands : D.bands) - 2, 0, 7),
+		softness: clamp(Math.round(softnessIn * 7), 0, 7),
+		rimIntensity: clamp(Math.round(rimIn / .2), 0, 7),
+		inkStrength: clamp(Math.round(inkIn * 7), 0, 7),
+		blend: clamp(Math.round(blendIn * 8) - 1, 0, 7)
+	};
+	return {
+		active: Boolean(options !== void 0 && options !== null && options.enabled !== false && blendIn > 1e-4),
+		bands: 2 + steps.bands,
+		softness: stepped ? steps.softness * (1 / 7) : softnessIn,
+		rimIntensity: stepped ? steps.rimIntensity * .2 : rimIn,
+		rimTintCode,
+		rimTintRgb: [
+			tint[1],
+			tint[2],
+			tint[3]
+		],
+		inkStrength: stepped ? steps.inkStrength * (1 / 7) : inkIn,
+		blend: stepped ? (steps.blend + 1) * .125 : blendIn,
+		steps
+	};
+}
+const lit$1 = sharedFloatLiteral3D;
+const T = CEL_SHADE_RIM_TINTS_3D;
+const CEL_SHADE_FUNCTIONS_3D = [
+	{
+		name: "stageCelBand1",
+		returns: "F32",
+		params: [
+			["luma", "F32"],
+			["bands", "F32"],
+			["softness", "F32"]
+		],
+		body: `
+  F32 scaled = clamp(luma, 0.0, 0.9999) * bands;
+  F32 tier = floor(scaled);
+  F32 halfWidth = max(0.015, softness * 0.48);
+  F32 stepUp = smoothstep(0.5 - halfWidth, 0.5 + halfWidth, scaled - tier);
+  return clamp((tier + stepUp + 0.18) / (bands + 0.18), 0.0, 1.0);
+`
+	},
+	{
+		name: "stageCelRimMask1",
+		returns: "F32",
+		params: [
+			["dC", "F32"],
+			["dN", "F32"],
+			["dW", "F32"]
+		],
+		body: `
+  F32 rimDelta = (max(0.0, dN - dC) + max(0.0, dW - dC)) / max(0.4, dC);
+  return smoothstep(${lit$1(CEL_SHADE_RIM_EDGE_3D[0])}, ${lit$1(CEL_SHADE_RIM_EDGE_3D[1])}, rimDelta);
+`
+	},
+	{
+		name: "stageCelInkMask1",
+		returns: "F32",
+		params: [
+			["dC", "F32"],
+			["dN", "F32"],
+			["dS", "F32"],
+			["dW", "F32"],
+			["dE", "F32"]
+		],
+		body: `
+  F32 edgeDelta = max(abs(dN - dS), abs(dW - dE)) / max(0.4, dC);
+  return smoothstep(${lit$1(CEL_SHADE_INK_EDGE_3D[0])}, ${lit$1(CEL_SHADE_INK_EDGE_3D[1])}, edgeDelta);
+`
+	},
+	{
+		name: "stageCelRimTint3D",
+		returns: "V3",
+		params: [["code", "F32"]],
+		body: `
+  if (code > 2.5) { return V3(${lit$1(T[3][1])}, ${lit$1(T[3][2])}, ${lit$1(T[3][3])}); }
+  if (code > 1.5) { return V3(${lit$1(T[2][1])}, ${lit$1(T[2][2])}, ${lit$1(T[2][3])}); }
+  if (code > 0.5) { return V3(${lit$1(T[1][1])}, ${lit$1(T[1][2])}, ${lit$1(T[1][3])}); }
+  return V3(${lit$1(T[0][1])}, ${lit$1(T[0][2])}, ${lit$1(T[0][3])});
+`
+	},
+	{
+		name: "stageCelShade3D",
+		returns: "V3",
+		params: [
+			["srgb", "V3"],
+			["dC", "F32"],
+			["dN", "F32"],
+			["dS", "F32"],
+			["dW", "F32"],
+			["dE", "F32"],
+			["shape", "V3"],
+			["rimTint", "V3"],
+			["ink", "F32"],
+			["blend", "F32"]
+		],
+		body: `
+  if (dC >= ${lit$1(74)}) { return srgb; }
+  F32 luma = dot(srgb, V3(0.2126, 0.7152, 0.0722));
+  F32 bandLuma = stageCelBand1(luma, shape.x, shape.y);
+  V3 celRgb = clamp(srgb * (bandLuma / max(0.0001, luma)), V3(0.0), V3(1.0));
+  celRgb = clamp(celRgb + rimTint * (stageCelRimMask1(dC, dN, dW) * shape.z), V3(0.0), V3(1.0));
+  celRgb = celRgb * (1.0 - stageCelInkMask1(dC, dN, dS, dW, dE) * ink * ${lit$1(CEL_SHADE_INK_DARKNESS_3D)});
+  return mix(srgb, celRgb, blend);
+`
+	}
+];
+/**
+* Shader text of `stageCelShade3D(srgb, dC, dN, dS, dW, dE, shape, rimTint, ink, blend)` and of
+* `stageCelRimTint3D(code)`: the cel-shaded display-referred colour of a pixel from its colour, its distance from the
+* camera and the distances `CEL_SHADE_TAP_PX_3D` pixels above, below, left and right of it. `shape` is
+* `(bands, softness, rimIntensity)` of a `ResolvedCelShade3D`.
+*/
+function buildCelShadeShader3D(language) {
+	return emitSharedShaderFunctions3D(CEL_SHADE_FUNCTIONS_3D, language);
+}
+function smoothstep(edge0, edge1, x) {
+	const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+	return t * t * (3 - 2 * t);
+}
+/** `stageCelBand1` on the CPU. */
+function evalCelBand1(luma, bands, softness) {
+	const scaled = clamp(luma, 0, .9999) * bands;
+	const tier = Math.floor(scaled);
+	const halfWidth = Math.max(.015, softness * .48);
+	const stepUp = smoothstep(.5 - halfWidth, .5 + halfWidth, scaled - tier);
+	return clamp((tier + stepUp + .18) / (bands + .18), 0, 1);
+}
+/** `stageCelRimMask1` on the CPU: the rim highlight (`0..1`) of a pixel from its distance and those above and left. */
+function evalCelRimMask1(dC, dN, dW) {
+	const rimDelta = (Math.max(0, dN - dC) + Math.max(0, dW - dC)) / Math.max(.4, dC);
+	return smoothstep(CEL_SHADE_RIM_EDGE_3D[0], CEL_SHADE_RIM_EDGE_3D[1], rimDelta);
+}
+/** `stageCelInkMask1` on the CPU: the ink outline (`0..1`) of a pixel from its distance and its four neighbours'. */
+function evalCelInkMask1(dC, dN, dS, dW, dE) {
+	const edgeDelta = Math.max(Math.abs(dN - dS), Math.abs(dW - dE)) / Math.max(.4, dC);
+	return smoothstep(CEL_SHADE_INK_EDGE_3D[0], CEL_SHADE_INK_EDGE_3D[1], edgeDelta);
+}
+/**
+* The cel-shaded display-referred colour of a pixel: what `stageCelShade3D` returns in the shaders. `srgb` is the
+* colour of the pixel (`0..1`), `dC` its distance from the camera in meters, `dN`, `dS`, `dW`, `dE` the distances
+* `CEL_SHADE_TAP_PX_3D` pixels above, below, left and right of it. An inactive `cel` returns the colour unchanged.
+*/
+function evalCelShade3D(cel, srgb, dC, dN, dS, dW, dE, out = [
+	0,
+	0,
+	0
+]) {
+	if (!cel.active || dC >= 74) {
+		out[0] = srgb[0];
+		out[1] = srgb[1];
+		out[2] = srgb[2];
+		return out;
+	}
+	const luma = srgb[0] * .2126 + srgb[1] * .7152 + srgb[2] * .0722;
+	const gain = evalCelBand1(luma, cel.bands, cel.softness) / Math.max(1e-4, luma);
+	const rim = evalCelRimMask1(dC, dN, dW) * cel.rimIntensity;
+	const kept = 1 - evalCelInkMask1(dC, dN, dS, dW, dE) * cel.inkStrength * CEL_SHADE_INK_DARKNESS_3D;
+	for (let c = 0; c < 3; c++) {
+		let celC = clamp(srgb[c] * gain, 0, 1);
+		celC = clamp(celC + cel.rimTintRgb[c] * rim, 0, 1);
+		celC = celC * kept;
+		out[c] = srgb[c] + (celC - srgb[c]) * cel.blend;
+	}
+	return out;
+}
+// src/pbr3d/shared-ambient.ts
+/**
+* The built-in studio: a room (linear radiance `lower` looking straight down, `upper` straight up) with four soft
+* lights. In a scene that has neither `environmentMap` nor `ambientSh` it is the fill that lights matte surfaces
+* (through `STUDIO_ENV_SH_3D`), scaled by `scene.environmentIntensity`; what such a scene mirrors is its backdrop,
+* not this room.
+*/
+const STUDIO_ENV_3D = Object.freeze({
+	lower: Object.freeze([
+		.14,
+		.15,
+		.17
+	]),
+	upper: Object.freeze([
+		.38,
+		.4,
+		.44
+	]),
+	lights: Object.freeze([
+		Object.freeze({
+			direction: Object.freeze([
+				.420758,
+				.781408,
+				.46083
+			]),
+			color: Object.freeze([
+				1,
+				.98,
+				.95
+			]),
+			gain: 1,
+			spread: 1
+		}),
+		Object.freeze({
+			direction: Object.freeze([
+				-.803057,
+				.321223,
+				.501911
+			]),
+			color: Object.freeze([
+				.92,
+				.96,
+				1
+			]),
+			gain: .68,
+			spread: .75
+		}),
+		Object.freeze({
+			direction: Object.freeze([
+				-.251196,
+				.643062,
+				-.723445
+			]),
+			color: Object.freeze([
+				.86,
+				.93,
+				1
+			]),
+			gain: .74,
+			spread: .85
+		}),
+		Object.freeze({
+			direction: Object.freeze([
+				.301816,
+				-.684117,
+				.663996
+			]),
+			color: Object.freeze([
+				.8,
+				.88,
+				.98
+			]),
+			gain: .35,
+			spread: .55
+		})
+	]),
+	/** Lobe exponent of the key light on a mirror (`roughness` 0) and on a fully rough surface. */
+	sharpExponent: 64,
+	roughExponent: 2,
+	/** Peak radiance of the key light on a mirror and on a fully rough surface. */
+	sharpPeak: 3.9,
+	roughPeak: .48
+});
+/**
+* `STUDIO_ENV_3D` as 9 RGB spherical-harmonics radiance coefficients, in the order of `scene.ambientSh`
+* (`evaluateShBasis3D`). `evalShDiffuse3D(STUDIO_ENV_SH_3D, n)` is the diffuse light of the default environment.
+*/
+const STUDIO_ENV_SH_3D = Object.freeze([
+	1.253063,
+	1.31991,
+	1.440206,
+	.462975,
+	.473387,
+	.491049,
+	.121862,
+	.121463,
+	.121725,
+	-.051115,
+	-.057983,
+	-.064938,
+	-.039718,
+	-.053716,
+	-.069997,
+	-.028198,
+	-.048517,
+	-.072424,
+	.001713,
+	.007247,
+	.013638,
+	.038062,
+	.039021,
+	.040168,
+	-.08557,
+	-.087819,
+	-.090109
+]);
+/** The spherical-harmonics basis constants of the three bands, in the order of `evaluateShBasis3D`. */
+const SH_BASIS_3D = Object.freeze({
+	l0: .28209479,
+	l1: .48860251,
+	l2Cross: 1.09254843,
+	l2Zonal: .31539157,
+	l2Diff: .54627422
+});
+const lit = sharedFloatLiteral3D;
+const S = STUDIO_ENV_3D;
+const B = SH_BASIS_3D;
+const SH_NAMES = [
+	"sh0",
+	"sh1",
+	"sh2",
+	"sh3",
+	"sh4",
+	"sh5",
+	"sh6",
+	"sh7",
+	"sh8"
+];
+const SH_PARAMS_V3 = SH_NAMES.map((name) => [name, "V3"]);
+const SH_PARAMS_F32 = [
+	"c0",
+	"c1",
+	"c2",
+	"c3",
+	"c4",
+	"c5",
+	"c6",
+	"c7",
+	"c8"
+].map((name) => [name, "F32"]);
+const channelArgs = (channel) => SH_NAMES.map((name) => `${name}.${channel}`).join(", ");
+const studioChannelArgs = (c) => `${lit(S.lower[c])}, ${lit(S.upper[c])}, ${S.lights.map((l) => lit(l.color[c])).join(", ")}`;
+const studioLobe = (i) => {
+	const l = S.lights[i];
+	const exponent = l.spread === 1 ? "specExp" : `specExp * ${lit(l.spread)}`;
+	const gain = l.gain === 1 ? "peak" : `peak * ${lit(l.gain)}`;
+	return `pow(max(dx * ${lit(l.direction[0])} + dy * ${lit(l.direction[1])} + dz * ${lit(l.direction[2])}, 0.0), ${exponent}) * ${gain}`;
+};
+const studioShLiterals = Array.from({ length: 9 }, (_, i) => `V3(${lit(STUDIO_ENV_SH_3D[i * 3])}, ${lit(STUDIO_ENV_SH_3D[i * 3 + 1])}, ${lit(STUDIO_ENV_SH_3D[i * 3 + 2])})`).join(", ");
+const AMBIENT_FUNCTIONS_3D = [
+	{
+		name: "stageAmbientSpecularWeight1",
+		returns: "F32",
+		params: [
+			["f0", "F32"],
+			["roughness", "F32"],
+			["nDotV", "F32"]
+		],
+		body: `
+  F32 rx = 1.0 - roughness;
+  F32 ry = 0.0425 - 0.0275 * roughness;
+  F32 a004 = min(rx * rx, exp2(-9.28 * nDotV)) * rx + ry;
+  F32 specScale = 1.04 - 0.572 * roughness - 1.04 * a004;
+  F32 specBias = 0.022 * roughness - 0.04 + 1.04 * a004;
+  return clamp(f0 * specScale + specBias, 0.0, 1.0);
+`
+	},
+	{
+		name: "stageAmbientSpecularWeight3D",
+		returns: "V3",
+		params: [
+			["f0", "V3"],
+			["roughness", "F32"],
+			["nDotV", "F32"]
+		],
+		body: `
+  return V3(stageAmbientSpecularWeight1(f0.x, roughness, nDotV), stageAmbientSpecularWeight1(f0.y, roughness, nDotV), stageAmbientSpecularWeight1(f0.z, roughness, nDotV));
+`
+	},
+	{
+		name: "stageSpecularOcclusion3D",
+		returns: "F32",
+		params: [
+			["nDotV", "F32"],
+			["ao", "F32"],
+			["roughness", "F32"]
+		],
+		body: `
+  return clamp(pow(nDotV + ao, exp2(-16.0 * roughness - 1.0)) - 1.0 + ao, 0.0, 1.0);
+`
+	},
+	{
+		name: "stageAmbient3D",
+		returns: "V3",
+		params: [
+			["albedo", "V3"],
+			["f0", "V3"],
+			["roughness", "F32"],
+			["metalness", "F32"],
+			["nDotV", "F32"],
+			["diffuseLight", "V3"],
+			["specularLight", "V3"]
+		],
+		body: `
+  V3 kS = stageAmbientSpecularWeight3D(f0, roughness, nDotV);
+  V3 kD = (V3(1.0) - kS) * (1.0 - metalness);
+  return kD * albedo * diffuseLight + kS * specularLight;
+`
+	},
+	{
+		name: "stageStudioEnv1",
+		returns: "F32",
+		params: [
+			["dx", "F32"],
+			["dy", "F32"],
+			["dz", "F32"],
+			["roughness", "F32"],
+			["lowerCol", "F32"],
+			["upperCol", "F32"],
+			["keyCol", "F32"],
+			["leftCol", "F32"],
+			["backCol", "F32"],
+			["underCol", "F32"]
+		],
+		body: `
+  F32 blur = sqrt(clamp(roughness, 0.02, 1.0));
+  F32 specExp = mix(${lit(S.sharpExponent)}, ${lit(S.roughExponent)}, blur);
+  F32 peak = mix(${lit(S.sharpPeak)}, ${lit(S.roughPeak)}, blur);
+  F32 env = mix(lowerCol, upperCol, 0.5 + 0.5 * dy);
+  env = env + keyCol * ${studioLobe(0)};
+  env = env + leftCol * ${studioLobe(1)};
+  env = env + backCol * ${studioLobe(2)};
+  env = env + underCol * ${studioLobe(3)};
+  return env;
+`
+	},
+	{
+		name: "stageStudioEnv3D",
+		returns: "V3",
+		params: [["d", "V3"], ["roughness", "F32"]],
+		body: `
+  return V3(
+    stageStudioEnv1(d.x, d.y, d.z, roughness, ${studioChannelArgs(0)}),
+    stageStudioEnv1(d.x, d.y, d.z, roughness, ${studioChannelArgs(1)}),
+    stageStudioEnv1(d.x, d.y, d.z, roughness, ${studioChannelArgs(2)}));
+`
+	},
+	{
+		name: "stageStudioDiffuse3D",
+		returns: "V3",
+		params: [["n", "V3"]],
+		body: `
+  return stageShDiffuse3D(n, ${studioShLiterals});
+`
+	},
+	{
+		name: "stageDefaultSpecular3D",
+		returns: "V3",
+		params: [
+			["d", "V3"],
+			["roughness", "F32"],
+			["backdrop", "V3"]
+		],
+		body: `
+  F32 spread = clamp(roughness, 0.0, 1.0);
+  return mix(backdrop, stageStudioDiffuse3D(d), spread * spread);
+`
+	},
+	{
+		name: "stageShRadiance1",
+		returns: "F32",
+		params: [["d", "V3"], ...SH_PARAMS_F32],
+		body: `
+  F32 rad = c0 * ${lit(B.l0)};
+  rad = rad + c1 * (${lit(B.l1)} * d.y);
+  rad = rad + c2 * (${lit(B.l1)} * d.z);
+  rad = rad + c3 * (${lit(B.l1)} * d.x);
+  rad = rad + c4 * (${lit(B.l2Cross)} * d.x * d.y);
+  rad = rad + c5 * (${lit(B.l2Cross)} * d.y * d.z);
+  rad = rad + c6 * (${lit(B.l2Zonal)} * (3.0 * d.z * d.z - 1.0));
+  rad = rad + c7 * (${lit(B.l2Cross)} * d.x * d.z);
+  rad = rad + c8 * (${lit(B.l2Diff)} * (d.x * d.x - d.y * d.y));
+  return max(rad, 0.0);
+`
+	},
+	{
+		name: "stageShSpecular3D",
+		returns: "V3",
+		params: [
+			["d", "V3"],
+			["roughness", "F32"],
+			...SH_PARAMS_V3
+		],
+		body: `
+  V3 sharp = V3(stageShRadiance1(d, ${channelArgs("x")}), stageShRadiance1(d, ${channelArgs("y")}), stageShRadiance1(d, ${channelArgs("z")}));
+  return mix(sharp, stageShDiffuse3D(d, ${SH_NAMES.join(", ")}), clamp(roughness, 0.0, 1.0));
+`
+	}
+];
+const BACKDROP_FUNCTIONS_3D = [{
+	name: "stageBackdrop3D",
+	returns: "V3",
+	params: [
+		["d", "V3"],
+		["background", "V3"],
+		["horizon", "V3"],
+		["physicalSky", "F32"],
+		["sunDir", "V3"],
+		["scatter", "V3"],
+		["mieG", "F32"],
+		["ground", "V3"]
+	],
+	body: `
+  if (physicalSky > 0.5) { return stagePhysicalSky3D(d, sunDir, scatter, mieG, 0.0, 1.0, ground); }
+  return mix(background, horizon, stageSkyGradientMix3D(d.y));
+`
+}];
+/**
+* Shader text of `stageBackdrop3D(d, background, horizon, physicalSky, sunDir, scatter, mieG, ground)`: what a scene
+* without an environment map has behind it in the unit direction `d`, and so what its glossy surfaces mirror. It must
+* come after the text of `buildPhysicalSkyShader3D` and `buildSkyGradientMixShader3D`.
+*/
+function buildBackdropShader3D(language) {
+	return emitSharedShaderFunctions3D(BACKDROP_FUNCTIONS_3D, language);
+}
+/**
+* Shader text of the ambient model: `stageAmbient3D(albedo, f0, roughness, metalness, nDotV, diffuseLight,
+* specularLight)`, `stageAmbientSpecularWeight3D`, `stageSpecularOcclusion3D(nDotV, ao, roughness)`, the default
+* environment `stageStudioEnv3D(d, roughness)` / `stageStudioDiffuse3D(n)` and `stageShSpecular3D(d, roughness,
+* sh0 .. sh8)`. It must come after the text of `buildShAmbientShader3D` (it calls `stageShDiffuse3D`).
+*/
+function buildAmbientShader3D(language) {
+	return emitSharedShaderFunctions3D(AMBIENT_FUNCTIONS_3D, language);
+}
+/**
+* `kS` of one colour channel: the share of the environment a surface mirrors towards the eye. `f0` is its
+* reflectance looking straight at it (`0.04` for most non-metals, the albedo for a metal), `nDotV` the cosine between
+* normal and eye. The diffuse share is `(1 - kS) * (1 - metalness)`.
+*/
+function evalAmbientSpecularWeight3D(f0, roughness, nDotV) {
+	const rx = 1 - roughness;
+	const ry = .0425 - .0275 * roughness;
+	const a004 = Math.min(rx * rx, Math.pow(2, -9.28 * nDotV)) * rx + ry;
+	const scale = 1.04 - .572 * roughness - 1.04 * a004;
+	const bias = .022 * roughness - .04 + 1.04 * a004;
+	return Math.max(0, Math.min(1, f0 * scale + bias));
+}
+/** One colour channel of the default environment: `stageStudioEnv1` on the CPU. */
+function evalStudioEnv1(dx, dy, dz, roughness, lower, upper, key, left, back, under) {
+	const blur = Math.sqrt(Math.max(.02, Math.min(1, roughness)));
+	const specExp = S.sharpExponent + (S.roughExponent - S.sharpExponent) * blur;
+	const peak = S.sharpPeak + (S.roughPeak - S.sharpPeak) * blur;
+	let env = lower + (upper - lower) * (.5 + .5 * dy);
+	const colours = [
+		key,
+		left,
+		back,
+		under
+	];
+	for (let i = 0; i < 4; i++) {
+		const l = S.lights[i];
+		env = env + colours[i] * Math.pow(Math.max(dx * l.direction[0] + dy * l.direction[1] + dz * l.direction[2], 0), specExp * l.spread) * (peak * l.gain);
+	}
+	return env;
+}
+/**
+* Linear radiance of the studio room in a direction (need not be unit length), blurred for a roughness. `roughness`
+* 0 is the room itself. Since 0.89.17 no scene mirrors this room by default (a default scene mirrors its backdrop:
+* `evalDefaultSpecular3D`); it is the room whose diffuse light `evalStudioDiffuse3D` gives.
+*/
+function evalStudioEnv3D(direction, roughness = 0, out = [
+	0,
+	0,
+	0
+]) {
+	const dl = Math.hypot(direction[0], direction[1], direction[2]) || 1;
+	for (let c = 0; c < 3; c++) out[c] = evalStudioEnv1(direction[0] / dl, direction[1] / dl, direction[2] / dl, roughness, S.lower[c], S.upper[c], S.lights[0].color[c], S.lights[1].color[c], S.lights[2].color[c], S.lights[3].color[c]);
+	return out;
+}
+/** Diffuse light `D(n) = E(n) / pi` of the default environment (the studio fill): what a matte surface multiplies its albedo by. */
+function evalStudioDiffuse3D(normal, out = [
+	0,
+	0,
+	0
+]) {
+	return evalShDiffuse3D(STUDIO_ENV_SH_3D, normal, out);
+}
+/**
+* Linear radiance of the backdrop of a scene without an environment map in a direction (need not be unit length):
+* the physical sky without the sun's disc, else the `background` / `horizonColor` gradient. `stageBackdrop3D` on the
+* CPU.
+*/
+function evalBackdrop3D(backdrop, direction, out = [
+	0,
+	0,
+	0
+]) {
+	const dl = Math.hypot(direction[0], direction[1], direction[2]) || 1;
+	const sky = backdrop.physicalSky;
+	if (sky && sky.active) return evalPhysicalSky3D({
+		...sky,
+		sunGlow: 0,
+		sunCosineRadius: 1
+	}, [
+		direction[0] / dl,
+		direction[1] / dl,
+		direction[2] / dl
+	], out);
+	const t = Math.pow(1 - Math.abs(direction[1] / dl), SKY_GRADIENT_EXPONENT_3D);
+	for (let c = 0; c < 3; c++) out[c] = backdrop.background[c] + (backdrop.horizon[c] - backdrop.background[c]) * t;
+	return out;
+}
+/**
+* `S(direction, roughness)` of the default environment (no `environmentMap`, no `ambientSh`): what a surface of that
+* roughness mirrors. `backdrop` is the linear radiance of the backdrop in that direction (`evalBackdrop3D`). A mirror
+* (`roughness` 0) shows the backdrop alone; a fully rough surface receives the studio fill `evalStudioDiffuse3D`.
+* Not yet times `environmentIntensity`.
+*/
+function evalDefaultSpecular3D(backdrop, direction, roughness = 0, out = [
+	0,
+	0,
+	0
+]) {
+	const spread = Math.max(0, Math.min(1, roughness));
+	const dl = Math.hypot(direction[0], direction[1], direction[2]) || 1;
+	const fill = evalStudioDiffuse3D([
+		direction[0] / dl,
+		direction[1] / dl,
+		direction[2] / dl
+	], [
+		0,
+		0,
+		0
+	]);
+	for (let c = 0; c < 3; c++) out[c] = backdrop[c] + (fill[c] - backdrop[c]) * (spread * spread);
+	return out;
+}
+/** Radiance of a spherical-harmonics sky (27 coefficients, 9 RGB triples) in a direction. Never negative. */
+function evalShRadiance3D(sh27, direction, out = [
+	0,
+	0,
+	0
+]) {
+	const dl = Math.hypot(direction[0], direction[1], direction[2]) || 1;
+	const x = direction[0] / dl;
+	const y = direction[1] / dl;
+	const z = direction[2] / dl;
+	for (let c = 0; c < 3; c++) {
+		var _sh, _sh2, _sh3, _sh4, _sh5, _sh6, _sh7, _sh8, _sh9;
+		let rad = ((_sh = sh27[0 + c]) !== null && _sh !== void 0 ? _sh : 0) * B.l0;
+		rad = rad + ((_sh2 = sh27[3 + c]) !== null && _sh2 !== void 0 ? _sh2 : 0) * (B.l1 * y);
+		rad = rad + ((_sh3 = sh27[6 + c]) !== null && _sh3 !== void 0 ? _sh3 : 0) * (B.l1 * z);
+		rad = rad + ((_sh4 = sh27[9 + c]) !== null && _sh4 !== void 0 ? _sh4 : 0) * (B.l1 * x);
+		rad = rad + ((_sh5 = sh27[12 + c]) !== null && _sh5 !== void 0 ? _sh5 : 0) * (B.l2Cross * x * y);
+		rad = rad + ((_sh6 = sh27[15 + c]) !== null && _sh6 !== void 0 ? _sh6 : 0) * (B.l2Cross * y * z);
+		rad = rad + ((_sh7 = sh27[18 + c]) !== null && _sh7 !== void 0 ? _sh7 : 0) * (B.l2Zonal * (3 * z * z - 1));
+		rad = rad + ((_sh8 = sh27[21 + c]) !== null && _sh8 !== void 0 ? _sh8 : 0) * (B.l2Cross * x * z);
+		rad = rad + ((_sh9 = sh27[24 + c]) !== null && _sh9 !== void 0 ? _sh9 : 0) * (B.l2Diff * (x * x - y * y));
+		out[c] = Math.max(rad, 0);
+	}
+	return out;
+}
 // src/pbr3d/sky.ts
 /** Every key of `SkyCloudOptions3D` (compile-time exhaustive via `OptionKeys3D`). */
 const SKY_CLOUD_OPTIONS_3D_KEYS = {
@@ -8424,165 +10164,37 @@ const SKY_ATMOSPHERE_OPTIONS_3D_KEYS = {
 	groundColor: true,
 	clouds: true
 };
-function _hashCloud2D(ix, iy) {
-	const s = Math.sin(ix * 127.1 + iy * 311.7) * 43758.5453123;
-	return s - Math.floor(s);
-}
-function _valueNoiseCloud2D(x, y) {
-	const ix = Math.floor(x);
-	const iy = Math.floor(y);
-	const fx = x - ix;
-	const fy = y - iy;
-	const ux = fx * fx * (3 - 2 * fx);
-	const uy = fy * fy * (3 - 2 * fy);
-	const a = _hashCloud2D(ix, iy);
-	const b = _hashCloud2D(ix + 1, iy);
-	const c = _hashCloud2D(ix, iy + 1);
-	const d = _hashCloud2D(ix + 1, iy + 1);
-	return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
-}
-function _fbmCloud2D(x, y) {
-	let v = 0;
-	let amp = .5;
-	let px = x;
-	let py = y;
-	for (let o = 0; o < 4; o++) {
-		v += amp * _valueNoiseCloud2D(px, py);
-		const nx = px * 2.03 - py * .28 + 11.3;
-		const ny = px * .28 + py * 2.03 - 7.1;
-		px = nx;
-		py = ny;
-		amp *= .5;
-	}
-	return v;
-}
 /**
-* Deterministically evaluate linear-HDR physical Rayleigh + Cornette-Shanks/Henyey-Greenstein Mie atmospheric sky
-* & dual-layer procedural FBM cumulus cloud radiance along `viewDir` (matching WGSL `skyGradient` 1:1).
+* Deterministically evaluate linear-HDR physical Rayleigh + Henyey-Greenstein Mie atmospheric sky
+* & dual-layer procedural FBM cumulus cloud radiance along `viewDir`. The atmosphere, sun disc and ground are the
+* one model the WebGPU and WebGL2 shaders draw (`evalPhysicalSky3D`, `shared-physical-sky.ts`), and so are the clouds
+* (`evalSkyClouds3D`, `shared-clouds.ts`). An unset `sunGlow` counts as `1` here (the renderers draw no sun disc when it is unset).
 */
 function computeAtmosphericSkyColor3D(viewDir, sunDir, options = {}, timeSec = 0) {
-	var _options$rayleigh, _options$turbidity, _options$mieCoefficie, _options$mieDirection, _options$sunGlow, _options$sunCosineRad;
 	const dl = Math.hypot(viewDir[0], viewDir[1], viewDir[2]) || 1;
 	const dx = viewDir[0] / dl, dy = viewDir[1] / dl, dz = viewDir[2] / dl;
 	const sl = Math.hypot(sunDir[0], sunDir[1], sunDir[2]) || 1;
 	const sx = sunDir[0] / sl, sy = sunDir[1] / sl, sz = sunDir[2] / sl;
-	const rayleighMul = Math.max(0, (_options$rayleigh = options.rayleigh) !== null && _options$rayleigh !== void 0 ? _options$rayleigh : 1.15);
-	const turbidity = Math.max(.5, (_options$turbidity = options.turbidity) !== null && _options$turbidity !== void 0 ? _options$turbidity : 2.4);
-	const mieCoeff = Math.max(0, (_options$mieCoefficie = options.mieCoefficient) !== null && _options$mieCoefficie !== void 0 ? _options$mieCoefficie : .012);
-	const mieG = Math.max(0, Math.min(.985, (_options$mieDirection = options.mieDirectionalG) !== null && _options$mieDirection !== void 0 ? _options$mieDirection : .82));
-	const sunGlow = Math.max(0, (_options$sunGlow = options.sunGlow) !== null && _options$sunGlow !== void 0 ? _options$sunGlow : 1);
-	const sunCos = Math.max(.985, Math.min(.99995, (_options$sunCosineRad = options.sunCosineRadius) !== null && _options$sunCosineRad !== void 0 ? _options$sunCosineRad : .9992));
-	const betaR = [
-		.058 * rayleighMul,
-		.135 * rayleighMul,
-		.331 * rayleighMul
+	const resolved = resolvePhysicalSky3D(options, null, 1);
+	resolved.sunDirection = [
+		sx,
+		sy,
+		sz
 	];
-	const bmVal = .021 * turbidity + mieCoeff * 4;
-	const betaM = [
-		bmVal,
-		bmVal,
-		bmVal
-	];
-	const evalUpper = (ey) => {
-		const zCos = Math.max(ey, .005);
-		const viewAir = 2 / (zCos + Math.sqrt(zCos * zCos + .006));
-		const sClamped = Math.max(sy, -.04);
-		const sunAir = 2 / Math.max(.035, sClamped + Math.sqrt(sClamped * sClamped + .006));
-		const dayFade = Math.max(0, Math.min(1, (sy + .14) / .18));
-		const daySmooth = dayFade * dayFade * (3 - 2 * dayFade);
-		const sunTrans = [
-			Math.exp(-(betaR[0] * sunAir * .52 + betaM[0] * sunAir * .12)) * daySmooth,
-			Math.exp(-(betaR[1] * sunAir * .52 + betaM[1] * sunAir * .12)) * daySmooth,
-			Math.exp(-(betaR[2] * sunAir * .52 + betaM[2] * sunAir * .12)) * daySmooth
-		];
-		const fex = [
-			Math.exp(-(betaR[0] * viewAir * .55 + betaM[0] * viewAir * .32)),
-			Math.exp(-(betaR[1] * viewAir * .55 + betaM[1] * viewAir * .32)),
-			Math.exp(-(betaR[2] * viewAir * .55 + betaM[2] * viewAir * .32))
-		];
-		const mu = dx * sx + ey * sy + dz * sz;
-		const phaseR = 3 / (16 * Math.PI) * (1 + mu * mu);
-		const g2 = mieG * mieG;
-		const phaseM = 1 / (4 * Math.PI) * ((1 - g2) / Math.pow(Math.max(1e-4, 1 + g2 - 2 * mieG * mu), 1.5));
-		const nightFade = 1 - Math.max(0, Math.min(1, (sy + .05) / .3));
-		const out = [
-			0,
-			0,
-			0
-		];
-		const nightAmb = [
-			.01,
-			.018,
-			.042
-		];
-		for (let c = 0; c < 3; c++) {
-			const denom = Math.max(1e-4, betaR[c] + betaM[c]);
-			out[c] = sunTrans[c] * ((betaR[c] * phaseR + betaM[c] * phaseM) / denom) * (1 - fex[c]) * 14.5 + nightAmb[c] * nightFade;
-		}
-		if (sunGlow > .001 && ey > -.02) {
-			const tDisk = Math.max(0, Math.min(1, (mu - (sunCos - .0014)) / .0018));
-			const disk = tDisk * tDisk * (3 - 2 * tDisk) * 12 * sunGlow;
-			out[0] += disk * fex[0] * sunTrans[0];
-			out[1] += disk * fex[1] * sunTrans[1];
-			out[2] += disk * fex[2] * sunTrans[2];
-		}
-		return out;
-	};
-	let col;
-	if (dy >= 0) col = evalUpper(dy);
-	else {
-		var _options$groundColor;
-		const horizon = evalUpper(.005);
-		const gRgb = colorToLinearRgb((_options$groundColor = options.groundColor) !== null && _options$groundColor !== void 0 ? _options$groundColor : 1976635);
-		const gLit = .18 + .82 * Math.max(sy, .05);
-		const k = Math.exp(dy * 12);
-		col = [
-			gRgb[0] * gLit * (1 - k) + horizon[0] * k,
-			gRgb[1] * gLit * (1 - k) + horizon[1] * k,
-			gRgb[2] * gLit * (1 - k) + horizon[2] * k
-		];
-	}
-	const cl = options.clouds;
-	if ((cl === null || cl === void 0 ? void 0 : cl.enabled) && dy > .015) {
-		var _cl$coverage, _cl$density, _cl$altitude, _cl$speed, _cl$windDirection$, _cl$windDirection, _cl$windDirection$2, _cl$windDirection2;
-		const coverage = Math.max(0, Math.min(.98, (_cl$coverage = cl.coverage) !== null && _cl$coverage !== void 0 ? _cl$coverage : .48));
-		const density = Math.max(0, (_cl$density = cl.density) !== null && _cl$density !== void 0 ? _cl$density : .92);
-		const altitude = Math.max(40, (_cl$altitude = cl.altitude) !== null && _cl$altitude !== void 0 ? _cl$altitude : 420);
-		const speed = (_cl$speed = cl.speed) !== null && _cl$speed !== void 0 ? _cl$speed : 1;
-		const wx = ((_cl$windDirection$ = (_cl$windDirection = cl.windDirection) === null || _cl$windDirection === void 0 ? void 0 : _cl$windDirection[0]) !== null && _cl$windDirection$ !== void 0 ? _cl$windDirection$ : 1) * timeSec * speed * .035;
-		const wz = ((_cl$windDirection$2 = (_cl$windDirection2 = cl.windDirection) === null || _cl$windDirection2 === void 0 ? void 0 : _cl$windDirection2[1]) !== null && _cl$windDirection$2 !== void 0 ? _cl$windDirection$2 : .35) * timeSec * speed * .035;
-		const shellT = altitude / (dy + .11);
-		const cx = dx * shellT * .0028 + wx;
-		const cz = dz * shellT * .0028 + wz;
-		const nBase = (_fbmCloud2D(cx, cz) + .35 * _fbmCloud2D(cx * 2.35 + 3.7, cz * 2.35 - 1.9)) / 1.35;
-		const thresh = 1 - coverage;
-		const tC = Math.max(0, Math.min(1, (nBase - (thresh - .08)) / .34));
-		const rawCloud = tC * tC * (3 - 2 * tC);
-		const hT = Math.max(0, Math.min(1, (dy - .008) / .11));
-		const horizonFade = hT * hT * (3 - 2 * hT);
-		const cloudAlpha = Math.max(0, Math.min(.96, rawCloud * density * horizonFade));
-		if (cloudAlpha > 1e-4) {
-			var _cl$color, _cl$shadowColor, _cl$silverLining;
-			const shSample = _fbmCloud2D(cx + sx * .22, cz + sz * .22);
-			const litFactor = Math.max(0, Math.min(1, .55 + (nBase - shSample) * 2.4 + dy * .2));
-			const litCol = colorToLinearRgb((_cl$color = cl.color) !== null && _cl$color !== void 0 ? _cl$color : 0xffffff);
-			const shCol = colorToLinearRgb((_cl$shadowColor = cl.shadowColor) !== null && _cl$shadowColor !== void 0 ? _cl$shadowColor : 6583435);
-			const silver = ((_cl$silverLining = cl.silverLining) !== null && _cl$silverLining !== void 0 ? _cl$silverLining : .65) * Math.pow(Math.max(dx * sx + dy * sy + dz * sz, 0), 10) * (1 - rawCloud * .55);
-			const warmT = Math.max(0, Math.min(1, (sy - .04) / .31));
-			const warmS = warmT * warmT * (3 - 2 * warmT);
-			const sunTint = [
-				1,
-				.62 + .38 * warmS,
-				.36 + .64 * warmS
-			];
-			const dayGain = Math.max(.18, Math.max(0, Math.min(1, (sy + .08) / .36)) * 1.15);
-			for (let c = 0; c < 3; c++) {
-				const cRgb = ((shCol[c] + (litCol[c] - shCol[c]) * litFactor) * sunTint[c] + sunTint[c] * silver) * dayGain;
-				col[c] = col[c] * (1 - cloudAlpha) + cRgb * cloudAlpha;
-			}
-		}
-	}
-	return col;
+	const col = evalPhysicalSky3D(resolved, [
+		dx,
+		dy,
+		dz
+	]);
+	return evalSkyClouds3D(resolveSkyClouds3D(options.clouds, timeSec), col, [
+		dx,
+		dy,
+		dz
+	], [
+		sx,
+		sy,
+		sz
+	]);
 }
 // src/pbr3d/environment.ts
 const _f16F32Scratch = /* @__PURE__ */ new Float32Array(1);
@@ -9189,41 +10801,28 @@ function evaluateShBasis3D(nx, ny, nz, out9 = /* @__PURE__ */ new Float32Array(9
 /**
 * Evaluate Lambertian cosine-convolved diffuse irradiance `E(n)` (`Three.js SphericalHarmonics3.getIrradianceAt` /
 * Ramamoorthi & Hanrahan 2001). Note: for constant unit radiance `L = 1`, `E(n) = pi` and diffuse exitance `E(n) / pi = 1`.
+* The mesh shaders of both backends shade a matte surface with `albedo * E(n) / pi * ambientShIntensity`
+* (`evalShDiffuse3D`); the evaluation is one description shared with them (`shared-sh-ambient.ts`).
 */
 function evaluateShIrradiance3D(sh27, normal, outRgb = [
 	0,
 	0,
 	0
 ]) {
-	const nl = Math.hypot(normal[0], normal[1], normal[2]) || 1;
-	const x = normal[0] / nl;
-	const y = normal[1] / nl;
-	const z = normal[2] / nl;
-	const w0 = .88622693;
-	const w1y = 1.02332671 * y;
-	const w1z = 1.02332671 * z;
-	const w1x = 1.02332671 * x;
-	const w2xy = .85808553 * x * y;
-	const w2yz = .85808553 * y * z;
-	const w2z2 = .24770796 * (3 * z * z - 1);
-	const w2xz = .85808553 * x * z;
-	const w2x2y2 = .42904277 * (x * x - y * y);
-	for (let c = 0; c < 3; c++) {
-		var _sh, _sh2, _sh3, _sh4, _sh5, _sh6, _sh7, _sh8, _sh9;
-		const irr = ((_sh = sh27[0 + c]) !== null && _sh !== void 0 ? _sh : 0) * w0 + ((_sh2 = sh27[3 + c]) !== null && _sh2 !== void 0 ? _sh2 : 0) * w1y + ((_sh3 = sh27[6 + c]) !== null && _sh3 !== void 0 ? _sh3 : 0) * w1z + ((_sh4 = sh27[9 + c]) !== null && _sh4 !== void 0 ? _sh4 : 0) * w1x + ((_sh5 = sh27[12 + c]) !== null && _sh5 !== void 0 ? _sh5 : 0) * w2xy + ((_sh6 = sh27[15 + c]) !== null && _sh6 !== void 0 ? _sh6 : 0) * w2yz + ((_sh7 = sh27[18 + c]) !== null && _sh7 !== void 0 ? _sh7 : 0) * w2z2 + ((_sh8 = sh27[21 + c]) !== null && _sh8 !== void 0 ? _sh8 : 0) * w2xz + ((_sh9 = sh27[24 + c]) !== null && _sh9 !== void 0 ? _sh9 : 0) * w2x2y2;
-		outRgb[c] = Math.max(0, irr);
-	}
-	return outRgb;
+	return evalShIrradiance3D(sh27, normal, outRgb);
 }
 /**
 * How much of the diffuse light on a surface comes from a directional light and how much from the `ambientSh` sky.
 *
-* The two are not on the same scale in the mesh shaders: a directional light is shaded as `albedo / pi * intensity * N.L`,
-* the sky as `albedo * E_sh(N) * ambientShIntensity`, where `E_sh` is the cosine-convolved irradiance
-* (`evaluateShIrradiance3D`), so a probe of constant radiance `1` already counts as a sun of intensity `pi * pi`.
-* With the built-in studio probe an upward surface gets `E_sh` of about `2.1`: `ambientShIntensity = 1` there equals a sun
-* of intensity about `6.5` straight overhead, and a sun of `2.5` under it carries under a third of the light, which leaves its
-* shadow faint whatever `shadows.darkness` says. Use this to set the two on purpose.
+* Both are on one scale in the mesh shaders: a directional light is shaded as `albedo / pi * intensity * N.L`, the sky
+* as `albedo / pi * E_sh(N) * ambientShIntensity`, where `E_sh` is the cosine-convolved irradiance
+* (`evaluateShIrradiance3D`). A probe of constant radiance `1` has `E_sh = pi` and so counts as a sun of intensity `pi`
+* straight overhead. With the built-in studio probe an upward surface gets `E_sh` of about `2.3`:
+* `ambientShIntensity = 1` there equals a sun of intensity about `2.3` overhead, and a sun of `2.5` under it carries
+* about half of the light. Use this to set the two on purpose.
+*
+* Before 0.89.13 this function left out the `1 / pi` of the sky, which is what the WebGL2 shader did and the WebGPU
+* shader did not: `sky` and `skyAsSunIntensity` were pi times larger, `ambientShIntensityForTarget` pi times smaller.
 */
 function evaluateSunSkyBalance3D(input, out = {
 	sun: 0,
@@ -9251,7 +10850,7 @@ function evaluateSunSkyBalance3D(input, out = {
 	const sun = Math.max(0, input.sunIntensity) * ndl * sunLuma / Math.PI;
 	let unitSky = 0;
 	if (input.ambientSh) {
-		const e = evaluateShIrradiance3D(input.ambientSh, n);
+		const e = evalShDiffuse3D(input.ambientSh, n);
 		unitSky = .2126 * e[0] + .7152 * e[1] + .0722 * e[2];
 	}
 	const sky = unitSky * Math.max(0, (_input$ambientShInten = input.ambientShIntensity) !== null && _input$ambientShInten !== void 0 ? _input$ambientShInten : 1);
@@ -9277,6 +10876,54 @@ function addDirectionalLightToSh3D(sh27, dirToLight, color, intensity = 1) {
 		sh27[bi * 3 + 2] += b * y;
 	}
 	return sh27;
+}
+const ENV_MAP_SH_CACHE_3D = /* @__PURE__ */ new WeakMap();
+/**
+* The spherical harmonics of an environment map (`scene.environmentMap`), rotated like `scene.environmentRotation`:
+* what both renderers take the diffuse ambient light of an environment map from (`evalShDiffuse3D`), so that a matte
+* surface gets the true irradiance of the map and not one blurred sample of it. Cached per map, its `version` and
+* the rotation; treat the returned array as read-only.
+*/
+function getEnvironmentMapSh3D(env, rotationRad = 0) {
+	var _version;
+	const width = Math.max(1, env.width | 0);
+	const height = Math.max(1, env.height | 0);
+	const version = (_version = env.version) !== null && _version !== void 0 ? _version : 0;
+	const cached = ENV_MAP_SH_CACHE_3D.get(env);
+	if (cached && cached.width === width && cached.height === height && cached.version === version && cached.rotationRad === rotationRad) return cached.sh;
+	const step = Math.max(1, Math.min(16, Math.ceil(width / 128)));
+	let hdr;
+	if (isHdrImage3D(env)) hdr = env;
+	else {
+		const data = new Float32Array(width * height * 3);
+		const linear = Boolean(env.linear);
+		for (let y = 0; y < height; y += step) for (let x = 0; x < width; x += step) {
+			const i = y * width + x;
+			for (let c = 0; c < 3; c++) {
+				var _env$data;
+				const v = ((_env$data = env.data[i * 4 + c]) !== null && _env$data !== void 0 ? _env$data : 0) / 255;
+				data[i * 3 + c] = linear ? v : Math.pow(v, 2.2);
+			}
+		}
+		hdr = {
+			width,
+			height,
+			data
+		};
+	}
+	const sh = projectHdrToSh3D(hdr, {
+		step,
+		rotationRad,
+		maxLuminance: 65504
+	});
+	ENV_MAP_SH_CACHE_3D.set(env, {
+		width,
+		height,
+		version,
+		rotationRad,
+		sh
+	});
+	return sh;
 }
 /** Project an equirectangular `HdrImage3D` (`parseHdrRgbe` or `ReflectionProbe3D.bakeAsync`) onto 9-band L2 Spherical Harmonics. */
 function projectHdrToSh3D(hdr, options = {}) {
@@ -9445,9 +11092,12 @@ function createRenderTarget3D(width, height, options = {}) {
 	};
 	return rt;
 }
-/** Create a composable custom WGSL fullscreen post-processing pass (`Scene.postProcessing.passes`). */
+/**
+* Create a composable custom fullscreen post-processing pass (`Scene.postProcessing.passes`): `fragmentWgsl` for
+* WebGPU, `fragmentGlsl` for WebGL2. `compileSharedPostShader3D` of `@holtjs/stage/shader3d` writes both from one source.
+*/
 function createPostProcessPass3D(options) {
-	var _options$name, _options$fragmentEntr, _options$enabled;
+	var _options$name, _options$fragmentWgsl, _options$fragmentGlsl, _options$fragmentEntr, _options$enabled;
 	const uniforms = /* @__PURE__ */ new Float32Array(16);
 	if (options.uniforms) {
 		var _options$uniforms$i;
@@ -9456,7 +11106,8 @@ function createPostProcessPass3D(options) {
 	}
 	const pass = {
 		name: (_options$name = options.name) !== null && _options$name !== void 0 ? _options$name : "CustomPostPass",
-		fragmentWgsl: options.fragmentWgsl,
+		fragmentWgsl: (_options$fragmentWgsl = options.fragmentWgsl) !== null && _options$fragmentWgsl !== void 0 ? _options$fragmentWgsl : "",
+		fragmentGlsl: (_options$fragmentGlsl = options.fragmentGlsl) !== null && _options$fragmentGlsl !== void 0 ? _options$fragmentGlsl : null,
 		fragmentEntryPoint: (_options$fragmentEntr = options.fragmentEntryPoint) !== null && _options$fragmentEntr !== void 0 ? _options$fragmentEntr : "fsMain",
 		enabled: (_options$enabled = options.enabled) !== null && _options$enabled !== void 0 ? _options$enabled : true,
 		uniforms,
@@ -9569,14 +11220,14 @@ const BACKEND_CAPABILITIES_3D = {
 		colorGrading: true,
 		vignette: true,
 		fxaa: true,
-		passes: false,
+		passes: true,
 		"colorGrading.lut": true,
 		bloom: true,
 		shadows: true,
 		fog: true,
 		"fog.mode": true,
 		"fog.sunScatter": false,
-		"fog.maxOpacity": false,
+		"fog.maxOpacity": true,
 		"sky.physical": true,
 		"sky.enabled": true,
 		"sky.clouds": true,
@@ -12159,85 +13810,17 @@ function computeReprojectedMotionVector3D(worldPoint, curViewProj, prevViewProj,
 	return [vxPx, vyPx];
 }
 /**
-* Evaluate display-referred linear Rec.709 `[0..1]` tone-mapped RGB from exposed linear HDR RGB,
-* matching WGSL `evalToneMappingWgsl3D` (`'aces' | 'agx' | 'neutral' | 'reinhard' | 'linear'`) 1:1!
+* Tone-map exposed linear HDR RGB to linear display RGB in `[0, 1]` (`'aces' | 'agx' | 'neutral' | 'reinhard' |
+* 'linear'`). The operators are the ones the WebGPU and WebGL2 shaders run: all three come from one description
+* (`shared-tone-mapping.ts`).
 */
 function evaluateToneMappingCPU3D(hdrExposed, mode = "aces", out = [
 	0,
 	0,
 	0
 ]) {
-	const rIn = Math.max(0, hdrExposed[0]);
-	const gIn = Math.max(0, hdrExposed[1]);
-	const bIn = Math.max(0, hdrExposed[2]);
-	if (mode === "linear") {
-		out[0] = Math.min(1, rIn);
-		out[1] = Math.min(1, gIn);
-		out[2] = Math.min(1, bIn);
-		return out;
-	}
-	if (mode === "reinhard") {
-		out[0] = Math.min(1, rIn * (1 + rIn / 16) / (1 + rIn));
-		out[1] = Math.min(1, gIn * (1 + gIn / 16) / (1 + gIn));
-		out[2] = Math.min(1, bIn * (1 + bIn / 16) / (1 + bIn));
-		return out;
-	}
-	if (mode === "neutral") {
-		const startCompression = .76;
-		const desaturation = .15;
-		const x = Math.min(rIn, gIn, bIn);
-		const offset = x < .08 ? x - 6.25 * x * x : .04;
-		let cr = Math.max(0, rIn - offset);
-		let cg = Math.max(0, gIn - offset);
-		let cb = Math.max(0, bIn - offset);
-		const peak = Math.max(cr, cg, cb);
-		if (peak < startCompression) {
-			out[0] = Math.min(1, cr);
-			out[1] = Math.min(1, cg);
-			out[2] = Math.min(1, cb);
-			return out;
-		}
-		const d = .24;
-		const newPeak = 1 - d * d / (peak + d - startCompression);
-		const scale = newPeak / Math.max(1e-6, peak);
-		cr *= scale;
-		cg *= scale;
-		cb *= scale;
-		const g = 1 - 1 / (desaturation * (peak - newPeak) + 1);
-		out[0] = Math.max(0, Math.min(1, cr + (newPeak - cr) * g));
-		out[1] = Math.max(0, Math.min(1, cg + (newPeak - cg) * g));
-		out[2] = Math.max(0, Math.min(1, cb + (newPeak - cb) * g));
-		return out;
-	}
-	if (mode === "agx") {
-		const ir = .842479062253094 * rIn + .0784335999999992 * gIn + .0792237451477643 * bIn;
-		const ig = .0423282422610123 * rIn + .878468636469772 * gIn + .0791661274605434 * bIn;
-		const ib = .0423756549057051 * rIn + .0784336 * gIn + .879142973793104 * bIn;
-		const minEv = -12.47393;
-		const maxEv = 4.026069;
-		const spanEv = 16.499999;
-		const agxCurve = (lin) => {
-			const x = (Math.max(minEv, Math.min(maxEv, Math.log2(Math.max(1e-10, lin)))) - minEv) / spanEv;
-			const x2 = x * x;
-			const x4 = x2 * x2;
-			return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + .4298 * x2 + .1191 * x - .00232;
-		};
-		const sr = agxCurve(ir);
-		const sg = agxCurve(ig);
-		const sb = agxCurve(ib);
-		const or = 1.19687900512017 * sr - .0980208811401368 * sg - .0990297440797205 * sb;
-		const og = -.0528968517574562 * sr + 1.15190312990417 * sg - .0989611768448433 * sb;
-		const ob = -.0529716355144438 * sr - .0980434501171241 * sg + 1.15107367264116 * sb;
-		out[0] = Math.max(0, Math.min(1, Math.pow(Math.max(0, or), 2.2)));
-		out[1] = Math.max(0, Math.min(1, Math.pow(Math.max(0, og), 2.2)));
-		out[2] = Math.max(0, Math.min(1, Math.pow(Math.max(0, ob), 2.2)));
-		return out;
-	}
-	const aces1 = (x) => Math.max(0, Math.min(1, x * (2.51 * x + .03) / (x * (2.43 * x + .59) + .14)));
-	out[0] = aces1(rIn);
-	out[1] = aces1(gIn);
-	out[2] = aces1(bIn);
-	return out;
+	var _TONE_MAPPING_MODE_CO;
+	return evalSharedToneMapping3D(hdrExposed, (_TONE_MAPPING_MODE_CO = TONE_MAPPING_MODE_CODES_3D[mode]) !== null && _TONE_MAPPING_MODE_CO !== void 0 ? _TONE_MAPPING_MODE_CO : TONE_MAPPING_MODE_CODES_3D.aces, out);
 }
 /** Van der Corput radical-inverse low-discrepancy sequence in `base >= 2` (`index >= 1` -> `(0, 1)`). */
 function radicalInverseVdC3D(index, base) {
@@ -14702,86 +16285,34 @@ function evaluateHeatHazeCPU3D(sampleSrgbAtPx, pixelX, pixelY, options = {}, out
 * Analytical stepped anime cel luminance transfer function (`[0..1] -> [0..1]`) matching `fsToneMapSrgb` 1:1.
 */
 function evaluateCelShadeBand3D(luma01, bands = 4, softness = .22) {
-	const b = Math.max(2, Math.min(9, Math.round(bands)));
-	const s = Math.max(0, Math.min(1, softness));
-	const sc = Math.max(0, Math.min(.9999, luma01)) * b;
-	const cell = Math.floor(sc);
-	const hw = Math.max(.015, s * .48);
-	const st = smoothstepClamped3D(.5 - hw, .5 + hw, sc - cell);
-	return Math.max(0, Math.min(1, (cell + st + .18) / (b + .18)));
+	return evalCelBand1(luma01, Math.max(2, Math.min(9, Math.round(bands))), Math.max(0, Math.min(1, softness)));
 }
 /**
-* Pure-CPU reference evaluator for zero-extra-pass Anime Cel-Shade Banding, Depth Silhouette Ink & Rim Highlight.
+* Cel shading of one pixel on the CPU: bands, rim highlight and ink outline from the colour of the pixel and the
+* distances around it. The effect is the one the WebGPU and WebGL2 shaders draw (`evalCelShade3D`,
+* `shared-cel-shade.ts`), with the settings as written: the GPU backends carry each setting in eight steps
+* (`resolveCelShade3D`), so their picture can differ by the rounding of a setting.
 */
 function evaluateCelShadeCPU3D(sampleSrgbAtPx, sampleDepthMetersAtPx, px, py, options = {}, out = [
 	0,
 	0,
 	0
 ]) {
-	var _options$blend10, _options$bands, _options$softness, _options$rimIntensity, _options$inkStrength3, _options$blend11, _options$rimTintPrese;
 	const base = [
 		0,
 		0,
 		0
 	];
 	sampleSrgbAtPx(px, py, base);
-	if (options.enabled === false || ((_options$blend10 = options.blend) !== null && _options$blend10 !== void 0 ? _options$blend10 : 1) <= 1e-4) {
-		out[0] = base[0];
-		out[1] = base[1];
-		out[2] = base[2];
-		return out;
-	}
-	const dC = sampleDepthMetersAtPx(px, py);
+	const cel = resolveCelShade3D(options, false);
+	const dC = cel.active ? sampleDepthMetersAtPx(px, py) : 74;
 	if (dC >= 74) {
 		out[0] = base[0];
 		out[1] = base[1];
 		out[2] = base[2];
 		return out;
 	}
-	const dN = sampleDepthMetersAtPx(px, py - 1.5);
-	const dS = sampleDepthMetersAtPx(px, py + 1.5);
-	const dW = sampleDepthMetersAtPx(px - 1.5, py);
-	const dE = sampleDepthMetersAtPx(px + 1.5, py);
-	const bands = Math.max(2, Math.min(9, Math.round((_options$bands = options.bands) !== null && _options$bands !== void 0 ? _options$bands : 4)));
-	const soft = Math.max(0, Math.min(1, (_options$softness = options.softness) !== null && _options$softness !== void 0 ? _options$softness : .22));
-	const rimInt = Math.max(0, Math.min(1.4, (_options$rimIntensity = options.rimIntensity) !== null && _options$rimIntensity !== void 0 ? _options$rimIntensity : .55));
-	const ink = Math.max(0, Math.min(1, (_options$inkStrength3 = options.inkStrength) !== null && _options$inkStrength3 !== void 0 ? _options$inkStrength3 : .65));
-	const blend = Math.max(0, Math.min(1, (_options$blend11 = options.blend) !== null && _options$blend11 !== void 0 ? _options$blend11 : 1));
-	const luma = base[0] * .2126 + base[1] * .7152 + base[2] * .0722;
-	const gain = evaluateCelShadeBand3D(luma, bands, soft) / Math.max(1e-4, luma);
-	let r = Math.min(1, Math.max(0, base[0] * gain));
-	let g = Math.min(1, Math.max(0, base[1] * gain));
-	let b = Math.min(1, Math.max(0, base[2] * gain));
-	const rimMask = smoothstepClamped3D(.025, .14, (Math.max(0, dN - dC) + Math.max(0, dW - dC)) / Math.max(.4, dC));
-	const rt = (_options$rimTintPrese = options.rimTintPreset) !== null && _options$rimTintPrese !== void 0 ? _options$rimTintPrese : "warm-sun";
-	const rimTint = rt === "cool-cyan" ? [
-		.56,
-		.94,
-		1
-	] : rt === "sakura-pink" ? [
-		1,
-		.72,
-		.88
-	] : rt === "golden-halo" ? [
-		1,
-		.84,
-		.36
-	] : [
-		1,
-		.93,
-		.76
-	];
-	r = Math.min(1, r + rimTint[0] * rimMask * rimInt);
-	g = Math.min(1, g + rimTint[1] * rimMask * rimInt);
-	b = Math.min(1, b + rimTint[2] * rimMask * rimInt);
-	const surv = 1 - smoothstepClamped3D(.045, .18, Math.max(Math.abs(dN - dS), Math.abs(dW - dE)) / Math.max(.4, dC)) * ink * .85;
-	r *= surv;
-	g *= surv;
-	b *= surv;
-	out[0] = base[0] + (r - base[0]) * blend;
-	out[1] = base[1] + (g - base[1]) * blend;
-	out[2] = base[2] + (b - base[2]) * blend;
-	return out;
+	return evalCelShade3D(cel, base, dC, sampleDepthMetersAtPx(px, py - CEL_SHADE_TAP_PX_3D), sampleDepthMetersAtPx(px, py + CEL_SHADE_TAP_PX_3D), sampleDepthMetersAtPx(px - CEL_SHADE_TAP_PX_3D, py), sampleDepthMetersAtPx(px + CEL_SHADE_TAP_PX_3D, py), out);
 }
 function fractWs3D(x) {
 	return x - Math.floor(x);
@@ -15018,23 +16549,29 @@ fn stageTime() -> f32 {
   return extFrame.csmCfg.w;
 }
 
+// Shared with the WebGL2 backend and the CPU evaluator: see shared-sh-ambient.ts.
+${buildShAmbientShader3D("wgsl")}
+// Irradiance E(n) of the ambientSh sky, times its intensity.
 fn evaluateAmbientShIrradiance3D(n: vec3<f32>) -> vec3<f32> {
   let shMul = giFrame.ambientSh[0].w;
   if (shMul <= 0.0) { return vec3<f32>(0.0); }
-  let x = n.x;
-  let y = n.y;
-  let z = n.z;
-  let irr =
-    giFrame.ambientSh[0].xyz * 0.8862269 +
-    giFrame.ambientSh[1].xyz * (1.0233267 * y) +
-    giFrame.ambientSh[2].xyz * (1.0233267 * z) +
-    giFrame.ambientSh[3].xyz * (1.0233267 * x) +
-    giFrame.ambientSh[4].xyz * (0.8580855 * x * y) +
-    giFrame.ambientSh[5].xyz * (0.8580855 * y * z) +
-    giFrame.ambientSh[6].xyz * (0.2477080 * (3.0 * z * z - 1.0)) +
-    giFrame.ambientSh[7].xyz * (0.8580855 * x * z) +
-    giFrame.ambientSh[8].xyz * (0.4290428 * (x * x - y * y));
-  return max(irr, vec3<f32>(0.0)) * shMul;
+  return stageShIrradiance3D(n, giFrame.ambientSh[0].xyz, giFrame.ambientSh[1].xyz, giFrame.ambientSh[2].xyz, giFrame.ambientSh[3].xyz, giFrame.ambientSh[4].xyz, giFrame.ambientSh[5].xyz, giFrame.ambientSh[6].xyz, giFrame.ambientSh[7].xyz, giFrame.ambientSh[8].xyz) * shMul;
+}
+
+// Shared with the WebGL2 backend and the CPU evaluator: see shared-ambient.ts.
+${buildAmbientShader3D("wgsl")}
+// S(d, roughness) of the ambientSh sky times its intensity.
+fn evaluateAmbientShSpecular3D(d: vec3<f32>, roughness: f32) -> vec3<f32> {
+  let shMul = giFrame.ambientSh[0].w;
+  if (shMul <= 0.0) { return vec3<f32>(0.0); }
+  return stageShSpecular3D(d, roughness, giFrame.ambientSh[0].xyz, giFrame.ambientSh[1].xyz, giFrame.ambientSh[2].xyz, giFrame.ambientSh[3].xyz, giFrame.ambientSh[4].xyz, giFrame.ambientSh[5].xyz, giFrame.ambientSh[6].xyz, giFrame.ambientSh[7].xyz, giFrame.ambientSh[8].xyz) * shMul;
+}
+
+// E(n) / pi times the intensity: what a matte surface multiplies its albedo by.
+fn evaluateAmbientShDiffuse3D(n: vec3<f32>) -> vec3<f32> {
+  let shMul = giFrame.ambientSh[0].w;
+  if (shMul <= 0.0) { return vec3<f32>(0.0); }
+  return stageShDiffuse3D(n, giFrame.ambientSh[0].xyz, giFrame.ambientSh[1].xyz, giFrame.ambientSh[2].xyz, giFrame.ambientSh[3].xyz, giFrame.ambientSh[4].xyz, giFrame.ambientSh[5].xyz, giFrame.ambientSh[6].xyz, giFrame.ambientSh[7].xyz, giFrame.ambientSh[8].xyz) * shMul;
 }
 
 fn evalProbeCornerL1Exitance3D(cIdx: u32, n: vec3<f32>) -> vec3<f32> {
@@ -15139,43 +16676,22 @@ fn sampleDirectionalShadow(worldPos: vec3<f32>, worldNormal: vec3<f32>) -> f32 {
   return occFar * frame.shadowCfg.z;
 }
 
+// Shared with the WebGL2 backend and the CPU evaluator: see shared-physical-sky.ts.
+${buildPhysicalSkyShader3D("wgsl")}
+// The physical sky at or above the horizon in the direction (d.x, ey, d.z), from the frame's sky settings.
 fn evalPhysicalSkyUpper(d: vec3<f32>, ey: f32) -> vec3<f32> {
-  let sunDir = normalize(extFrame.skyCfg1.xyz);
-  let rayleighMul = max(0.0, extFrame.skyCfg0.y);
-  let turbidity = max(0.5, extFrame.skyCfg0.z);
-  let mieCoeff = max(0.0, extFrame.skyCfg0.w);
-  let mieG = clamp(extFrame.skyCfg1.w, 0.0, 0.985);
-  let betaR = vec3<f32>(0.058, 0.135, 0.331) * rayleighMul;
-  let betaM = vec3<f32>(0.021 * turbidity + mieCoeff * 4.0);
-
-  let zCos = max(ey, 0.005);
-  let viewAir = 2.0 / (zCos + sqrt(zCos * zCos + 0.006));
-  let sClamped = max(sunDir.y, -0.04);
-  let sunAir = 2.0 / max(0.035, sClamped + sqrt(sClamped * sClamped + 0.006));
-  let daySmooth = smoothstep(-0.14, 0.04, sunDir.y);
-
-  let sunTrans = exp(-(betaR * (sunAir * 0.52) + betaM * (sunAir * 0.12))) * daySmooth;
-  let fex = exp(-(betaR * (viewAir * 0.55) + betaM * (viewAir * 0.32)));
-
-  let mu = dot(vec3<f32>(d.x, ey, d.z), sunDir);
-  let phaseR = (3.0 / (16.0 * PI)) * (1.0 + mu * mu);
-  let g2 = mieG * mieG;
-  let phaseM = (1.0 / (4.0 * PI)) * ((1.0 - g2) / pow(max(1e-4, 1.0 + g2 - 2.0 * mieG * mu), 1.5));
-
-  let nightFade = 1.0 - clamp((sunDir.y + 0.05) / 0.30, 0.0, 1.0);
-  var outCol =
-    sunTrans * ((betaR * phaseR + betaM * phaseM) / max(vec3<f32>(1e-4), betaR + betaM)) * (vec3<f32>(1.0) - fex) * 14.5 +
-    vec3<f32>(0.010, 0.018, 0.042) * nightFade;
-
-  let sunGlow = frame.lightCol0.w - 1.0;
-  if (sunGlow > 0.001 && ey > -0.02) {
-    let sunCos = clamp(frame.lightCol1.w, 0.985, 0.99995);
-    let disk = smoothstep(sunCos - 0.0014, sunCos + 0.0004, mu) * 12.0 * sunGlow;
-    outCol = outCol + fex * sunTrans * disk;
-  }
-  return outCol;
+  return stagePhysicalSkyUpper3D(d, ey, normalize(extFrame.skyCfg1.xyz), extFrame.skyCfg0.yzw, extFrame.skyCfg1.w, frame.lightCol0.w - 1.0, frame.lightCol1.w);
 }
 
+// Shared with the WebGL2 backend: see shared-fog.ts.
+${buildSkyGradientMixShader3D("wgsl")}
+${buildFogFactorShader3D("wgsl")}
+// Shared with the WebGL2 backend and the CPU evaluator: see shared-ambient.ts.
+${buildBackdropShader3D("wgsl")}
+// What a scene without an environment map has behind it in the unit direction d: what its glossy surfaces mirror.
+fn sceneBackdrop3D(d: vec3<f32>) -> vec3<f32> {
+  return stageBackdrop3D(d, frame.bgAndExposure.xyz, frame.horizonAndEnv.xyz, extFrame.skyCfg0.x, normalize(extFrame.skyCfg1.xyz), extFrame.skyCfg0.yzw, extFrame.skyCfg1.w, extFrame.skyGroundAndCloud0.xyz);
+}
 fn skyGradient(rd: vec3<f32>) -> vec3<f32> {
   if (extFrame.envCfg.x > 0.5 && extFrame.envCfg.y > 0.5) {
     return sampleEquirectEnvRaw(rd, extFrame.envCfg.z) * frame.horizonAndEnv.w;
@@ -15184,18 +16700,9 @@ fn skyGradient(rd: vec3<f32>) -> vec3<f32> {
   var col: vec3<f32>;
   var sunDir = normalize(select(vec3<f32>(0.48, 0.78, 0.42), frame.lightDir0.xyz, frame.lightDir0.w > 0.001));
   if (extFrame.skyCfg0.x > 0.5) {
-    sunDir = normalize(extFrame.skyCfg1.xyz);
-    if (d.y >= 0.0) {
-      col = evalPhysicalSkyUpper(d, d.y);
-    } else {
-      let horizon = evalPhysicalSkyUpper(d, 0.005);
-      let gLit = 0.18 + 0.82 * max(sunDir.y, 0.05);
-      let k = exp(d.y * 12.0);
-      col = mix(extFrame.skyGroundAndCloud0.xyz * gLit, horizon, k);
-    }
+    col = stagePhysicalSky3D(d, normalize(extFrame.skyCfg1.xyz), extFrame.skyCfg0.yzw, extFrame.skyCfg1.w, frame.lightCol0.w - 1.0, frame.lightCol1.w, extFrame.skyGroundAndCloud0.xyz);
   } else {
-    let h = pow(1.0 - clamp(abs(d.y), 0.0, 1.0), 2.8);
-    col = mix(frame.bgAndExposure.xyz, frame.horizonAndEnv.xyz, h);
+    col = mix(frame.bgAndExposure.xyz, frame.horizonAndEnv.xyz, stageSkyGradientMix3D(d.y));
     let sunGlow = frame.lightCol0.w - 1.0;
     if (sunGlow > 0.001 && frame.lightDir0.w > 0.01) {
       let mu = max(dot(d, sunDir), 0.0);
@@ -15215,44 +16722,14 @@ fn evalSceneFog3D(
   rayDirToSurf: vec3<f32>,
   dist: f32,
 ) -> vec3<f32> {
-  let modeCode = extFrame.fogCfg0.x;
-  if (modeCode < -0.5) {
+  // The amount of fog comes from the one shared curve; this function only decides what colour the fog is.
+  let fogFactor = stageFogFactor3D(extFrame.fogCfg0, frame.camPosAndFog.w, abs(extFrame.fogCfg1.w), dist, ro.y, worldPos.y);
+  if (fogFactor <= 0.0) {
     return baseHdr;
   }
-  if (modeCode < 0.5) {
-    let legacyFog = clamp(1.0 - exp(-pow(max(0.0, dist * frame.camPosAndFog.w), 1.65)), 0.0, 1.0);
-    return mix(baseHdr, skyGradient(rayDirToSurf), legacyFog);
+  if (extFrame.fogCfg0.x < 0.5) {
+    return mix(baseHdr, skyGradient(rayDirToSurf), fogFactor);
   }
-
-  let maxOp = clamp(abs(extFrame.fogCfg1.w), 0.0, 1.0);
-  if (dist <= 0.0 || maxOp <= 0.0001) {
-    return baseHdr;
-  }
-
-  var rawF = 0.0;
-  if (modeCode < 1.5) {
-    let fNear = extFrame.fogCfg0.y;
-    let fFar = max(fNear + 0.01, extFrame.fogCfg0.z);
-    rawF = clamp((dist - fNear) / (fFar - fNear), 0.0, 1.0);
-  } else {
-    let density = max(0.0, extFrame.fogCfg0.y);
-    let falloff = max(0.0, extFrame.fogCfg0.z);
-    let baseY = extFrame.fogCfg0.w;
-    var heightMul = 1.0;
-    if (falloff > 1e-4) {
-      let hCam = clamp((ro.y - baseY) * falloff, -20.0, 20.0);
-      let kDy = (worldPos.y - ro.y) * falloff;
-      let safeKDy = select(kDy, 1.0, abs(kDy) < 1e-3);
-      let exactInt = (1.0 - exp(-clamp(kDy, -30.0, 30.0))) / safeKDy;
-      let taylorInt = 1.0 - 0.5 * kDy;
-      let lineInt = select(exactInt, taylorInt, abs(kDy) < 1e-3);
-      heightMul = exp(-hCam) * max(0.0, lineInt);
-    }
-    let optDepth = dist * density * heightMul;
-    rawF = select(1.0 - exp(-optDepth), 1.0 - exp(-(optDepth * optDepth)), modeCode > 2.5 && modeCode < 3.5);
-  }
-
-  let fogFactor = clamp(rawF, 0.0, maxOp);
   var fogTint: vec3<f32>;
   if (extFrame.fogCfg1.w >= 0.0) {
     fogTint = extFrame.fogCfg1.xyz;
@@ -15303,28 +16780,14 @@ struct MeshUniforms {
 
 /*__STAGE_PBR_DECL_HOOK__*/
 
+// S(dir, roughness) of the environment times environmentIntensity: the environment map, else the default
+// environment (a mirror shows the backdrop of the picture, a rough surface receives the studio fill).
 fn sampleStudioRoomHdri(dir: vec3<f32>, roughness: f32) -> vec3<f32> {
   if (extFrame.envCfg.x > 0.5) {
     return sampleEquirectEnvRaw(dir, roughness) * frame.horizonAndEnv.w;
   }
   let d = normalize(dir);
-  let rClamped = clamp(roughness, 0.02, 1.0);
-  let specExp = mix(64.0, 2.0, sqrt(rClamped));
-  let hemi = 0.5 + 0.5 * d.y;
-  var env = mix(vec3<f32>(0.028, 0.038, 0.062), vec3<f32>(0.055, 0.075, 0.115), hemi);
-
-  let s1 = pow(max(dot(d, normalize(vec3<f32>(0.42, 0.78, 0.46))), 0.0), specExp);
-  let s2 = pow(max(dot(d, normalize(vec3<f32>(-0.80, 0.32, 0.50))), 0.0), specExp * 0.75);
-  let s3 = pow(max(dot(d, normalize(vec3<f32>(-0.25, 0.64, -0.72))), 0.0), specExp * 0.85);
-  let s4 = pow(max(dot(d, normalize(vec3<f32>(0.30, -0.68, 0.66))), 0.0), specExp * 0.55);
-
-  let peakGain = mix(3.4, 0.42, sqrt(rClamped));
-  env = env
-      + vec3<f32>(1.00, 0.98, 0.95) * s1 * peakGain
-      + vec3<f32>(0.92, 0.96, 1.00) * s2 * peakGain * 0.68
-      + vec3<f32>(0.86, 0.93, 1.00) * s3 * peakGain * 0.74
-      + vec3<f32>(0.80, 0.88, 0.98) * s4 * peakGain * 0.35;
-  return env * frame.horizonAndEnv.w;
+  return stageDefaultSpecular3D(d, roughness, sceneBackdrop3D(d)) * frame.horizonAndEnv.w;
 }
 
 struct MeshVsIn {
@@ -15730,6 +17193,8 @@ fn evalRectDiffNode3D(worldPos: vec3<f32>, n: vec3<f32>, eNorm: vec3<f32>, sPos:
 }
 
 // Flat zero-nested-loop, zero-struct-arg, zero-local-array punctual & area light evaluator (prevents Apple Metal SCEV 64x unroll crash!)
+// Shared with the WebGL2 backend and the CPU evaluator: see shared-punctual-light.ts.
+${buildPunctualLightShader3D("wgsl")}
 fn evalPunctualLights(
   worldPos: vec3<f32>,
   n: vec3<f32>,
@@ -15753,20 +17218,12 @@ fn evalPunctualLights(
       let pl = extFrame.lights[min(i, 63u)];
       let toL = pl.posAndInvR2.xyz - worldPos;
       let dist2 = max(dot(toL, toL), 0.04);
-      let r2Frac = dist2 * pl.posAndInvR2.w;
-      if (r2Frac < 1.0) {
-        let win = 1.0 - r2Frac * r2Frac;
-        var atten = (win * win) / dist2;
+      var atten = stagePunctualFalloff3D(dist2, pl.posAndInvR2.w);
+      if (atten > 0.0) {
         let cosOuter = pl.dirAndCosOuter.w;
         if (cosOuter > -1.25) {
           let lightToSurf = -toL * inverseSqrt(dist2);
-          let cosAngle = dot(lightToSurf, pl.dirAndCosOuter.xyz);
-          if (cosAngle <= cosOuter) {
-            atten = 0.0;
-          } else {
-            let spotT = clamp((cosAngle - cosOuter) / max(pl.colAndCosInner.w - cosOuter, 1e-4), 0.0, 1.0);
-            atten = atten * (spotT * spotT);
-          }
+          atten = atten * stageSpotCone3D(dot(lightToSurf, pl.dirAndCosOuter.xyz), pl.colAndCosInner.w, cosOuter);
         }
         if (atten > 0.0001) {
           let attenCol = pl.colAndCosInner.xyz * atten;
@@ -16055,8 +17512,8 @@ fn fsMeshPbr(in: MeshVsOut, @builtin(front_facing) isFront: bool) -> @location(0
 
   var directLights: vec3<f32>;
   var reflNormal = n;
-  var fresnel = schlickFresnel(nDotV, f0);
   var f0Punctual = f0;
+  var ambientF0 = f0;
   var subWrapStrength = 0.0;
   var subWrapTint = vec3<f32>(0.0);
   var sheenStrength = 0.0;
@@ -16142,7 +17599,7 @@ fn fsMeshPbr(in: MeshVsOut, @builtin(front_facing) isFront: bool) -> @location(0
       extSurf.iriThickness = mix(tMin, tMax, nDotV);
       if (extSurf.iridescence > 0.001) {
         let airyV = evalThinFilmAiry(nDotV, f0, extSurf.iriIor, extSurf.iriThickness);
-        fresnel = mix(fresnel, airyV, extSurf.iridescence);
+        ambientF0 = mix(f0, airyV, extSurf.iridescence);
         f0Punctual = mix(f0, airyV, extSurf.iridescence * 0.65);
       }
     }
@@ -16157,9 +17614,20 @@ fn fsMeshPbr(in: MeshVsOut, @builtin(front_facing) isFront: bool) -> @location(0
 
   let reflDir = parallaxCorrectReflDir3D(in.worldPos, reflect(-v, reflNormal));
   let probeMul = select(1.0, max(0.0, extFrame.probeBoxMin.w), extFrame.probePosAndActive.w > 0.5);
-  let envSpec = sampleStudioRoomHdri(reflDir, roughness) * (envMul * probeMul) * specAo;
+  // Ambient light: diffuse D(n) and specular S(r, roughness) of one environment (shared-ambient.ts). The environment
+  // is the environment map, else the ambientSh sky, else the default environment. D comes from spherical harmonics: the
+  // renderer uploads those of ambientSh, else those of the environment map; the studio has its own built in.
   let shActive = giFrame.ambientSh[0].w > 0.0;
-  var giExitance = select(sampleStudioRoomHdri(n, 0.92) * 0.85, evaluateAmbientShIrradiance3D(n) * (1.0 / PI), shActive);
+  let envMapActive = extFrame.envCfg.x > 0.5;
+  var specLight = sampleStudioRoomHdri(reflDir, roughness);
+  if (shActive && !envMapActive) {
+    specLight = evaluateAmbientShSpecular3D(normalize(reflDir), roughness);
+  }
+  let envSpec = specLight * (envMul * probeMul) * specAo;
+  var giExitance = stageStudioDiffuse3D(n) * frame.horizonAndEnv.w;
+  if (shActive) {
+    giExitance = evaluateAmbientShDiffuse3D(n);
+  }
   let pvSample = evaluateProbeVolumeExitance3D(in.worldPos, n);
   if (pvSample.w > 0.001) {
     giExitance = mix(giExitance, pvSample.xyz, pvSample.w);
@@ -16170,10 +17638,8 @@ fn fsMeshPbr(in: MeshVsOut, @builtin(front_facing) isFront: bool) -> @location(0
     envSheen = sheenStrength * sheenCol * (envDiff * 0.78 + vec3<f32>(0.16 * ao)) * pow(1.0 - nDotV, mix(4.2, 1.7, sheenRough));
   }
 
-  let kD = (vec3<f32>(1.0) - fresnel) * (1.0 - metalness);
-  let syntheticHemiScale = select(1.0 - pvSample.w, 0.0, shActive);
-  let hemiFill = albedo * (0.14 + 0.10 * (0.5 + 0.5 * n.y)) * (1.0 - metalness * 0.65) * ao * syntheticHemiScale;
-  var col = directLights + pLights + hemiFill + kD * albedo * envDiff + envSpec * (fresnel * 0.75 + 0.04 * clearcoat) + envSheen + emissiveRgb;
+  let ambient = stageAmbient3D(albedo, ambientF0, roughness, metalness, nDotV, envDiff, envSpec);
+  var col = directLights + pLights + ambient + envSpec * (0.04 * clearcoat) + envSheen + emissiveRgb;
   if (hasToon) {
     let pT = u32(-meshU.texCfg.z + 0.25) - 16u;
     let tSteps = 2.0 + f32(pT & 7u);
@@ -16571,11 +18037,15 @@ struct PostUniforms {
   viewport: vec4<f32>,    // xy = width, height; zw = 1/width, 1/height
   timeAndIdx: vec4<f32>,  // x = timeSec, y = passIndex, z = aspect (width/height), w = 0
   params: array<vec4<f32>, 4>,
+  camPos: vec4<f32>,      // xyz = the camera position in world space
+  invViewProj: mat4x4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> postU: PostUniforms;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
 @group(0) @binding(2) var linearSamp: sampler;
+// The scene before post-processing; its alpha is the distance from the camera in meters (the sky: 85).
+@group(0) @binding(3) var sceneDistTex: texture_2d<f32>;
 
 struct PostVsOut {
   @builtin(position) clipPos: vec4<f32>,
@@ -16646,7 +18116,8 @@ fn fsFxaa(in: PostVsOut) -> @location(0) vec4<f32> {
 }
 `;
 function buildPostProcessWgsl(pass) {
-	const code = pass.fragmentWgsl.trim();
+	var _pass$fragmentWgsl;
+	const code = ((_pass$fragmentWgsl = pass.fragmentWgsl) !== null && _pass$fragmentWgsl !== void 0 ? _pass$fragmentWgsl : "").trim();
 	if (code.includes("@fragment")) return `${POST_PROCESS_PREAMBLE_WGSL}\n${code}`;
 	return `${POST_PROCESS_PREAMBLE_WGSL}
 @fragment
@@ -16660,66 +18131,19 @@ fn ${pass.fragmentEntryPoint}(in: PostVsOut) -> @location(0) vec4<f32> {
 const POSTFX_MAIN_WGSL = `${FRAME_BINDINGS_WGSL}
 ${SCENE_ENV_HELPERS_WGSL}
 
-fn hashCloud2D(p: vec2<f32>) -> f32 {
-  return fract(sin(dot(p, vec2<f32>(127.1, 311.7))) * 43758.5453123);
-}
-
-fn valueNoiseCloud2D(p: vec2<f32>) -> f32 {
-  let i = floor(p);
-  let f = p - i;
-  let u = f * f * (3.0 - 2.0 * f);
-  let a = hashCloud2D(i);
-  let b = hashCloud2D(i + vec2<f32>(1.0, 0.0));
-  let c = hashCloud2D(i + vec2<f32>(0.0, 1.0));
-  let d = hashCloud2D(i + vec2<f32>(1.0, 1.0));
-  return a + (b - a) * u.x + (c - a) * u.y + (a - b - c + d) * u.x * u.y;
-}
-
-fn fbmCloud2D(pIn: vec2<f32>) -> f32 {
-  var v = 0.0;
-  var amp = 0.5;
-  var p = pIn;
-  for (var o: i32 = 0; o < 4; o = o + 1) {
-    v = v + amp * valueNoiseCloud2D(p);
-    p = vec2<f32>(p.x * 2.03 - p.y * 0.28 + 11.3, p.x * 0.28 + p.y * 2.03 - 7.1);
-    amp = amp * 0.5;
-  }
-  return v;
-}
-
+// Shared with the WebGL2 backend and the CPU evaluator: see shared-clouds.ts.
+${buildSkyCloudsShader3D("wgsl")}
 fn skyBackdrop(rd: vec3<f32>) -> vec3<f32> {
-  var col = skyGradient(rd);
+  let col = skyGradient(rd);
   if (extFrame.envCfg.x > 0.5 && extFrame.envCfg.y > 0.5) {
     return col;
   }
-  let d = normalize(rd);
-  let cloudCov = extFrame.skyGroundAndCloud0.w;
-  if (cloudCov >= 0.0 && d.y > 0.008) {
-    var sunDir = normalize(select(vec3<f32>(0.48, 0.78, 0.42), frame.lightDir0.xyz, frame.lightDir0.w > 0.001));
-    if (extFrame.skyCfg0.x > 0.5) {
-      sunDir = normalize(extFrame.skyCfg1.xyz);
-    }
-    let density = max(0.0, extFrame.cloudCfg1.x);
-    let altitude = max(40.0, extFrame.cloudCfg1.y);
-    let shellT = altitude / (d.y + 0.11);
-    let cUv = d.xz * (shellT * 0.0028) + extFrame.cloudCfg1.zw;
-    let nBase = (fbmCloud2D(cUv) + 0.35 * fbmCloud2D(cUv * 2.35 + vec2<f32>(3.7, -1.9))) / 1.35;
-    let thresh = 1.0 - clamp(cloudCov, 0.0, 0.98);
-    let rawCloud = smoothstep(thresh - 0.08, thresh + 0.26, nBase);
-    let horizonFade = smoothstep(0.008, 0.118, d.y);
-    let cloudAlpha = clamp(rawCloud * density * horizonFade, 0.0, 0.96);
-    if (cloudAlpha > 0.0001) {
-      let shSample = fbmCloud2D(cUv + sunDir.xz * 0.22);
-      let litFactor = clamp(0.55 + (nBase - shSample) * 2.4 + d.y * 0.2, 0.0, 1.0);
-      let silver = extFrame.cloudColLit.w * pow(max(dot(d, sunDir), 0.0), 10.0) * (1.0 - rawCloud * 0.55);
-      let warmS = smoothstep(0.04, 0.35, sunDir.y);
-      let sunTint = vec3<f32>(1.0, 0.62 + 0.38 * warmS, 0.36 + 0.64 * warmS);
-      let dayGain = max(0.18, clamp((sunDir.y + 0.08) / 0.36, 0.0, 1.0) * 1.15);
-      let cRgb = (mix(extFrame.cloudColShadow.xyz, extFrame.cloudColLit.xyz, litFactor) * sunTint + sunTint * silver) * dayGain;
-      col = mix(col, cRgb, cloudAlpha);
-    }
+  // Lit from the sun of the physical sky, else from the key light when it is on (resolveSkyCloudSun3D).
+  var sunDir = normalize(select(vec3<f32>(0.48, 0.78, 0.42), frame.lightDir0.xyz, frame.lightDir0.w > 0.001));
+  if (extFrame.skyCfg0.x > 0.5) {
+    sunDir = normalize(extFrame.skyCfg1.xyz);
   }
-  return col;
+  return stageSkyClouds3D(col, normalize(rd), sunDir, vec3<f32>(extFrame.skyGroundAndCloud0.w, extFrame.cloudCfg1.xy), extFrame.cloudCfg1.z, extFrame.cloudCfg1.w, extFrame.cloudColLit.xyz, extFrame.cloudColShadow.xyz, extFrame.cloudColLit.w);
 }
 
 struct BgVsOut {
@@ -16789,71 +18213,10 @@ fn fsBlitCopy(@builtin(position) fragPos: vec4<f32>) -> @location(0) vec4<f32> {
   return textureSampleLevel(opaqueSceneTex, linearSamp, uv, 0.0);
 }
 
-fn acesFilmic(x: vec3<f32>) -> vec3<f32> {
-  return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
-}
-
-fn agxDefaultContrastApprox(x: vec3<f32>) -> vec3<f32> {
-  let x2 = x * x;
-  let x4 = x2 * x2;
-  return 15.5 * x4 * x2
-    - 40.14 * x4 * x
-    + 31.96 * x4
-    - 6.868 * x2 * x
-    + 0.4298 * x2
-    + 0.1191 * x
-    - vec3<f32>(0.00232);
-}
-
-fn agxToneMap(hdrIn: vec3<f32>) -> vec3<f32> {
-  let agxInset = mat3x3<f32>(
-    vec3<f32>(0.842479062253094, 0.0423282422610123, 0.0423756549057051),
-    vec3<f32>(0.0784335999999992, 0.878468636469772, 0.0784336),
-    vec3<f32>(0.0792237451477643, 0.0791661274605434, 0.879142973793104),
-  );
-  let agxOutset = mat3x3<f32>(
-    vec3<f32>(1.19687900512017, -0.0528968517574562, -0.0529716355144438),
-    vec3<f32>(-0.0980208811401368, 1.15190312990417, -0.0980434501171241),
-    vec3<f32>(-0.0990297440797205, -0.0989611768448433, 1.15107367264116),
-  );
-  var val = agxInset * max(hdrIn, vec3<f32>(0.0));
-  let minEv = -12.47393;
-  let maxEv = 4.026069;
-  val = clamp(log2(max(val, vec3<f32>(1e-10))), vec3<f32>(minEv), vec3<f32>(maxEv));
-  val = (val - vec3<f32>(minEv)) / (maxEv - minEv);
-  val = agxDefaultContrastApprox(val);
-  val = agxOutset * val;
-  // Convert AgX display-encoded (~2.2) response back to linear Rec.709 [0..1] for unified gamma/grading!
-  return clamp(pow(max(val, vec3<f32>(0.0)), vec3<f32>(2.2)), vec3<f32>(0.0), vec3<f32>(1.0));
-}
-
-fn khronosPbrNeutral(colorIn: vec3<f32>) -> vec3<f32> {
-  let startCompression = 0.8 - 0.04;
-  let desaturation = 0.15;
-  var color = max(colorIn, vec3<f32>(0.0));
-  let x = min(color.r, min(color.g, color.b));
-  let offset = select(0.04, x - 6.25 * x * x, x < 0.08);
-  color = max(color - vec3<f32>(offset), vec3<f32>(0.0));
-  let peak = max(color.r, max(color.g, color.b));
-  if (peak < startCompression) {
-    return clamp(color, vec3<f32>(0.0), vec3<f32>(1.0));
-  }
-  let d = 1.0 - startCompression;
-  let newPeak = 1.0 - (d * d) / (peak + d - startCompression);
-  color = color * (newPeak / max(peak, 1e-6));
-  let g = 1.0 - 1.0 / (desaturation * (peak - newPeak) + 1.0);
-  return clamp(mix(color, vec3<f32>(newPeak), g), vec3<f32>(0.0), vec3<f32>(1.0));
-}
-
+// Shared with the WebGL2 backend and the CPU evaluator: see shared-tone-mapping.ts.
+${buildToneMappingShader3D("wgsl")}
 fn evalToneMappingWgsl3D(hdrExposed: vec3<f32>, mode: i32) -> vec3<f32> {
-  if (mode == 1) { return agxToneMap(hdrExposed); }
-  if (mode == 2) { return khronosPbrNeutral(hdrExposed); }
-  if (mode == 3) {
-    let x = max(hdrExposed, vec3<f32>(0.0));
-    return clamp((x * (vec3<f32>(1.0) + x * (1.0 / 16.0))) / (vec3<f32>(1.0) + x), vec3<f32>(0.0), vec3<f32>(1.0));
-  }
-  if (mode == 4) { return clamp(hdrExposed, vec3<f32>(0.0), vec3<f32>(1.0)); }
-  return acesFilmic(hdrExposed);
+  return stageToneMap3D(hdrExposed, f32(mode));
 }
 
 @fragment
@@ -18313,6 +19676,10 @@ fn evalHeatHazeOffsetWgsl3D(
   return vec3<f32>(du, dv, mirageGlow);
 }
 
+// Shared with the WebGL2 backend and the CPU evaluator: see shared-cel-shade.ts.
+const CEL_SHADE_FAR_DISTANCE: f32 = ${sharedFloatLiteral3D(74)};
+const CEL_SHADE_TAP_PX: f32 = ${sharedFloatLiteral3D(CEL_SHADE_TAP_PX_3D)};
+${buildCelShadeShader3D("wgsl")}
 @fragment
 fn fsToneMapSrgb(@builtin(position) fragPos: vec4<f32>) -> @location(0) vec4<f32> {
   let rawUv = fragPos.xy * frame.viewport.zw;
@@ -19011,7 +20378,8 @@ fn fsToneMapSrgb(@builtin(position) fragPos: vec4<f32>) -> @location(0) vec4<f32
     srgb = evalRetroCrtWgsl3D(srgb, fragPos.xy, crtScanInt, crtPitchPx, crtPhosInt);
   }
 
-  // Zero-extra-pass Anime Cel-Shade Banding, Depth Ink & Rim Highlight packed in negative rectAreaCfg.y
+  // Cel shading (bands, rim highlight, ink outline): one description for both backends, see shared-cel-shade.ts.
+  // The settings arrive as whole steps packed in a negative rectAreaCfg.y (resolveCelShade3D().steps).
   if (extFrame.rectAreaCfg.y < -0.5) {
     let pkCel = u32(-extFrame.rectAreaCfg.y + 0.5) - 2u;
     let celBands = 2.0 + f32((pkCel >> 6u) & 7u);
@@ -19020,31 +20388,15 @@ fn fsToneMapSrgb(@builtin(position) fragPos: vec4<f32>) -> @location(0) vec4<f32
     let celRimTintCode = (pkCel >> 15u) & 3u;
     let celInk = f32((pkCel >> 17u) & 7u) * (1.0 / 7.0);
     let celBlend = f32(((pkCel >> 20u) & 7u) + 1u) * 0.125;
+    // The alpha of the scene target is the distance from the camera in meters (the sky: 85).
     let dC = textureSampleLevel(opaqueSceneTex, linearSamp, uv, 0.0).a;
-    if (dC < 74.0) {
-      let duvCel = frame.viewport.zw * 1.5;
+    if (dC < CEL_SHADE_FAR_DISTANCE) {
+      let duvCel = frame.viewport.zw * CEL_SHADE_TAP_PX;
       let dN = textureSampleLevel(opaqueSceneTex, linearSamp, clamp(uv - vec2<f32>(0.0, duvCel.y), vec2<f32>(0.0005), vec2<f32>(0.9995)), 0.0).a;
       let dS = textureSampleLevel(opaqueSceneTex, linearSamp, clamp(uv + vec2<f32>(0.0, duvCel.y), vec2<f32>(0.0005), vec2<f32>(0.9995)), 0.0).a;
       let dW = textureSampleLevel(opaqueSceneTex, linearSamp, clamp(uv - vec2<f32>(duvCel.x, 0.0), vec2<f32>(0.0005), vec2<f32>(0.9995)), 0.0).a;
       let dE = textureSampleLevel(opaqueSceneTex, linearSamp, clamp(uv + vec2<f32>(duvCel.x, 0.0), vec2<f32>(0.0005), vec2<f32>(0.9995)), 0.0).a;
-      let cLum = dot(srgb, vec3<f32>(0.2126, 0.7152, 0.0722));
-      let scL = clamp(cLum, 0.0, 0.9999) * celBands;
-      let cellL = floor(scL);
-      let hwL = max(0.015, celSoft * 0.48);
-      let stL = smoothstep(0.5 - hwL, 0.5 + hwL, scL - cellL);
-      let qLum = clamp((cellL + stL + 0.18) / (celBands + 0.18), 0.0, 1.0);
-      var celRgb = clamp(srgb * (qLum / max(1e-4, cLum)), vec3<f32>(0.0), vec3<f32>(1.0));
-      let rimDelta = (max(0.0, dN - dC) + max(0.0, dW - dC)) / max(0.4, dC);
-      let rimMask = smoothstep(0.025, 0.14, rimDelta);
-      var rimTint = vec3<f32>(1.0, 0.93, 0.76);
-      if (celRimTintCode == 1u) { rimTint = vec3<f32>(0.56, 0.94, 1.0); }
-      else if (celRimTintCode == 2u) { rimTint = vec3<f32>(1.0, 0.72, 0.88); }
-      else if (celRimTintCode == 3u) { rimTint = vec3<f32>(1.0, 0.84, 0.36); }
-      celRgb = clamp(celRgb + rimTint * (rimMask * celRimInt), vec3<f32>(0.0), vec3<f32>(1.0));
-      let edgeDelta = max(abs(dN - dS), abs(dW - dE)) / max(0.4, dC);
-      let inkMask = smoothstep(0.045, 0.18, edgeDelta);
-      celRgb = celRgb * (1.0 - inkMask * celInk * 0.85);
-      srgb = mix(srgb, celRgb, celBlend);
+      srgb = stageCelShade3D(srgb, dC, dN, dS, dW, dE, vec3<f32>(celBands, celSoft, celRimInt), stageCelRimTint3D(f32(celRimTintCode)), celInk, celBlend);
     }
   }
 
@@ -19151,6 +20503,7 @@ fn fsToneMapSrgb(@builtin(position) fragPos: vec4<f32>) -> @location(0) vec4<f32
 }
 `;
 // src/pbr3d/webgpu-renderer.ts
+const WGSL_SHARED_LINE_MARKER_3D = "//#line 1";
 async function createWebGpuPbrRenderer(options = {}) {
 	var _options$device, _options$format;
 	let ownedHandle = null;
@@ -19216,7 +20569,7 @@ function createWebGpuPbrRendererSync(device, outFormat, backend, ownedHandle, op
 			reportGpuDiag("device-lost", String((info === null || info === void 0 ? void 0 : info.message) || (info === null || info === void 0 ? void 0 : info.reason) || "GPUDevice lost"));
 		}).catch(() => {});
 	} catch {}
-	const checkShaderCompilation = (mod, label) => {
+	const checkShaderCompilation = (mod, label, code) => {
 		try {
 			var _mod$getCompilationIn;
 			const p = mod === null || mod === void 0 || (_mod$getCompilationIn = mod.getCompilationInfo) === null || _mod$getCompilationIn === void 0 ? void 0 : _mod$getCompilationIn.call(mod);
@@ -19226,8 +20579,11 @@ function createWebGpuPbrRendererSync(device, outFormat, backend, ownedHandle, op
 				for (let i = 0; i < msgs.length; i++) {
 					const m = msgs[i];
 					if (m && m.type === "error") {
-						var _m$lineNum, _m$linePos, _m$message;
-						reportGpuDiag("pipeline", `${label}:${(_m$lineNum = m.lineNum) !== null && _m$lineNum !== void 0 ? _m$lineNum : 0}:${(_m$linePos = m.linePos) !== null && _m$linePos !== void 0 ? _m$linePos : 0} ${(_m$message = m.message) !== null && _m$message !== void 0 ? _m$message : ""}`, label);
+						var _m$lineNum, _m$lineNum2, _m$linePos, _m$message;
+						const marker = code ? code.indexOf(WGSL_SHARED_LINE_MARKER_3D) : -1;
+						const userLine = marker >= 0 ? ((_m$lineNum = m.lineNum) !== null && _m$lineNum !== void 0 ? _m$lineNum : 0) - code.slice(0, marker).split("\n").length : 0;
+						const where = userLine > 0 ? `line ${userLine} of the shared source` : `${(_m$lineNum2 = m.lineNum) !== null && _m$lineNum2 !== void 0 ? _m$lineNum2 : 0}:${(_m$linePos = m.linePos) !== null && _m$linePos !== void 0 ? _m$linePos : 0}`;
+						reportGpuDiag("pipeline", `${label}:${where} ${(_m$message = m.message) !== null && _m$message !== void 0 ? _m$message : ""}`, label);
 					}
 				}
 			}).catch(() => {});
@@ -19710,6 +21066,11 @@ function createWebGpuPbrRendererSync(device, outFormat, backend, ownedHandle, op
 			binding: 2,
 			visibility: 2,
 			sampler: { type: "filtering" }
+		},
+		{
+			binding: 3,
+			visibility: 2,
+			texture: { sampleType: "float" }
 		}
 	] });
 	const pipeLayout = device.createPipelineLayout({ bindGroupLayouts: [frameBgl, meshBgl] });
@@ -22762,7 +24123,9 @@ fn fsTaaSharpen(in: TaaVsOut) -> @location(0) vec4<f32> {
 		const modKey = `${(_mat$vertexWgsl = mat.vertexWgsl) !== null && _mat$vertexWgsl !== void 0 ? _mat$vertexWgsl : ""}\0${mat.fragmentWgsl}`;
 		let mod = customShaderModules.get(modKey);
 		if (!mod) {
-			mod = device.createShaderModule({ code: buildCustomShaderWgsl(mat) });
+			const code = buildCustomShaderWgsl(mat);
+			mod = device.createShaderModule({ code });
+			if (code.includes(WGSL_SHARED_LINE_MARKER_3D)) checkShaderCompilation(mod, "ShaderMaterial3D", code);
 			customShaderModules.set(modKey, mod);
 		}
 		const pKey = passKind === "color" ? `${modKey}\0c:${instanced ? 1 : 0}:${mat.vertexEntryPoint}:${mat.instancedVertexEntryPoint}:${mat.fragmentEntryPoint}:${mat.blendMode}:${mat.cullMode}:${mat.depthWrite ? 1 : 0}:${mat.depthTest ? 1 : 0}` : `${modKey}\0${passKind}:${instanced ? 1 : 0}`;
@@ -23194,13 +24557,16 @@ struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
 		}
 		return pipeFxaa;
 	};
+	let warnedPassWithoutWgsl = false;
 	const getCustomPostPipeline = (pass) => {
 		const key = `${pass.fragmentEntryPoint}\0${pass.fragmentWgsl}`;
 		let pipe = postPassPipelines.get(key);
 		if (!pipe) {
 			let mod = postPassModules.get(key);
 			if (!mod) {
-				mod = device.createShaderModule({ code: buildPostProcessWgsl(pass) });
+				const code = buildPostProcessWgsl(pass);
+				mod = device.createShaderModule({ code });
+				checkShaderCompilation(mod, `post-process pass '${pass.name}'`, code);
 				postPassModules.set(key, mod);
 			}
 			pipe = device.createRenderPipeline({
@@ -23904,7 +25270,7 @@ struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
 		extractFrustumPlanes3D(outPlanes, outVp);
 	}
 	function submitFrame(scene, camera, dstView, copyToStaging, dstFormat = outFormat) {
-		var _scene$postProcessing, _scene$shadows, _scene$shadows$cascad, _scene$shadows2, _scene$shadows$cascad2, _scene$shadows3, _scene$postProcessing2, _scene$exposure, _scene$horizonColor, _scene$environmentInt, _scene$floor, _scene$floor$y, _scene$floor2, _scene$floor$gridSpac, _scene$floor3, _scene$floor$gridOpac, _scene$floor4, _scene$floor$baseColo, _scene$floor5, _scene$floor$gridColo, _scene$floor6, _scene$shadows$bias, _scene$shadows4, _scene$shadows$darkne, _scene$shadows5, _scene$sky$sunGlow, _scene$sky, _scene$sky$sunCosineR, _scene$sky2, _scene$pointLights2, _scene$spotLights, _scene$bloom$intensit, _scene$bloom, _scene$bloom2, _scene$bloom$threshol, _scene$bloom3, _scene$bloom$knee, _scene$bloom4, _scene$bloom$radius, _scene$bloom5, _scene$bloom$anamorph, _scene$bloom6, _scene$bloom7, _scene$postProcessing3, _halOpts$intensity, _scene$postProcessing4, _crtOpts$pixelSize, _crtOpts$scanlineInte, _crtOpts$phosphorMask, _scene$postProcessing5, _xhOpts$inkStrength, _scene$timeSec2, _pp$ssao$intensity, _pp$ssao, _pp$ssao2, _pp$ssao3, _pp$ssao$multiBounce, _pp$ssao4, _pp$ssao5, _pp$ssao$radius, _pp$ssao6, _pp$ssao$bias, _pp$ssao7, _scene$environmentBac, _scene$environmentRot, _cg$contrast, _casOpts$intensity, _casOpts$clampLimit, _cg$saturation, _cbOpts$mode, _cbOpts$intensity, _cg$temperature, _dithOpts$levels, _dithOpts$strength, _dithOpts$scale, _cg$tint, _duoOpts$mode, _duoOpts$intensity, _duoOpts$silverRetent, _ref9, _pp$toneMapping, _cg$gamma, _cg$lutIntensity, _vig$intensity, _vig$smoothness, _ld$k, _ld$k2, _ld$scale, _dof$maxBlur, _dof$focusRange, _dof$inFocusDeadband, _dof$highlightGain, _ssr$intensity, _ssr$maxDistance, _ssr$thickness, _ssr$steps, _ssr$fresnelExponent, _ssr$roughnessBlur, _htOpts$blend, _sgOpts$blend, _wbOpts$blend, _tvOpts$blend, _rlOpts$blend, _wsOpts$intensity, _caOpts$intensity, _caOpts$radialPower, _tsOpts$blurRadiusPx, _ssgiOpts$intensity, _pp$contactShadows, _scene$shadows6, _csOpts$intensity, _csOpts$maxDistance, _csOpts$thickness, _csOpts$steps, _slOpts$blend, _slOpts$intensity, _grOpts$intensity, _ref11, _grOpts$sunDirection, _grOpts$decay, _grOpts$steps, _grOpts$skyThreshold, _ref12, _grOpts$color, _hhOpts$blend, _hhOpts$intensity, _scene$rectAreaLights, _fgOpts$intensity, _fgOpts$luminanceResp, _kuwOpts$radiusPx, _kuwOpts$blend, _celOpts$blend, _ref13, _skyOpts$sunDirection, _skyOpts$rayleigh, _skyOpts$turbidity, _skyOpts$mieCoefficie, _skyOpts$mieDirection, _skyOpts$groundColor, _clOpts$coverage, _stOpts$intensity, _scene$ambientShInten, _pv$intensity, _outOpts$inkStrength, _mbOpts$intensity, _mbOpts$shutterAngleD, _pp$fxaa;
+		var _scene$postProcessing, _scene$shadows, _scene$shadows$cascad, _scene$shadows2, _scene$shadows$cascad2, _scene$shadows3, _scene$postProcessing2, _scene$exposure, _scene$horizonColor, _scene$environmentInt, _scene$floor, _scene$floor$y, _scene$floor2, _scene$floor$gridSpac, _scene$floor3, _scene$floor$gridOpac, _scene$floor4, _scene$floor$baseColo, _scene$floor5, _scene$floor$gridColo, _scene$floor6, _scene$shadows$bias, _scene$shadows4, _scene$shadows$darkne, _scene$shadows5, _scene$sky$sunGlow, _scene$sky, _scene$sky$sunCosineR, _scene$sky2, _scene$pointLights2, _scene$spotLights, _scene$bloom$intensit, _scene$bloom, _scene$bloom2, _scene$bloom$threshol, _scene$bloom3, _scene$bloom$knee, _scene$bloom4, _scene$bloom$radius, _scene$bloom5, _scene$bloom$anamorph, _scene$bloom6, _scene$bloom7, _scene$postProcessing3, _halOpts$intensity, _scene$postProcessing4, _crtOpts$pixelSize, _crtOpts$scanlineInte, _crtOpts$phosphorMask, _scene$postProcessing5, _xhOpts$inkStrength, _scene$timeSec2, _pp$ssao$intensity, _pp$ssao, _pp$ssao2, _pp$ssao3, _pp$ssao$multiBounce, _pp$ssao4, _pp$ssao5, _pp$ssao$radius, _pp$ssao6, _pp$ssao$bias, _pp$ssao7, _scene$environmentBac, _scene$environmentRot, _cg$contrast, _casOpts$intensity, _casOpts$clampLimit, _cg$saturation, _cbOpts$mode, _cbOpts$intensity, _cg$temperature, _dithOpts$levels, _dithOpts$strength, _dithOpts$scale, _cg$tint, _duoOpts$mode, _duoOpts$intensity, _duoOpts$silverRetent, _ref9, _pp$toneMapping, _TONE_MAPPING_MODE_CO, _cg$gamma, _cg$lutIntensity, _vig$intensity, _vig$smoothness, _ld$k, _ld$k2, _ld$scale, _dof$maxBlur, _dof$focusRange, _dof$inFocusDeadband, _dof$highlightGain, _ssr$intensity, _ssr$maxDistance, _ssr$thickness, _ssr$steps, _ssr$fresnelExponent, _ssr$roughnessBlur, _htOpts$blend, _sgOpts$blend, _wbOpts$blend, _tvOpts$blend, _rlOpts$blend, _wsOpts$intensity, _caOpts$intensity, _caOpts$radialPower, _tsOpts$blurRadiusPx, _ssgiOpts$intensity, _pp$contactShadows, _scene$shadows6, _csOpts$intensity, _csOpts$maxDistance, _csOpts$thickness, _csOpts$steps, _slOpts$blend, _slOpts$intensity, _grOpts$intensity, _ref11, _grOpts$sunDirection, _grOpts$decay, _grOpts$steps, _grOpts$skyThreshold, _ref12, _grOpts$color, _hhOpts$blend, _hhOpts$intensity, _scene$rectAreaLights, _fgOpts$intensity, _fgOpts$luminanceResp, _kuwOpts$radiusPx, _kuwOpts$blend, _scene$timeSec3, _stOpts$intensity, _scene$ambientShInten, _scene$environmentInt2, _pv$intensity, _outOpts$inkStrength, _mbOpts$intensity, _mbOpts$shutterAngleD, _pp$fxaa;
 		frameSeq++;
 		activeTargetAttachmentView = dstView;
 		scene.updateWorldMatrix();
@@ -24069,12 +25435,10 @@ struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
 			const pl = (_scene$pointLights = scene.pointLights) === null || _scene$pointLights === void 0 ? void 0 : _scene$pointLights[pi];
 			const off = 104 + pi * 8;
 			if (pl && pl.intensity > .001) {
-				var _pl$range;
-				const r = Math.max(.25, (_pl$range = pl.range) !== null && _pl$range !== void 0 ? _pl$range : 16);
 				fullFrameFloats[off + 0] = pl.position[0];
 				fullFrameFloats[off + 1] = pl.position[1];
 				fullFrameFloats[off + 2] = pl.position[2];
-				fullFrameFloats[off + 3] = 1 / (r * r);
+				fullFrameFloats[off + 3] = resolvePunctualLightRange3D(pl.range, "point").invRange2;
 				const pc = colorToLinearRgb(pl.color);
 				fullFrameFloats[off + 4] = pc[0] * pl.intensity;
 				fullFrameFloats[off + 5] = pc[1] * pl.intensity;
@@ -24089,16 +25453,14 @@ struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
 		const focusX = camera.target[0], focusY = camera.target[1], focusZ = camera.target[2];
 		const pts = (_scene$pointLights2 = scene.pointLights) !== null && _scene$pointLights2 !== void 0 ? _scene$pointLights2 : [];
 		for (let i = 0; i < pts.length; i++) {
-			var _pl$range2;
 			const pl = pts[i];
 			if (!pl || !(pl.intensity > .001)) continue;
 			totalPunctualLights++;
-			const r = Math.max(.25, (_pl$range2 = pl.range) !== null && _pl$range2 !== void 0 ? _pl$range2 : 16);
+			const { range: r, invRange2: invR2 } = resolvePunctualLightRange3D(pl.range, "point");
 			if (!testSphereFrustum3D(camFrustumPlanes, pl.position[0], pl.position[1], pl.position[2], r)) {
 				culledPunctualLights++;
 				continue;
 			}
-			const invR2 = 1 / (r * r);
 			const pc = colorToLinearRgb(pl.color);
 			const dxF = pl.position[0] - focusX;
 			const dyF = pl.position[1] - focusY;
@@ -24122,18 +25484,16 @@ struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
 		}
 		const spots = (_scene$spotLights = scene.spotLights) !== null && _scene$spotLights !== void 0 ? _scene$spotLights : [];
 		for (let i = 0; i < spots.length; i++) {
-			var _sl$range, _sl$outerConeAngle, _sl$innerConeAngle;
 			const sl = spots[i];
 			if (!sl || !(sl.intensity > .001)) continue;
 			totalPunctualLights++;
-			const r = Math.max(.25, (_sl$range = sl.range) !== null && _sl$range !== void 0 ? _sl$range : 28);
+			const { range: r, invRange2: invR2 } = resolvePunctualLightRange3D(sl.range, "spot");
 			const dir = sl.direction;
 			const dl = Math.hypot(dir[0], dir[1], dir[2]);
 			const ndx = dl > 1e-6 ? dir[0] / dl : 0;
 			const ndy = dl > 1e-6 ? dir[1] / dl : -1;
 			const ndz = dl > 1e-6 ? dir[2] / dl : 0;
-			const outer = Math.max(.02, Math.min(Math.PI - .01, (_sl$outerConeAngle = sl.outerConeAngle) !== null && _sl$outerConeAngle !== void 0 ? _sl$outerConeAngle : .58));
-			const cosOuter = Math.cos(outer);
+			const { outerAngle: outer, cosInner, cosOuter } = resolveSpotLightCone3D(sl.innerConeAngle, sl.outerConeAngle);
 			let bcx = sl.position[0], bcy = sl.position[1], bcz = sl.position[2], br = r;
 			if (outer < Math.PI * .25) {
 				const dAxis = r / (2 * cosOuter);
@@ -24152,10 +25512,7 @@ struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
 				culledPunctualLights++;
 				continue;
 			}
-			const invR2 = 1 / (r * r);
 			const sc = colorToLinearRgb(sl.color);
-			const inner = Math.max(0, Math.min(outer - .005, (_sl$innerConeAngle = sl.innerConeAngle) !== null && _sl$innerConeAngle !== void 0 ? _sl$innerConeAngle : .28));
-			const cosInner = Math.max(cosOuter + 1e-4, Math.cos(inner));
 			const dxF = sl.position[0] - focusX;
 			const dyF = sl.position[1] - focusY;
 			const dzF = sl.position[2] - focusZ;
@@ -24348,7 +25705,7 @@ struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
 			}
 		} else extFrameFloats[807] = rawTint;
 		const toneMappingMode = (_ref9 = (_pp$toneMapping = pp === null || pp === void 0 ? void 0 : pp.toneMapping) !== null && _pp$toneMapping !== void 0 ? _pp$toneMapping : cg === null || cg === void 0 ? void 0 : cg.toneMapping) !== null && _ref9 !== void 0 ? _ref9 : "aces";
-		const toneMappingCode = toneMappingMode === "agx" ? 1 : toneMappingMode === "neutral" ? 2 : toneMappingMode === "reinhard" ? 3 : toneMappingMode === "linear" ? 4 : 0;
+		const toneMappingCode = (_TONE_MAPPING_MODE_CO = TONE_MAPPING_MODE_CODES_3D[toneMappingMode]) !== null && _TONE_MAPPING_MODE_CO !== void 0 ? _TONE_MAPPING_MODE_CO : TONE_MAPPING_MODE_CODES_3D.aces;
 		const clampedGamma = Math.max(.2, Math.min(8, (_cg$gamma = cg === null || cg === void 0 ? void 0 : cg.gamma) !== null && _cg$gamma !== void 0 ? _cg$gamma : 1));
 		const lutIntensity = Math.max(0, Math.min(1, (_cg$lutIntensity = cg === null || cg === void 0 ? void 0 : cg.lutIntensity) !== null && _cg$lutIntensity !== void 0 ? _cg$lutIntensity : 1));
 		const resolvedLut = (cg === null || cg === void 0 ? void 0 : cg.lut) === void 0 || cg.lut === null ? null : typeof cg.lut === "string" ? getCachedCinemaLut3D(cg.lut) : cg.lut;
@@ -24413,44 +25770,24 @@ struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
 		const ssrFresnelExp = Math.max(0, (_ssr$fresnelExponent = ssr === null || ssr === void 0 ? void 0 : ssr.fresnelExponent) !== null && _ssr$fresnelExponent !== void 0 ? _ssr$fresnelExponent : 2.4);
 		const ssrRoughBlur = Math.max(0, Math.min(1, (_ssr$roughnessBlur = ssr === null || ssr === void 0 ? void 0 : ssr.roughnessBlur) !== null && _ssr$roughnessBlur !== void 0 ? _ssr$roughnessBlur : .22));
 		const ssrMaxY = typeof (ssr === null || ssr === void 0 ? void 0 : ssr.maxSurfaceY) === "number" ? ssr.maxSurfaceY : 1e6;
-		const fog = scene.fog;
-		let fogModeCode = 0;
-		let fogP1 = 0;
-		let fogP2 = 0;
-		let fogBaseY = 0;
+		const fogResolved = resolveSceneFog3D(scene.fog, scene.fogDensity);
+		const fogModeCode = fogResolved.modeCode;
+		const fogP1 = fogResolved.p1;
+		const fogP2 = fogResolved.p2;
+		const fogBaseY = fogResolved.baseHeight;
 		let fogColR = 0, fogColG = 0, fogColB = 0;
 		let fogColW = -1;
-		let fogMieInt = 0;
-		let fogMieExp = 8;
-		if (fog) {
-			if (fog.enabled === false || fog.mode === "none") fogModeCode = -1;
-			else {
-				var _fog$mode, _fog$maxOpacity, _fog$sunScatterIntens, _fog$sunScatterExpone;
-				const fm = (_fog$mode = fog.mode) !== null && _fog$mode !== void 0 ? _fog$mode : "exp2";
-				const maxOp = Math.max(0, Math.min(1, (_fog$maxOpacity = fog.maxOpacity) !== null && _fog$maxOpacity !== void 0 ? _fog$maxOpacity : 1));
-				if (fog.color !== void 0) {
-					const fc = colorToLinearRgb(fog.color);
-					fogColR = fc[0];
-					fogColG = fc[1];
-					fogColB = fc[2];
-					fogColW = maxOp;
-				} else fogColW = -maxOp;
-				fogMieInt = Math.max(0, (_fog$sunScatterIntens = fog.sunScatterIntensity) !== null && _fog$sunScatterIntens !== void 0 ? _fog$sunScatterIntens : .28);
-				fogMieExp = Math.max(1, (_fog$sunScatterExpone = fog.sunScatterExponent) !== null && _fog$sunScatterExpone !== void 0 ? _fog$sunScatterExpone : 8);
-				if (fm === "linear") {
-					var _fog$near, _fog$far;
-					fogModeCode = 1;
-					fogP1 = (_fog$near = fog.near) !== null && _fog$near !== void 0 ? _fog$near : 4;
-					fogP2 = Math.max(fogP1 + .01, (_fog$far = fog.far) !== null && _fog$far !== void 0 ? _fog$far : 42);
-				} else {
-					var _fog$density, _fog$heightFalloff, _fog$baseHeight;
-					fogModeCode = fm === "exp" ? 2 : fm === "exp2" ? 3 : 4;
-					fogP1 = Math.max(0, (_fog$density = fog.density) !== null && _fog$density !== void 0 ? _fog$density : .038);
-					fogP2 = Math.max(0, (_fog$heightFalloff = fog.heightFalloff) !== null && _fog$heightFalloff !== void 0 ? _fog$heightFalloff : fm === "height-exp" ? .35 : 0);
-					fogBaseY = (_fog$baseHeight = fog.baseHeight) !== null && _fog$baseHeight !== void 0 ? _fog$baseHeight : 0;
-				}
-			}
+		if (fogModeCode > 0) {
+			if (fogResolved.color !== null) {
+				const fc = colorToLinearRgb(fogResolved.color);
+				fogColR = fc[0];
+				fogColG = fc[1];
+				fogColB = fc[2];
+				fogColW = fogResolved.maxOpacity;
+			} else fogColW = -fogResolved.maxOpacity;
 		}
+		const fogMieInt = fogResolved.sunScatterIntensity;
+		const fogMieExp = fogResolved.sunScatterExponent;
 		const htOpts = pp === null || pp === void 0 ? void 0 : pp.halftone;
 		const htBlend = Math.max(0, Math.min(1, (_htOpts$blend = htOpts === null || htOpts === void 0 ? void 0 : htOpts.blend) !== null && _htOpts$blend !== void 0 ? _htOpts$blend : .88));
 		const halftoneActive = Boolean(htOpts !== void 0 && htOpts.enabled !== false && htBlend > 1e-4);
@@ -24742,21 +26079,13 @@ struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
 		const kuwRadPx = Math.max(.5, Math.min(8, (_kuwOpts$radiusPx = kuwOpts === null || kuwOpts === void 0 ? void 0 : kuwOpts.radiusPx) !== null && _kuwOpts$radiusPx !== void 0 ? _kuwOpts$radiusPx : 3.5));
 		const kuwBlend = Math.max(0, Math.min(1, (_kuwOpts$blend = kuwOpts === null || kuwOpts === void 0 ? void 0 : kuwOpts.blend) !== null && _kuwOpts$blend !== void 0 ? _kuwOpts$blend : 1));
 		const kuwaharaActive = Boolean(kuwOpts !== void 0 && kuwOpts.enabled !== false && kuwBlend > 1e-4 && kuwRadPx > .25);
-		const celOpts = pp === null || pp === void 0 ? void 0 : pp.celShade;
-		const celBlend = Math.max(0, Math.min(1, (_celOpts$blend = celOpts === null || celOpts === void 0 ? void 0 : celOpts.blend) !== null && _celOpts$blend !== void 0 ? _celOpts$blend : 1));
-		const celShadeActive = Boolean(celOpts !== void 0 && celOpts.enabled !== false && celBlend > 1e-4);
+		const celResolved = resolveCelShade3D(pp === null || pp === void 0 ? void 0 : pp.celShade);
+		const celShadeActive = celResolved.active;
 		let packedSkyThreshOrCel = grSkyThresh;
 		if (celShadeActive) {
-			var _celOpts$bands, _celOpts$softness, _celOpts$rimIntensity, _celOpts$rimTintPrese, _celOpts$inkStrength;
 			const skyQ = Math.max(0, Math.min(63, Math.round((grSkyThresh - 10) / 4)));
-			const bandsQ = Math.max(0, Math.min(7, Math.round((_celOpts$bands = celOpts === null || celOpts === void 0 ? void 0 : celOpts.bands) !== null && _celOpts$bands !== void 0 ? _celOpts$bands : 4) - 2));
-			const softQ = Math.max(0, Math.min(7, Math.round(Math.max(0, Math.min(1, (_celOpts$softness = celOpts === null || celOpts === void 0 ? void 0 : celOpts.softness) !== null && _celOpts$softness !== void 0 ? _celOpts$softness : .22)) * 7)));
-			const rimQ = Math.max(0, Math.min(7, Math.round(Math.max(0, Math.min(1.4, (_celOpts$rimIntensity = celOpts === null || celOpts === void 0 ? void 0 : celOpts.rimIntensity) !== null && _celOpts$rimIntensity !== void 0 ? _celOpts$rimIntensity : .55)) / .2)));
-			const rt = (_celOpts$rimTintPrese = celOpts === null || celOpts === void 0 ? void 0 : celOpts.rimTintPreset) !== null && _celOpts$rimTintPrese !== void 0 ? _celOpts$rimTintPrese : "warm-sun";
-			const rimTintCode = rt === "cool-cyan" ? 1 : rt === "sakura-pink" ? 2 : rt === "golden-halo" ? 3 : 0;
-			const inkQ = Math.max(0, Math.min(7, Math.round(Math.max(0, Math.min(1, (_celOpts$inkStrength = celOpts === null || celOpts === void 0 ? void 0 : celOpts.inkStrength) !== null && _celOpts$inkStrength !== void 0 ? _celOpts$inkStrength : .65)) * 7)));
-			const blendQ = Math.max(0, Math.min(7, Math.round(celBlend * 8) - 1));
-			packedSkyThreshOrCel = -(2 + skyQ + bandsQ * 64 + softQ * 512 + rimQ * 4096 + rimTintCode * 32768 + inkQ * 131072 + blendQ * 1048576);
+			const celSteps = celResolved.steps;
+			packedSkyThreshOrCel = -(2 + skyQ + celSteps.bands * 64 + celSteps.softness * 512 + celSteps.rimIntensity * 4096 + celResolved.rimTintCode * 32768 + celSteps.inkStrength * 131072 + celSteps.blend * 1048576);
 		}
 		extFrameFloats[848] = activeRectAreaLights;
 		extFrameFloats[849] = packedSkyThreshOrCel;
@@ -24808,45 +26137,35 @@ struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
 			extFrameFloats[991] = 0;
 		} else extFrameFloats.fill(0, 980, 992);
 		const skyOpts = scene.sky;
-		const physicalSkyActive = (skyOpts === null || skyOpts === void 0 ? void 0 : skyOpts.mode) === "physical";
-		const skySunRaw = (_ref13 = (_skyOpts$sunDirection = skyOpts === null || skyOpts === void 0 ? void 0 : skyOpts.sunDirection) !== null && _skyOpts$sunDirection !== void 0 ? _skyOpts$sunDirection : keyLight === null || keyLight === void 0 ? void 0 : keyLight.direction) !== null && _ref13 !== void 0 ? _ref13 : [
-			.48,
-			.78,
-			.42
-		];
-		const skySunLen = Math.hypot(skySunRaw[0], skySunRaw[1], skySunRaw[2]) || 1;
+		const skyResolved = resolvePhysicalSky3D(skyOpts, keyLight === null || keyLight === void 0 ? void 0 : keyLight.direction);
+		const physicalSkyActive = skyResolved.active;
 		extFrameFloats[992] = physicalSkyActive ? 1 : 0;
-		extFrameFloats[993] = Math.max(0, (_skyOpts$rayleigh = skyOpts === null || skyOpts === void 0 ? void 0 : skyOpts.rayleigh) !== null && _skyOpts$rayleigh !== void 0 ? _skyOpts$rayleigh : 1.15);
-		extFrameFloats[994] = Math.max(.5, (_skyOpts$turbidity = skyOpts === null || skyOpts === void 0 ? void 0 : skyOpts.turbidity) !== null && _skyOpts$turbidity !== void 0 ? _skyOpts$turbidity : 2.4);
-		extFrameFloats[995] = Math.max(0, (_skyOpts$mieCoefficie = skyOpts === null || skyOpts === void 0 ? void 0 : skyOpts.mieCoefficient) !== null && _skyOpts$mieCoefficie !== void 0 ? _skyOpts$mieCoefficie : .012);
-		extFrameFloats[996] = skySunRaw[0] / skySunLen;
-		extFrameFloats[997] = skySunRaw[1] / skySunLen;
-		extFrameFloats[998] = skySunRaw[2] / skySunLen;
-		extFrameFloats[999] = Math.max(0, Math.min(.985, (_skyOpts$mieDirection = skyOpts === null || skyOpts === void 0 ? void 0 : skyOpts.mieDirectionalG) !== null && _skyOpts$mieDirection !== void 0 ? _skyOpts$mieDirection : .82));
-		const skyGroundRgb = colorToLinearRgb((_skyOpts$groundColor = skyOpts === null || skyOpts === void 0 ? void 0 : skyOpts.groundColor) !== null && _skyOpts$groundColor !== void 0 ? _skyOpts$groundColor : 1976635);
-		const clOpts = skyOpts === null || skyOpts === void 0 ? void 0 : skyOpts.clouds;
-		const cloudsActive = Boolean(clOpts === null || clOpts === void 0 ? void 0 : clOpts.enabled);
+		extFrameFloats[993] = skyResolved.rayleigh;
+		extFrameFloats[994] = skyResolved.turbidity;
+		extFrameFloats[995] = skyResolved.mieCoefficient;
+		extFrameFloats[996] = skyResolved.sunDirection[0];
+		extFrameFloats[997] = skyResolved.sunDirection[1];
+		extFrameFloats[998] = skyResolved.sunDirection[2];
+		extFrameFloats[999] = skyResolved.mieDirectionalG;
+		const skyGroundRgb = skyResolved.groundRgb;
+		const cloudsResolved = resolveSkyClouds3D(skyOpts === null || skyOpts === void 0 ? void 0 : skyOpts.clouds, (_scene$timeSec3 = scene.timeSec) !== null && _scene$timeSec3 !== void 0 ? _scene$timeSec3 : 0);
+		const cloudsActive = cloudsResolved.active;
 		extFrameFloats[1e3] = skyGroundRgb[0];
 		extFrameFloats[1001] = skyGroundRgb[1];
 		extFrameFloats[1002] = skyGroundRgb[2];
-		extFrameFloats[1003] = cloudsActive ? Math.max(0, Math.min(.98, (_clOpts$coverage = clOpts === null || clOpts === void 0 ? void 0 : clOpts.coverage) !== null && _clOpts$coverage !== void 0 ? _clOpts$coverage : .48)) : -1;
+		extFrameFloats[1003] = cloudsActive ? cloudsResolved.coverage : -1;
 		if (cloudsActive) {
-			var _scene$timeSec3, _clOpts$speed, _clOpts$color, _clOpts$shadowColor, _clOpts$density, _clOpts$altitude, _clOpts$windDirection, _clOpts$windDirection2, _clOpts$windDirection3, _clOpts$windDirection4, _clOpts$silverLining;
-			const tSky = (_scene$timeSec3 = scene.timeSec) !== null && _scene$timeSec3 !== void 0 ? _scene$timeSec3 : 0;
-			const clSpeed = (_clOpts$speed = clOpts === null || clOpts === void 0 ? void 0 : clOpts.speed) !== null && _clOpts$speed !== void 0 ? _clOpts$speed : 1;
-			const clLit = colorToLinearRgb((_clOpts$color = clOpts === null || clOpts === void 0 ? void 0 : clOpts.color) !== null && _clOpts$color !== void 0 ? _clOpts$color : 0xffffff);
-			const clSh = colorToLinearRgb((_clOpts$shadowColor = clOpts === null || clOpts === void 0 ? void 0 : clOpts.shadowColor) !== null && _clOpts$shadowColor !== void 0 ? _clOpts$shadowColor : 6583435);
-			extFrameFloats[1004] = Math.max(0, (_clOpts$density = clOpts === null || clOpts === void 0 ? void 0 : clOpts.density) !== null && _clOpts$density !== void 0 ? _clOpts$density : .92);
-			extFrameFloats[1005] = Math.max(40, (_clOpts$altitude = clOpts === null || clOpts === void 0 ? void 0 : clOpts.altitude) !== null && _clOpts$altitude !== void 0 ? _clOpts$altitude : 420);
-			extFrameFloats[1006] = ((_clOpts$windDirection = clOpts === null || clOpts === void 0 || (_clOpts$windDirection2 = clOpts.windDirection) === null || _clOpts$windDirection2 === void 0 ? void 0 : _clOpts$windDirection2[0]) !== null && _clOpts$windDirection !== void 0 ? _clOpts$windDirection : 1) * tSky * clSpeed * .035;
-			extFrameFloats[1007] = ((_clOpts$windDirection3 = clOpts === null || clOpts === void 0 || (_clOpts$windDirection4 = clOpts.windDirection) === null || _clOpts$windDirection4 === void 0 ? void 0 : _clOpts$windDirection4[1]) !== null && _clOpts$windDirection3 !== void 0 ? _clOpts$windDirection3 : .35) * tSky * clSpeed * .035;
-			extFrameFloats[1008] = clLit[0];
-			extFrameFloats[1009] = clLit[1];
-			extFrameFloats[1010] = clLit[2];
-			extFrameFloats[1011] = Math.max(0, (_clOpts$silverLining = clOpts === null || clOpts === void 0 ? void 0 : clOpts.silverLining) !== null && _clOpts$silverLining !== void 0 ? _clOpts$silverLining : .65);
-			extFrameFloats[1012] = clSh[0];
-			extFrameFloats[1013] = clSh[1];
-			extFrameFloats[1014] = clSh[2];
+			extFrameFloats[1004] = cloudsResolved.density;
+			extFrameFloats[1005] = cloudsResolved.altitude;
+			extFrameFloats[1006] = cloudsResolved.windOffset[0];
+			extFrameFloats[1007] = cloudsResolved.windOffset[1];
+			extFrameFloats[1008] = cloudsResolved.litRgb[0];
+			extFrameFloats[1009] = cloudsResolved.litRgb[1];
+			extFrameFloats[1010] = cloudsResolved.litRgb[2];
+			extFrameFloats[1011] = cloudsResolved.silverLining;
+			extFrameFloats[1012] = cloudsResolved.shadowRgb[0];
+			extFrameFloats[1013] = cloudsResolved.shadowRgb[1];
+			extFrameFloats[1014] = cloudsResolved.shadowRgb[2];
 			extFrameFloats[1015] = 0;
 		} else extFrameFloats.fill(0, 1004, 1016);
 		const stOpts = pp === null || pp === void 0 ? void 0 : pp.splitToning;
@@ -24873,17 +26192,27 @@ struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
 		const shArr = scene.ambientSh;
 		const shInt = Math.max(0, (_scene$ambientShInten = scene.ambientShIntensity) !== null && _scene$ambientShInten !== void 0 ? _scene$ambientShInten : 1);
 		const ambientShActive = Boolean(shArr && shArr.length >= 27 && shInt > 1e-4);
+		let diffuseSh = shArr;
+		let diffuseShInt = shInt;
+		let diffuseShActive = ambientShActive;
+		const envDiffuseInt = Math.max(0, (_scene$environmentInt2 = scene.environmentIntensity) !== null && _scene$environmentInt2 !== void 0 ? _scene$environmentInt2 : 1);
+		if (!ambientShActive && envEntry && scene.environmentMap && envDiffuseInt > 1e-4) {
+			var _scene$environmentRot2;
+			diffuseSh = getEnvironmentMapSh3D(scene.environmentMap, (_scene$environmentRot2 = scene.environmentRotation) !== null && _scene$environmentRot2 !== void 0 ? _scene$environmentRot2 : 0);
+			diffuseShInt = envDiffuseInt;
+			diffuseShActive = true;
+		}
 		const pv = scene.probeVolume;
 		const pvInt = Math.max(0, (_pv$intensity = pv === null || pv === void 0 ? void 0 : pv.intensity) !== null && _pv$intensity !== void 0 ? _pv$intensity : 1);
 		const probeVolumeActive = Boolean(pv && pv.cornersL1 && pv.cornersL1.length >= 128 && pvInt > 1e-4 && pv.boxMax[0] > pv.boxMin[0] + 1e-4 && pv.boxMax[1] > pv.boxMin[1] + 1e-4 && pv.boxMax[2] > pv.boxMin[2] + 1e-4);
-		if (ambientShActive || probeVolumeActive) {
-			if (ambientShActive && shArr) for (let bi = 0; bi < 9; bi++) {
+		if (diffuseShActive || probeVolumeActive) {
+			if (diffuseShActive && diffuseSh) for (let bi = 0; bi < 9; bi++) {
 				const dst = bi * 4;
 				const src = bi * 3;
-				giFrameFloats[dst + 0] = shArr[src + 0];
-				giFrameFloats[dst + 1] = shArr[src + 1];
-				giFrameFloats[dst + 2] = shArr[src + 2];
-				giFrameFloats[dst + 3] = bi === 0 ? shInt : 0;
+				giFrameFloats[dst + 0] = diffuseSh[src + 0];
+				giFrameFloats[dst + 1] = diffuseSh[src + 1];
+				giFrameFloats[dst + 2] = diffuseSh[src + 2];
+				giFrameFloats[dst + 3] = bi === 0 ? diffuseShInt : 0;
 			}
 			else giFrameFloats.fill(0, 0, 36);
 			if (probeVolumeActive && pv) {
@@ -26250,7 +27579,12 @@ struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
 		if (fxaaActive) activePostList.push("fxaa");
 		if (customPasses) for (let i = 0; i < customPasses.length; i++) {
 			const cp = customPasses[i];
-			if (cp && cp.enabled) activePostList.push(cp);
+			if (!cp || !cp.enabled) continue;
+			if (cp.fragmentWgsl && cp.fragmentWgsl.trim().length > 0) activePostList.push(cp);
+			else if (!warnedPassWithoutWgsl) {
+				warnedPassWithoutWgsl = true;
+				console.warn(`[stage] The post-process pass '${cp.name}' has no WGSL, so the webgpu backend skips it. Give it fragmentWgsl, or write it once with compileSharedPostShader3D of @holtjs/stage/shader3d.`);
+			}
 		}
 		const postPassCount = activePostList.length;
 		const customOrFxaaCount = activePostList.reduce((acc, it) => acc + (it === "motionBlur" || it === "taa" ? 0 : 1), 0);
@@ -26282,6 +27616,11 @@ struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
 					postCpuPool[base + 7] = 0;
 					if (item !== "fxaa") postCpuPool.set(item.uniforms, base + 8);
 					else postCpuPool.fill(0, base + 8, base + 24);
+					postCpuPool[base + 24] = camera.position[0];
+					postCpuPool[base + 25] = camera.position[1];
+					postCpuPool[base + 26] = camera.position[2];
+					postCpuPool[base + 27] = 0;
+					postCpuPool.set(unjitteredInvViewProjMat, base + 28);
 				}
 				device.queue.writeBuffer(postUboPool, 0, postCpuPool.subarray(0, postPassCount * floatsPerPostSlot));
 				uboUploads++;
@@ -26457,6 +27796,10 @@ struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
 					{
 						binding: 2,
 						resource: linearSampler
+					},
+					{
+						binding: 3,
+						resource: opaqueResolveView
 					}
 				]
 			});
@@ -30634,6 +31977,8 @@ uniform vec4 u_postParams;
 
 out vec4 fragColor;
 
+// Shared with the WebGPU backend and the CPU evaluator: see shared-tone-mapping.ts.
+${buildToneMappingShader3D("glsl")}
 void main() {
   float fade = clamp(v_color.x, 0.0, 1.0);
   if (fade <= 0.002) discard;
@@ -30678,7 +32023,7 @@ void main() {
     return;
   }
   vec3 c = hdr * u_postParams.x;
-  vec3 ldr = clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
+  vec3 ldr = stageToneMap3D(c, u_postParams.y);
   fragColor = vec4(pow(ldr, vec3(1.0 / 2.2)), alpha);
 }
 `;
@@ -31051,6 +32396,8 @@ float evalHexagonSdfGl2(vec2 pIn) {
   return max(dot(p, vec2(0.8660254, 0.5)), p.y);
 }
 
+// Shared with the WebGPU backend and the CPU evaluator: see shared-tone-mapping.ts.
+${buildToneMappingShader3D("glsl")}
 void main() {
   if (v_intensity <= 0.001) discard;
   float kindCode = v_flareMeta.x;
@@ -31112,7 +32459,7 @@ void main() {
     return;
   }
   vec3 c = safeHdr * u_postParams.x;
-  vec3 ldr = clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
+  vec3 ldr = stageToneMap3D(c, u_postParams.y);
   fragColor = vec4(pow(ldr, vec3(1.0 / 2.2)), alpha);
 }
 `;
@@ -31387,6 +32734,8 @@ function isRgbaFrameBlank3D(rgba, width, height, options = {}) {
 	}
 	return true;
 }
+/** Said once per process: an instanced mesh fed by a compute kernel is not drawn here. */
+let warnedGpuFedInstances = false;
 /**
 * Create a lightweight zero-GPU fallback `WebGpuDeviceLike` shim so apps/demos that construct custom buffers or
 * compute cullers before `createEngine({ device })` can seamlessly fall through into Stage's CPU 3D software fallback!
@@ -31472,6 +32821,84 @@ function toneMapRgbToSrgbBytes3D(lr, lg, lb, exposure, mode, outBytes) {
 	outBytes[0] = Math.max(0, Math.min(255, Math.round(Math.pow(mapped[0], 1 / 2.2) * 255)));
 	outBytes[1] = Math.max(0, Math.min(255, Math.round(Math.pow(mapped[1], 1 / 2.2) * 255)));
 	outBytes[2] = Math.max(0, Math.min(255, Math.round(Math.pow(mapped[2], 1 / 2.2) * 255)));
+}
+/**
+* Cut the triangles of an index range at the plane `clip w = nearW` in front of the camera. Returns `null` when no
+* triangle of the range crosses that plane (the usual case: nothing is copied). Otherwise returns the vertex array
+* with the new vertices appended (every float of a vertex is interpolated along the cut edge) and the triangles of the
+* range as a new index list: triangles in front unchanged, triangles behind dropped, crossing ones replaced by their
+* front part (one or two triangles, same winding).
+*/
+function clipIndexedTrianglesToNearPlane3D(vertices, stride, indices, firstIndex, indexCount, worldMatrix, viewProjection, nearW) {
+	const vCount = vertices.length / stride | 0;
+	const end = Math.min(indices.length, firstIndex + indexCount);
+	if (vCount <= 0 || end - firstIndex < 3) return null;
+	const v3 = viewProjection[3], v7 = viewProjection[7], v11 = viewProjection[11], v15 = viewProjection[15];
+	const a = v3 * worldMatrix[0] + v7 * worldMatrix[1] + v11 * worldMatrix[2] + v15 * worldMatrix[3];
+	const b = v3 * worldMatrix[4] + v7 * worldMatrix[5] + v11 * worldMatrix[6] + v15 * worldMatrix[7];
+	const c = v3 * worldMatrix[8] + v7 * worldMatrix[9] + v11 * worldMatrix[10] + v15 * worldMatrix[11];
+	const d = v3 * worldMatrix[12] + v7 * worldMatrix[13] + v11 * worldMatrix[14] + v15 * worldMatrix[15];
+	const wOf = (i) => {
+		const o = i * stride;
+		return a * vertices[o] + b * vertices[o + 1] + c * vertices[o + 2] + d;
+	};
+	let crossing = false;
+	for (let ii = firstIndex; ii + 2 < end; ii += 3) {
+		const i0 = indices[ii], i1 = indices[ii + 1], i2 = indices[ii + 2];
+		if (i0 >= vCount || i1 >= vCount || i2 >= vCount) continue;
+		const behind = (wOf(i0) < nearW ? 1 : 0) + (wOf(i1) < nearW ? 1 : 0) + (wOf(i2) < nearW ? 1 : 0);
+		if (behind === 1 || behind === 2) {
+			crossing = true;
+			break;
+		}
+	}
+	if (!crossing) return null;
+	const cutW = nearW * 1.01;
+	const outIndices = [];
+	const added = [];
+	const cutEdge = (from, to, wFrom, wTo) => {
+		const t = (cutW - wFrom) / (wTo - wFrom);
+		const fo = from * stride;
+		const to2 = to * stride;
+		for (let k = 0; k < stride; k++) added.push(vertices[fo + k] + (vertices[to2 + k] - vertices[fo + k]) * t);
+		return vCount + added.length / stride - 1;
+	};
+	const poly = [];
+	for (let ii = firstIndex; ii + 2 < end; ii += 3) {
+		const tri = [
+			indices[ii],
+			indices[ii + 1],
+			indices[ii + 2]
+		];
+		if (tri[0] >= vCount || tri[1] >= vCount || tri[2] >= vCount) continue;
+		const w = [
+			wOf(tri[0]),
+			wOf(tri[1]),
+			wOf(tri[2])
+		];
+		const behind = (w[0] < nearW ? 1 : 0) + (w[1] < nearW ? 1 : 0) + (w[2] < nearW ? 1 : 0);
+		if (behind === 3) continue;
+		if (behind === 0) {
+			outIndices.push(tri[0], tri[1], tri[2]);
+			continue;
+		}
+		poly.length = 0;
+		for (let e = 0; e < 3; e++) {
+			const cur = tri[e], next = tri[(e + 1) % 3];
+			const wc = w[e], wn = w[(e + 1) % 3];
+			const curIn = wc >= nearW, nextIn = wn >= nearW;
+			if (curIn) poly.push(cur);
+			if (curIn !== nextIn) poly.push(curIn ? cutEdge(next, cur, wn, wc) : cutEdge(cur, next, wc, wn));
+		}
+		for (let k = 1; k + 1 < poly.length; k++) outIndices.push(poly[0], poly[k], poly[k + 1]);
+	}
+	const outVertices = new Float32Array(vertices.length + added.length);
+	outVertices.set(vertices);
+	outVertices.set(added, vertices.length);
+	return {
+		vertices: outVertices,
+		indices: Uint32Array.from(outIndices)
+	};
 }
 /**
 * Zero-dependency Z-buffered pure-CPU 3D software fallback rasterizer (`@holtjs/stage/pbr3d`).
@@ -31668,16 +33095,14 @@ function renderScene3DFallbackRgba(scene, camera, width, height, out, options = 
 	}
 	const ptLights = [];
 	if (scene.pointLights) for (let i = 0; i < Math.min(6, scene.pointLights.length); i++) {
-		var _pl$range;
 		const pl = scene.pointLights[i];
 		if (!pl || pl.intensity <= .001) continue;
-		const rng = Math.max(.25, (_pl$range = pl.range) !== null && _pl$range !== void 0 ? _pl$range : 16);
 		const pc = colorToLinearRgb(pl.color);
 		ptLights.push({
 			px: pl.position[0],
 			py: pl.position[1],
 			pz: pl.position[2],
-			invR2: 1 / (rng * rng),
+			invR2: resolvePunctualLightRange3D(pl.range, "point").invRange2,
 			r: pc[0] * pl.intensity,
 			g: pc[1] * pl.intensity,
 			b: pc[2] * pl.intensity
@@ -31744,15 +33169,14 @@ function renderScene3DFallbackRgba(scene, camera, width, height, out, options = 
 			const P = ptLights[i];
 			let lx = P.px - wx, ly = P.py - wy, lz = P.pz - wz;
 			const d2 = lx * lx + ly * ly + lz * lz;
-			const att = Math.max(0, 1 - d2 * P.invR2);
-			if (att <= .005) continue;
+			const gain = evalPunctualLightFalloff3D(d2, P.invR2);
+			if (gain <= 0) continue;
 			const dl = Math.sqrt(d2) || 1;
 			lx /= dl;
 			ly /= dl;
 			lz /= dl;
 			const ndl = nx * lx + ny * ly + nz * lz;
 			if (ndl > 0) {
-				const gain = att * att / (1 + d2 * .18);
 				const kd = ndl * diffScale * gain / Math.PI;
 				let hx = lx + vx, hy = ly + vy, hz = lz + vz;
 				const hl = Math.hypot(hx, hy, hz) || 1;
@@ -32038,6 +33462,13 @@ function renderScene3DFallbackRgba(scene, camera, width, height, out, options = 
 		const isWaterShader = mat.isShaderMaterial3D && mat.vertexEntryPoint === "vsWaterMain";
 		const isVolConeShader = mat.isShaderMaterial3D && mat.vertexEntryPoint === "vsVolumetricConeMain";
 		if (mat.isShaderMaterial3D && !isWaterShader && !isVolConeShader && mat.vertexEntryPoint !== "vsCustomDefault") return;
+		const cut = clipIndexedTrianglesToNearPlane3D(verts, vStride, indices, firstIndex, indexCount, worldMatrix, vpMat, nearClipW);
+		if (cut) {
+			verts = cut.vertices;
+			indices = cut.indices;
+			firstIndex = 0;
+			indexCount = cut.indices.length;
+		}
 		const vCount = verts.length / vStride | 0;
 		if (vCount <= 0) return;
 		ensureVertScratch(vCount);
@@ -32422,6 +33853,10 @@ function renderScene3DFallbackRgba(scene, camera, width, height, out, options = 
 		} else if (node instanceof InstancedMesh3D && node.count > 0 && node.material.opacity > .002) {
 			const geom = node.geometry;
 			const cnt = Math.max(0, Math.min(node.capacity, node.count | 0));
+			if (node.gpuInstanceBuffer && !warnedGpuFedInstances) {
+				warnedGpuFedInstances = true;
+				console.warn("[stage] An instanced mesh takes its instances from a gpuInstanceBuffer, which only a WebGPU compute kernel can fill, so the software backend does not draw it. Check engine.backend === 'webgpu' before relying on compute, or give the instances on the CPU (setMatrixAt).");
+			}
 			if (!geom.gpuVertexBuffer && !node.gpuInstanceBuffer && geom.vertices.length >= 24 && geom.indices.length >= 3) {
 				var _node$material$shader;
 				const mats = node.instanceMatrices;
@@ -34632,6 +36067,8 @@ uniform vec4 u_postParams;
 
 out vec4 fragColor;
 
+// Shared with the WebGPU backend and the CPU evaluator: see shared-tone-mapping.ts.
+${buildToneMappingShader3D("glsl")}
 void main() {
   float alongPx = v_segMeta.x;
   float acrossPx = v_segMeta.y;
@@ -34669,7 +36106,7 @@ void main() {
     return;
   }
   vec3 c = hdr * u_postParams.x;
-  vec3 ldr = clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
+  vec3 ldr = stageToneMap3D(c, u_postParams.y);
   fragColor = vec4(pow(ldr, vec3(1.0 / 2.2)), outAlpha);
 }
 `;
@@ -64945,7 +66382,11 @@ const WEBGL2_SKY_FLOOR_FS_3D = `#version 300 es
 precision highp float;
 precision highp int;
 in vec2 v_ndc;
-out vec4 fragColor;
+layout(location = 0) out vec4 fragColor;
+// The distance from the camera to what the pixel shows, in meters: what the cel-shade outline reads (it lands in the
+// second scene target while cel shading is on, and nowhere otherwise). WebGPU keeps the same number in the alpha of
+// its scene target.
+layout(location = 1) out vec4 fragDist;
 
 uniform mat4 u_vp;
 uniform mat4 u_invVp;
@@ -64954,7 +66395,14 @@ uniform vec3 u_bgColor;
 uniform vec3 u_horizonColor;
 uniform vec3 u_sunDir;
 uniform vec4 u_skyParams;    // x: physSky (0/1), y: turbidity, z: rayleigh, w: timeSec
-uniform vec4 u_cloudParams;  // x: enabled (0/1), y: coverage, z: density, w: speed
+uniform vec4 u_skyScatter;   // x: rayleigh, y: turbidity, z: mieCoefficient, w: mieDirectionalG
+uniform vec4 u_skyDisc;      // x: sunGlow, y: sunCosineRadius
+uniform vec3 u_skyGround;    // linear groundColor
+uniform vec4 u_cloudParams;  // x: coverage (negative: no clouds), y: density, z: altitude, w: silverLining
+uniform vec2 u_cloudWind;    // how far the wind has moved the cloud field (x, z)
+uniform vec3 u_cloudSun;     // unit direction the clouds are lit from
+uniform vec3 u_cloudLit;     // linear clouds.color
+uniform vec3 u_cloudShadow;  // linear clouds.shadowColor
 uniform vec4 u_floorParams;  // x: enabled (0/1), y: floorY, z: spacing, w: gridOpacity
 uniform vec3 u_floorBase;
 uniform vec3 u_floorGrid;
@@ -64970,6 +66418,8 @@ uniform sampler2D u_envMap;
 
 const float PI_SKY = 3.14159265359;
 
+// Shared with the WebGPU backend: see shared-fog.ts.
+${buildSkyGradientMixShader3D("glsl")}
 float evalIgnTriDitherSky(vec2 fragCoord) {
   float n0 = fract(52.9829189 * fract(dot(fragCoord, vec2(0.06711056, 0.00583715))));
   float n1 = fract(52.9829189 * fract(dot(fragCoord + vec2(5.588238), vec2(0.06711056, 0.00583715))));
@@ -64983,34 +66433,6 @@ vec3 sampleSkyEnvEquirect3D(vec3 dir, float rotRad, float lod) {
   float v = clamp(acos(clamp(d.y, -1.0, 1.0)) / PI_SKY, 0.002, 0.998);
   vec3 enc = textureLod(u_envMap, vec2(u, v), lod).rgb;
   return enc * enc * 16.0;
-}
-
-float hash21(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
-}
-
-float noise2(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
-    mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
-    u.y
-  );
-}
-
-float fbmClouds(vec2 p) {
-  float v = 0.0;
-  float a = 0.5;
-  for (int i = 0; i < 4; i++) {
-    v += a * noise2(p);
-    p = p * 2.03 + vec2(17.1, 31.7);
-    a *= 0.5;
-  }
-  return v;
 }
 
 float sampleFloorShadowVis3D(vec3 worldPos) {
@@ -65066,37 +66488,12 @@ float sampleFloorShadowVis3D(vec3 worldPos) {
   return 1.0 - mix(occFar, occNear, nearBlend);
 }
 
-vec3 applyToneMap3D(vec3 hdr, float mode) {
-  vec3 c = max(hdr, vec3(0.0));
-  if (mode < 0.5) {
-    // ACES Filmic
-    return clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
-  } else if (mode < 1.5) {
-    // AgX-inspired smooth highlight roll-off
-    vec3 x = c * 0.88;
-    vec3 mapped = (x * (2.35 * x + 0.06)) / (x * (2.28 * x + 0.68) + 0.16);
-    float luma = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
-    return clamp(mix(mapped, vec3(luma), 0.06), 0.0, 1.0);
-  } else if (mode < 2.5) {
-    // Khronos PBR Neutral
-    float startCompression = 0.8 - 0.04;
-    float desaturation = 0.15;
-    float x = min(c.r, min(c.g, c.b));
-    float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
-    c -= offset;
-    float peak = max(c.r, max(c.g, c.b));
-    if (peak < startCompression) return clamp(c, 0.0, 1.0);
-    float d = 1.0 - startCompression;
-    float newPeak = 1.0 - (d * d) / (peak + d - startCompression);
-    c *= newPeak / max(peak, 1e-5);
-    float g = 1.0 - 1.0 / (desaturation * (peak - newPeak) + 1.0);
-    return clamp(mix(c, vec3(newPeak), g), 0.0, 1.0);
-  } else if (mode < 3.5) {
-    return c / (1.0 + c);
-  }
-  return clamp(c, 0.0, 1.0);
-}
-
+// Shared with the WebGPU backend and the CPU evaluator: see shared-physical-sky.ts.
+${buildPhysicalSkyShader3D("glsl")}
+// Shared with the WebGPU backend and the CPU evaluator: see shared-clouds.ts.
+${buildSkyCloudsShader3D("glsl")}
+// Shared with the WebGPU backend and the CPU evaluator: see shared-tone-mapping.ts.
+${buildToneMappingShader3D("glsl")}
 void main() {
   vec4 pNear = u_invVp * vec4(v_ndc, -1.0, 1.0);
   vec4 pFar  = u_invVp * vec4(v_ndc,  1.0, 1.0);
@@ -65109,32 +66506,18 @@ void main() {
     col = sampleSkyEnvEquirect3D(rayDir, u_envBgParams.z, u_envBgParams.y) * u_envBgParams.w;
   } else if (u_skyParams.x > 0.5) {
     vec3 sunD = normalize(u_sunDir);
-    float upT = clamp(rayDir.y, -0.25, 1.0);
-    float rayleighK = clamp(u_skyParams.z * 0.45, 0.25, 2.2);
-    vec3 zenith = vec3(0.07, 0.20, 0.54) * rayleighK;
-    vec3 horiz  = mix(vec3(0.42, 0.58, 0.78), vec3(0.85, 0.64, 0.46), clamp((0.35 - sunD.y) * 1.6, 0.0, 1.0));
-    float hFactor = pow(1.0 - clamp(max(upT, 0.0), 0.0, 1.0), 3.1);
-    col = mix(zenith, horiz, hFactor);
-    if (rayDir.y < 0.0) {
-      col = mix(horiz, u_bgColor, clamp(-rayDir.y * 3.2, 0.0, 1.0));
-    }
-    float mu = max(dot(rayDir, sunD), 0.0);
-    col += vec3(1.0, 0.86, 0.62) * (pow(mu, 12.0) * 0.24 + pow(mu, 320.0) * 2.4);
+    col = stagePhysicalSky3D(rayDir, sunD, u_skyScatter.xyz, u_skyScatter.w, u_skyDisc.x, u_skyDisc.y, u_skyGround);
 
-    if (u_cloudParams.x > 0.5 && rayDir.y > 0.03) {
-      vec2 cloudUv = (rayDir.xz / (rayDir.y + 0.18)) * 0.9 + vec2(u_skyParams.w * u_cloudParams.w * 1.4, 0.0);
-      float n = fbmClouds(cloudUv);
-      float thresh = 1.0 - clamp(u_cloudParams.y, 0.05, 0.95);
-      float cMask = smoothstep(thresh - 0.12, thresh + 0.24, n) * smoothstep(0.03, 0.20, rayDir.y);
-      vec3 cloudLit = mix(vec3(0.62, 0.68, 0.78), vec3(1.08, 1.04, 0.98), 0.45 + 0.55 * clamp(sunD.y + 0.3, 0.0, 1.0));
-      col = mix(col, cloudLit, cMask * clamp(u_cloudParams.z, 0.1, 1.0) * 0.85);
-    }
   } else {
-    float tH = pow(1.0 - min(1.0, abs(rayDir.y)), 2.6);
-    col = mix(u_bgColor, u_horizonColor, tH);
+    col = mix(u_bgColor, u_horizonColor, stageSkyGradientMix3D(rayDir.y));
+  }
+  // Clouds over the sky or the gradient backdrop, not over an environment map shown as the background.
+  if (u_envBgParams.x <= 0.5) {
+    col = stageSkyClouds3D(col, rayDir, u_cloudSun, u_cloudParams.xyz, u_cloudWind.x, u_cloudWind.y, u_cloudLit, u_cloudShadow, u_cloudParams.w);
   }
 
   float outDepth = 0.999999;
+  float outDist = ${sharedFloatLiteral3D(85)};
   if (u_floorParams.x > 0.5 && rayDir.y < -0.0015) {
     float tF = (u_floorParams.y - u_camPos.y) / rayDir.y;
     if (tF > 0.04 && tF < 110.0) {
@@ -65143,6 +66526,7 @@ void main() {
       if (clip.w > 1e-4) {
         float ndcZ = clamp(clip.z / clip.w, -0.99999, 0.99998);
         outDepth = ndcZ * 0.5 + 0.5;
+        outDist = min(tF, ${sharedFloatLiteral3D(85)});
         vec2 coord = hitW.xz / max(0.05, u_floorParams.z);
         vec2 grid = abs(fract(coord - 0.5) - 0.5) / max(fwidth(coord), vec2(1e-4));
         float line = 1.0 - min(min(grid.x, grid.y), 1.0);
@@ -65156,6 +66540,7 @@ void main() {
   }
 
   gl_FragDepth = outDepth;
+  fragDist = vec4(outDist, 0.0, 0.0, 1.0);
   if (u_postParams.y < -1.5) {
     fragColor = vec4(sqrt(clamp(max(col, vec3(0.0)) * 0.0625, 0.0, 1.0)), 1.0);
     return;
@@ -65164,7 +66549,7 @@ void main() {
     fragColor = vec4(max(col, vec3(0.0)), 1.0);
     return;
   }
-  vec3 ldr = applyToneMap3D(col * u_postParams.x, u_postParams.y);
+  vec3 ldr = stageToneMap3D(col * u_postParams.x, u_postParams.y);
   if (u_postParams.z > 0.001) {
     float r2 = dot(v_ndc, v_ndc) * 0.5;
     float vig = 1.0 - u_postParams.z * smoothstep(0.25, 0.25 + max(0.08, u_postParams.w), r2);
@@ -65623,7 +67008,10 @@ in vec3 v_localNormal;
 in vec2 v_uv;
 in vec4 v_tint;
 
-out vec4 fragColor;
+layout(location = 0) out vec4 fragColor;
+layout(location = 1) out vec4 fragDist; // see main()
+uniform float u_distPass; // 0: opaque draws, 1: blended draws (see main())
+
 
 uniform vec3 u_camPos;
 uniform vec4 u_baseColorOp;      // rgb: linear albedo, a: opacity
@@ -65672,8 +67060,8 @@ uniform vec3 u_dirLightColors[4];
 
 uniform int u_ptLightCount;
 uniform vec4 u_ptLightPosInvR2[12];
-uniform vec3 u_ptLightColors[12];
-uniform vec4 u_ptLightSpotCone[12]; // xyz: spotDir * invAngleSpan, w: cosOuter (-2 = omnidirectional PointLight)
+uniform vec4 u_ptLightColors[12]; // xyz: colour * intensity, w: cosInner of a spot light
+uniform vec4 u_ptLightSpotCone[12]; // xyz: unit cone axis, w: cosOuter (-2 = a point light, no cone)
 
 uniform int u_areaLightCount;
 uniform vec4 u_areaLightPosRange[6];   // xyz: center, w: invRange2
@@ -65682,11 +67070,17 @@ uniform vec4 u_areaLightUpHalfH[6];    // xyz: upUnit * halfH, w: tubeHalfLen
 uniform vec3 u_areaLightColors[6];     // rgb: linearColor * intensity
 
 uniform vec3 u_ambientSh[9];
-uniform vec4 u_envParams;        // x: envIntensity (0 = off), y: maxEnvMip, z: envRotation, w: shIntensity
+uniform vec4 u_envParams;        // x: envIntensity (0 = off), y: maxEnvMip, z: envRotation, w: intensity of u_ambientSh (0 = none)
+uniform vec2 u_ambientParams;    // x: scene environmentIntensity, y: material envMapIntensity
 
-uniform vec4 u_fogParams;        // x: enabled (0/1), y: density, zw: unused
-uniform vec3 u_fogColor;
-uniform vec4 u_celParams;        // x: enabled (0/1), y: bands, z: rimIntensity, w: blend
+uniform vec4 u_fogParams;        // x: mode (-1=off, 0=legacy density, 1=linear, 2=exp, 3=exp2, 4=height-exp), y: densityOrNear, z: heightFalloffOrFar, w: baseHeight
+uniform vec3 u_fogColor;         // the fog's own colour, or the horizon colour when it has none
+uniform vec4 u_fogExtra;         // x: legacy scene.fogDensity, y: maxOpacity, z: 1 = use u_fogColor as is, 0 = fade into the gradient backdrop
+uniform vec3 u_fogBgColor;       // scene.background, the other end of the gradient backdrop
+uniform vec3 u_backdropHorizon;  // scene.horizonColor: with u_fogBgColor, the gradient backdrop glossy surfaces mirror
+uniform vec4 u_backdropSky;      // physical sky: xyz = unit vector to the sun, w = 1 when the physical sky is on
+uniform vec4 u_backdropScatter;  // physical sky: x = rayleigh, y = turbidity, z = mieCoefficient, w = mieDirectionalG
+uniform vec3 u_backdropGround;   // physical sky: linear groundColor
 uniform vec4 u_postParams;       // x: exposure, y: tmMode (0..4), z: vigIntensity, w: vigSmooth
 uniform vec2 u_viewportSize;
 
@@ -65698,21 +67092,18 @@ float evalIgnTriDitherGl2(vec2 fragCoord) {
   return (n0 - n1) * (1.0 / 255.0);
 }
 
+// Shared with the WebGPU backend and the CPU evaluator: see shared-sh-ambient.ts.
+${buildShAmbientShader3D("glsl")}
+// E(n) / pi of the ambientSh sky times its intensity: what a matte surface multiplies its albedo by.
 vec3 evalAmbientShGl2(vec3 n, float shMul) {
   if (shMul <= 0.0) return vec3(0.0);
-  vec3 irr =
-    u_ambientSh[0] * 0.8862269 +
-    u_ambientSh[1] * (1.0233267 * n.y) +
-    u_ambientSh[2] * (1.0233267 * n.z) +
-    u_ambientSh[3] * (1.0233267 * n.x) +
-    u_ambientSh[4] * (0.8580855 * n.x * n.y) +
-    u_ambientSh[5] * (0.8580855 * n.y * n.z) +
-    u_ambientSh[6] * (0.2477080 * (3.0 * n.z * n.z - 1.0)) +
-    u_ambientSh[7] * (0.8580855 * n.x * n.z) +
-    u_ambientSh[8] * (0.4290428 * (n.x * n.x - n.y * n.y));
-  return max(irr, vec3(0.0)) * shMul;
+  return stageShDiffuse3D(n, u_ambientSh[0], u_ambientSh[1], u_ambientSh[2], u_ambientSh[3], u_ambientSh[4], u_ambientSh[5], u_ambientSh[6], u_ambientSh[7], u_ambientSh[8]) * shMul;
 }
 
+// Shared with the WebGPU backend and the CPU evaluator: see shared-ambient.ts.
+${buildAmbientShader3D("glsl")}
+// Shared with the WebGPU backend and the CPU evaluator: see shared-punctual-light.ts.
+${buildPunctualLightShader3D("glsl")}
 vec3 sampleEnvEquirectGl2(vec3 dir, float rotRad, float lod) {
   vec3 d = normalize(dir);
   float phi = atan(d.z, d.x) + rotRad;
@@ -65729,34 +67120,8 @@ vec3 sampleTerrainQuadrantLinearGl2(float qx, float qy, vec2 worldXz, float rep)
   return pow(max(raw, vec3(0.0)), vec3(2.2));
 }
 
-vec3 applyToneMap3D(vec3 hdr, float mode) {
-  vec3 c = max(hdr, vec3(0.0));
-  if (mode < 0.5) {
-    return clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
-  } else if (mode < 1.5) {
-    vec3 x = c * 0.88;
-    vec3 mapped = (x * (2.35 * x + 0.06)) / (x * (2.28 * x + 0.68) + 0.16);
-    float luma = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
-    return clamp(mix(mapped, vec3(luma), 0.06), 0.0, 1.0);
-  } else if (mode < 2.5) {
-    float startCompression = 0.76;
-    float desaturation = 0.15;
-    float x = min(c.r, min(c.g, c.b));
-    float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
-    c -= offset;
-    float peak = max(c.r, max(c.g, c.b));
-    if (peak < startCompression) return clamp(c, 0.0, 1.0);
-    float d = 1.0 - startCompression;
-    float newPeak = 1.0 - (d * d) / (peak + d - startCompression);
-    c *= newPeak / max(peak, 1e-5);
-    float g = 1.0 - 1.0 / (desaturation * (peak - newPeak) + 1.0);
-    return clamp(mix(c, vec3(newPeak), g), 0.0, 1.0);
-  } else if (mode < 3.5) {
-    return c / (1.0 + c);
-  }
-  return clamp(c, 0.0, 1.0);
-}
-
+// Shared with the WebGPU backend and the CPU evaluator: see shared-tone-mapping.ts.
+${buildToneMappingShader3D("glsl")}
 float distGGX(float ndh, float rough) {
   float a = rough * rough;
   float a2 = a * a;
@@ -65812,33 +67177,18 @@ vec3 evalThinFilmAiryGl2(float cosTheta1, vec3 baseF0, float filmIor, float thic
   return clamp(num / max(den, vec3(1e-4)), 0.0, 1.0);
 }
 
-float evalFogFactorGl2(vec3 worldPos, float camDist) {
-  // u_fogParams: x = mode (0=off, 1=linear, 2=exp, 3=exp2, 4=height-exp), y = densityOrNear, z = heightFalloffOrFar, w = baseHeight
-  float mode = u_fogParams.x;
-  if (mode < 0.5) return 0.0;
-  if (mode < 1.5) {
-    float nearD = u_fogParams.y;
-    float farD = max(nearD + 0.01, u_fogParams.z);
-    return clamp((camDist - nearD) / (farD - nearD), 0.0, 1.0);
-  }
-  float dens = max(0.0, u_fogParams.y);
-  if (mode < 2.5) {
-    return clamp(1.0 - exp(-dens * camDist), 0.0, 0.96);
-  }
-  if (mode < 3.5) {
-    float dc = dens * camDist;
-    return clamp(1.0 - exp(-dc * dc), 0.0, 0.96);
-  }
-  float k = max(1e-4, u_fogParams.z);
-  float h0 = u_fogParams.w;
-  float camTerm = exp(-clamp(k * (u_camPos.y - h0), -20.0, 20.0));
-  float dy = worldPos.y - u_camPos.y;
-  float kDy = k * dy;
-  float vertAvg = abs(kDy) < 1e-3 ? (1.0 - 0.5 * kDy) : ((1.0 - exp(-clamp(kDy, -20.0, 20.0))) / kDy);
-  float opticalDepth = max(0.0, dens * camDist * camTerm * max(0.0, vertAvg));
-  return clamp(1.0 - exp(-opticalDepth), 0.0, 0.96);
+// Shared with the WebGPU backend: see shared-fog.ts.
+${buildSkyGradientMixShader3D("glsl")}
+${buildFogFactorShader3D("glsl")}
+// Shared with the WebGPU backend and the CPU evaluator: see shared-physical-sky.ts and shared-ambient.ts.
+${buildPhysicalSkyShader3D("glsl")}
+${buildBackdropShader3D("glsl")}
+// S(d, roughness) of the default environment, not yet times environmentIntensity: a mirror shows the backdrop of
+// the picture, a rough surface receives the studio fill.
+vec3 defaultSpecularGl2(vec3 d, float roughness) {
+  vec3 backdrop = stageBackdrop3D(d, u_fogBgColor, u_backdropHorizon, u_backdropSky.w, u_backdropSky.xyz, u_backdropScatter.xyz, u_backdropScatter.w, u_backdropGround);
+  return stageDefaultSpecular3D(d, roughness, backdrop);
 }
-
 vec3 perturbNormalCotangent3D(vec3 N, vec3 worldPos, vec2 uv, vec3 mapN) {
   vec3 dp1 = dFdx(worldPos);
   vec3 dp2 = dFdy(worldPos);
@@ -65909,7 +67259,9 @@ float sampleMeshShadowVis3D(vec3 worldPos, vec3 N, vec3 L) {
   return 1.0 - mix(occFar, occNear, nearBlend);
 }
 
-void main() {
+// True once the pixel was shaded as glass (transmission).
+bool g_glassOut = false;
+void stageMeshColorGl2() {
   vec2 uv = v_uv * u_uvTransform.xy + u_uvTransform.zw;
   vec3 albedo = u_baseColorOp.rgb * v_tint.rgb;
   float alpha = u_baseColorOp.a * v_tint.a;
@@ -66130,33 +67482,33 @@ void main() {
       f0 = mix(f0, airy, clamp(u_iridescenceParams.x, 0.0, 1.0));
     }
     vec3 R = reflect(-V, N);
-    float domeUp = clamp(R.y * 0.5 + 0.5, 0.0, 1.0);
-
-    // L2 9-band Spherical Harmonics diffuse GI + Mipmapped Equirectangular HDR IBL (or studio hemisphere fallback)
-    float hemi = 0.5 + 0.5 * N.y;
-    vec3 diffIrr;
-    if (u_envParams.w > 0.0001) {
-      diffIrr = evalAmbientShGl2(N, u_envParams.w);
-    } else if (u_envParams.x > 0.0001) {
-      diffIrr = sampleEnvEquirectGl2(N, u_envParams.z, u_envParams.y) * (u_envParams.x * 0.52);
+    // Ambient light: diffuse D(n) and specular S(r, roughness) of one environment (shared-ambient.ts). The
+    // environment is the environment map, else the ambientSh sky, else the default environment. D comes from spherical
+    // harmonics: the renderer uploads those of ambientSh, else those of the environment map (u_envParams.w is their
+    // intensity); the studio has its own built in.
+    bool envMapActive = u_envParams.x > 0.0001;
+    bool shActive = u_envParams.w > 0.0001;
+    float ambientMul = u_ambientParams.y;
+    vec3 diffuseLight;
+    if (shActive) {
+      diffuseLight = evalAmbientShGl2(N, u_envParams.w);
     } else {
-      diffIrr = vec3(0.24 + 0.22 * hemi);
+      diffuseLight = stageStudioDiffuse3D(N) * u_ambientParams.x;
     }
-    vec3 kS_ibl = f0 + (max(vec3(1.0 - rough), f0) - f0) * pow(1.0 - ndv, 5.0);
-    vec3 kD_ibl = (vec3(1.0) - kS_ibl) * (1.0 - metal);
-    vec3 ambient = albedo * kD_ibl * diffIrr * ao;
-    if (u_envParams.x > 0.0001) {
-      float specLod = clamp(sqrt(rough) * u_envParams.y, 0.0, u_envParams.y);
-      vec3 envSpec = sampleEnvEquirectGl2(R, u_envParams.z, specLod) * u_envParams.x;
-      ambient += envSpec * (kS_ibl * (1.0 - rough * 0.42)) * ao;
-    } else if (metal > 0.08) {
-      float envMetal = (0.18 + 0.38 * domeUp) * metal * (1.15 - rough * 0.6) * ao;
-      ambient += albedo * envMetal;
+    vec3 specularLight;
+    if (envMapActive) {
+      specularLight = sampleEnvEquirectGl2(R, u_envParams.z, clamp(sqrt(rough) * u_envParams.y, 0.0, u_envParams.y)) * u_envParams.x;
+    } else if (shActive) {
+      specularLight = stageShSpecular3D(R, rough, u_ambientSh[0], u_ambientSh[1], u_ambientSh[2], u_ambientSh[3], u_ambientSh[4], u_ambientSh[5], u_ambientSh[6], u_ambientSh[7], u_ambientSh[8]) * u_envParams.w;
+    } else {
+      specularLight = defaultSpecularGl2(R, rough) * u_ambientParams.x;
     }
+    float specAo = stageSpecularOcclusion3D(ndv, ao, rough);
+    vec3 ambient = stageAmbient3D(albedo, f0, rough, metal, ndv, diffuseLight * (ambientMul * ao), specularLight * (ambientMul * specAo));
     float ccFres = (0.04 + 0.96 * pow(1.0 - ndv, 5.0)) * clearcoat;
-    vec3 coatEnvRad = u_envParams.x > 0.0001
+    vec3 coatEnvRad = envMapActive
       ? sampleEnvEquirectGl2(R, u_envParams.z, clamp(sqrt(ccRough) * u_envParams.y, 0.0, u_envParams.y)) * u_envParams.x
-      : vec3(0.10 + 0.24 * domeUp);
+      : defaultSpecularGl2(R, ccRough) * u_ambientParams.x;
     vec3 envCoat = coatEnvRad * ccFres * (1.0 - ccRough * 0.55) * ao;
     vec3 envSheen = u_sheenColor * (sheen * pow(1.0 - ndv, 4.2) * 0.16 * ao);
 
@@ -66177,11 +67529,6 @@ void main() {
       }
 
       float ndl = rawNdl;
-      if (u_celParams.x > 0.5) {
-        float bands = max(2.0, u_celParams.y);
-        float toon = floor(rawNdl * bands + 0.35) / bands;
-        ndl = mix(rawNdl, max(0.18, toon), u_celParams.w);
-      }
       vec3 H = normalize(V + L);
       float ndh = max(dot(N, H), 0.0);
       float vdh = max(dot(H, V), 0.0);
@@ -66211,25 +67558,18 @@ void main() {
       if (i >= u_ptLightCount) break;
       vec3 lVec = u_ptLightPosInvR2[i].xyz - v_worldPos;
       float d2 = dot(lVec, lVec);
-      float att = max(0.0, 1.0 - d2 * u_ptLightPosInvR2[i].w);
-      if (att <= 0.004) continue;
+      float gain = stagePunctualFalloff3D(d2, u_ptLightPosInvR2[i].w);
+      if (gain <= 0.0) continue;
       vec3 L = lVec / max(sqrt(d2), 1e-4);
-      float spotConeW = u_ptLightSpotCone[i].w;
-      float spotGain = 1.0;
-      if (spotConeW > -1.5) {
-        vec3 packedSpot = u_ptLightSpotCone[i].xyz;
-        float invConeSpan = length(packedSpot);
-        vec3 spotAxis = packedSpot / max(invConeSpan, 1e-4);
-        float cd = dot(spotAxis, -L);
-        float coneT = clamp((cd - spotConeW) * invConeSpan, 0.0, 1.0);
-        if (coneT <= 0.001) continue;
-        spotGain = coneT * coneT;
+      float cosOuter = u_ptLightSpotCone[i].w;
+      if (cosOuter > -1.25) {
+        gain *= stageSpotCone3D(dot(u_ptLightSpotCone[i].xyz, -L), u_ptLightColors[i].w, cosOuter);
+        if (gain <= 0.0) continue;
       }
       float cosNL = dot(N, L);
       float rawNdl = max(cosNL, 0.0);
       float wrapNdl = subsurface > 0.001 ? clamp((cosNL + 0.45 * subsurface) / (1.0 + 0.45 * subsurface), 0.0, 1.0) : rawNdl;
       if (wrapNdl <= 0.0 && rawNdl <= 0.0) continue;
-      float gain = ((att * att) / (1.0 + d2 * 0.16)) * spotGain;
       vec3 H = normalize(V + L);
       float ndh = max(dot(N, H), 0.0);
       float vdh = max(dot(H, V), 0.0);
@@ -66244,7 +67584,7 @@ void main() {
         ? (distGGX(ndh, ccRough) * geomSmith(ndv, nSafe, ccRough) * ccF) / max(4.0 * ndv * nSafe, 0.001)
         : 0.0;
       vec3 diffTerm = (kD * albedo / PI) * mix(rawNdl, wrapNdl, subsurface);
-      lo += ((diffTerm + spec * rawNdl) * (1.0 - ccF) + vec3(ccSpec * rawNdl)) * u_ptLightColors[i] * gain;
+      lo += ((diffTerm + spec * rawNdl) * (1.0 - ccF) + vec3(ccSpec * rawNdl)) * u_ptLightColors[i].xyz * gain;
     }
 
     for (int i = 0; i < 6; i++) {
@@ -66349,11 +67689,6 @@ void main() {
       }
     }
 
-    if (u_celParams.x > 0.5 && u_celParams.z > 0.01) {
-      float rim = pow(1.0 - ndv, 3.2) * max(0.0, N.y * 0.5 + 0.5);
-      lo += vec3(1.0, 0.92, 0.78) * (rim * u_celParams.z * 0.45 * u_celParams.w);
-    }
-
     if (u_specialMode == 2) {
       float fres = pow(1.0 - ndv, 4.0);
       lo += vec3(0.45, 0.68, 0.92) * fres * 0.55;
@@ -66405,7 +67740,11 @@ void main() {
     }
   }
 
-  float fogFactor = evalFogFactorGl2(v_worldPos, camDist);
+  float fogFactor = stageFogFactor3D(u_fogParams, u_fogExtra.x, u_fogExtra.y, camDist, u_camPos.y, v_worldPos.y);
+  vec3 fogTint = u_fogColor;
+  if (u_fogExtra.z < 0.5) {
+    fogTint = mix(u_fogBgColor, u_fogColor, stageSkyGradientMix3D(normalize(v_worldPos - u_camPos).y));
+  }
 
   // Two-pass screen-grab mipmapped physical Snell glass refraction + Beer-Lambert absorption + Cauchy RGB dispersion!
   if (u_transmissionParams.x > 0.01) {
@@ -66448,9 +67787,10 @@ void main() {
 
     // Separate surface specular reflection from diffuse body so clear glass stays crystal-bright without double-tonemapping!
     vec3 surfaceSpecHdr = max(hdr - albedo * 0.22, vec3(0.0)) * (0.55 + 0.55 * F);
+    g_glassOut = true;
     if (u_postParams.y < -0.5) {
       vec3 glassHdr = mix(hdr, bgDispLin * transmittance * (1.0 - F) + surfaceSpecHdr, transm);
-      if (fogFactor > 0.001) glassHdr = mix(glassHdr, u_fogColor, fogFactor);
+      if (fogFactor > 0.001) glassHdr = mix(glassHdr, fogTint, fogFactor);
       if (u_postParams.y < -1.5) {
         fragColor = vec4(sqrt(clamp(max(glassHdr, vec3(0.0)) * 0.0625, 0.0, 1.0)), alpha);
       } else {
@@ -66458,12 +67798,12 @@ void main() {
       }
       return;
     }
-    vec3 specLdr = applyToneMap3D(surfaceSpecHdr * u_postParams.x, u_postParams.y);
-    vec3 baseOpaqueLdr = applyToneMap3D(hdr * u_postParams.x, u_postParams.y);
+    vec3 specLdr = stageToneMap3D(surfaceSpecHdr * u_postParams.x, u_postParams.y);
+    vec3 baseOpaqueLdr = stageToneMap3D(hdr * u_postParams.x, u_postParams.y);
     vec3 transmittedLdr = bgDispLin * transmittance * (1.0 - F);
     vec3 glassLdr = clamp(mix(baseOpaqueLdr, transmittedLdr + specLdr, transm), 0.0, 1.0);
     if (fogFactor > 0.001) {
-      vec3 fogLdr = applyToneMap3D(u_fogColor * u_postParams.x, u_postParams.y);
+      vec3 fogLdr = stageToneMap3D(fogTint * u_postParams.x, u_postParams.y);
       glassLdr = mix(glassLdr, fogLdr, fogFactor);
     }
     if (u_postParams.z > 0.001) {
@@ -66477,7 +67817,7 @@ void main() {
   }
 
   if (fogFactor > 0.001) {
-    hdr = mix(hdr, u_fogColor, fogFactor);
+    hdr = mix(hdr, fogTint, fogFactor);
   }
 
   if (u_postParams.y < -1.5) {
@@ -66488,7 +67828,7 @@ void main() {
     fragColor = vec4(max(hdr, vec3(0.0)), alpha);
     return;
   }
-  vec3 ldr = applyToneMap3D(hdr * u_postParams.x, u_postParams.y);
+  vec3 ldr = stageToneMap3D(hdr * u_postParams.x, u_postParams.y);
   if (u_postParams.z > 0.001) {
     vec2 sNdc = (gl_FragCoord.xy / max(u_viewportSize, vec2(1.0))) * 2.0 - 1.0;
     float r2 = dot(sNdc, sNdc) * 0.5;
@@ -66496,6 +67836,18 @@ void main() {
   }
   vec3 srgbFinal = pow(max(ldr, vec3(0.0)), vec3(1.0 / 2.2)) + vec3(evalIgnTriDitherGl2(gl_FragCoord.xy));
   fragColor = vec4(clamp(srgbFinal, 0.0, 1.0), alpha);
+}
+
+void main() {
+  stageMeshColorGl2();
+  // The distance the cel-shade outline reads, as WebGPU keeps it in the alpha of its scene target: an opaque surface
+  // writes its distance from the camera; a see-through one is blended like its color with 1 in place of a distance
+  // (so a solid part of it reads as 1 m and a faint part leaves what is behind), and glass writes 1.
+  if (u_distPass > 0.5) {
+    fragDist = vec4(1.0, 0.0, 0.0, g_glassOut ? 1.0 : fragColor.a);
+  } else {
+    fragDist = vec4(length(u_camPos - v_worldPos), 0.0, 0.0, 1.0);
+  }
 }
 `;
 const WEBGL2_LINE_VS_3D = `#version 300 es
@@ -66517,6 +67869,8 @@ in vec4 v_color;
 uniform float u_opacity;
 uniform vec4 u_postParams;
 out vec4 fragColor;
+// Shared with the WebGPU backend and the CPU evaluator: see shared-tone-mapping.ts.
+${buildToneMappingShader3D("glsl")}
 void main() {
   float outA = clamp(v_color.a * u_opacity, 0.0, 1.0);
   if (u_postParams.y < -1.5) {
@@ -66528,7 +67882,7 @@ void main() {
     return;
   }
   vec3 c = max(v_color.rgb * u_postParams.x, vec3(0.0));
-  vec3 ldr = clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
+  vec3 ldr = stageToneMap3D(c, u_postParams.y);
   fragColor = vec4(pow(ldr, vec3(1.0 / 2.2)), outA);
 }
 `;
@@ -66711,8 +68065,9 @@ uniform vec3 u_horizonColor;
 uniform vec4 u_skyParams;    // x: physSky (0/1), y: turbidity, z: rayleigh, w: envIntensity
 uniform vec4 u_envParams;    // x: hasEnvMap (0/1), y: maxEnvMip, z: envRotation, w: unused
 uniform vec4 u_shadowParams; // x: shadowDarkness, y: shadowBias, z: shadowNormalBias, w: invShadowSize
-uniform vec4 u_fogParams;    // x: mode (0..4), y: densOrNear, z: falloffOrFar, w: baseHeight
+uniform vec4 u_fogParams;    // x: mode (-1=off, 0=legacy density, 1..4), y: densOrNear, z: falloffOrFar, w: baseHeight
 uniform vec3 u_fogColor;
+uniform vec4 u_fogExtra;     // x: legacy scene.fogDensity, y: maxOpacity
 uniform vec4 u_postParams;   // x: exposure, y: passTmCode, z: vigInt, w: vigSmooth
 
 uniform sampler2D u_grabColorTex;
@@ -66725,6 +68080,8 @@ out vec4 fragColor;
 
 const float WATER_PI = 3.14159265359;
 
+// Shared with the mesh shader and the WebGPU backend: see shared-fog.ts.
+${buildFogFactorShader3D("glsl")}
 float waterHash21Gl2(vec2 p) {
   vec2 q = fract(p * vec2(127.1, 311.7));
   float d = dot(q, q + 45.32);
@@ -66838,6 +68195,8 @@ float sampleWaterShadowVisGl2(vec3 worldPos) {
   return 1.0 - mix(occFar, occNear, nearBlend);
 }
 
+// Shared with the WebGPU backend and the CPU evaluator: see shared-tone-mapping.ts.
+${buildToneMappingShader3D("glsl")}
 void main() {
   vec3 shallowCol = u_waterParams[0].xyz;
   float baseOpacity = clamp(u_waterParams[0].w, 0.05, 1.0);
@@ -66968,25 +68327,8 @@ void main() {
   surfaceHdr = mix(surfaceHdr, foamLit, foamMask);
 
   // Seamless Scene.fog integration over ocean horizons
-  if (u_fogParams.x > 0.5) {
-    float fogFactor = 0.0;
-    if (u_fogParams.x < 1.5) {
-      float nearD = u_fogParams.y;
-      float farD = max(nearD + 0.01, u_fogParams.z);
-      fogFactor = clamp((waterDist - nearD) / (farD - nearD), 0.0, 1.0);
-    } else if (u_fogParams.x < 2.5) {
-      fogFactor = clamp(1.0 - exp(-max(0.0, u_fogParams.y) * waterDist), 0.0, 0.96);
-    } else if (u_fogParams.x < 3.5) {
-      float dc = max(0.0, u_fogParams.y) * waterDist;
-      fogFactor = clamp(1.0 - exp(-dc * dc), 0.0, 0.96);
-    } else {
-      float k = max(1e-4, u_fogParams.z);
-      float camTerm = exp(-clamp(k * (u_camPos.y - u_fogParams.w), -20.0, 20.0));
-      float kDy = k * (v_worldPos.y - u_camPos.y);
-      float vertAvg = abs(kDy) < 1e-3 ? (1.0 - 0.5 * kDy) : ((1.0 - exp(-clamp(kDy, -20.0, 20.0))) / kDy);
-      float optD = max(0.0, u_fogParams.y) * waterDist * camTerm * max(0.0, vertAvg);
-      fogFactor = clamp(1.0 - exp(-optD), 0.0, 0.96);
-    }
+  float fogFactor = stageFogFactor3D(u_fogParams, u_fogExtra.x, u_fogExtra.y, waterDist, u_camPos.y, v_worldPos.y);
+  if (fogFactor > 0.0) {
     surfaceHdr = mix(surfaceHdr, u_fogColor, fogFactor);
   }
 
@@ -67004,7 +68346,7 @@ void main() {
     return;
   }
   vec3 c = max(surfaceHdr * u_postParams.x, vec3(0.0));
-  vec3 ldr = clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
+  vec3 ldr = stageToneMap3D(c, u_postParams.y);
   fragColor = vec4(pow(ldr, vec3(1.0 / 2.2)), outAlpha);
 }
 `;
@@ -67053,6 +68395,8 @@ uniform vec4 u_postParams;
 
 out vec4 fragColor;
 
+// Shared with the WebGPU backend and the CPU evaluator: see shared-tone-mapping.ts.
+${buildToneMappingShader3D("glsl")}
 void main() {
   vec3 beamRgb = u_coneParams[0].xyz;
   float intensity = max(0.0, u_coneParams[0].w);
@@ -67115,7 +68459,7 @@ void main() {
     return;
   }
   vec3 c = hdrCol * u_postParams.x;
-  vec3 ldr = clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
+  vec3 ldr = stageToneMap3D(c, u_postParams.y);
   fragColor = vec4(pow(ldr, vec3(1.0 / 2.2)), outAlpha);
 }
 `;
@@ -67170,7 +68514,10 @@ in vec3 v_worldNormal;
 in vec2 v_uv;
 in vec4 v_color;
 
-out vec4 fragColor;
+layout(location = 0) out vec4 fragColor;
+// The distance from the camera in meters. An opaque material that assigns it is seen by what reads distances of the
+// scene (cel shading, a post-process pass); one that does not leaves there what was drawn behind it.
+layout(location = 1) out float stageFragDist;
 
 uniform mat4 u_vp;
 uniform mat4 u_invVp;
@@ -67187,13 +68534,15 @@ uniform sampler2D u_tex3;
 uniform sampler2D u_tex4;
 uniform sampler2D u_grabDepthTex;
 
+// Shared with the WebGPU backend and the CPU evaluator: see shared-tone-mapping.ts.
+${buildToneMappingShader3D("glsl")}
 vec4 stageEncodeHdrGl2(vec3 hdrRgb, float alpha) {
   vec3 h = max(hdrRgb, vec3(0.0));
   float a = clamp(alpha, 0.0, 1.0);
   if (u_postParams.y < -1.5) return vec4(sqrt(clamp(h * 0.0625, 0.0, 1.0)), a);
   if (u_postParams.y < -0.5) return vec4(h, a);
   vec3 c = h * u_postParams.x;
-  vec3 ldr = clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
+  vec3 ldr = stageToneMap3D(c, u_postParams.y);
   return vec4(pow(ldr, vec3(1.0 / 2.2)), a);
 }
 `;
@@ -67215,6 +68564,40 @@ function buildCustomWebGl2Shaders3D(mat) {
 		vsSrc,
 		fsSrc
 	};
+}
+const WEBGL2_POST_PASS_FS_PREAMBLE_3D = `#version 300 es
+precision highp float;
+precision highp int;
+
+in vec2 v_uv;
+out vec4 fragColor;
+
+uniform sampler2D u_inputTex;
+uniform sampler2D u_sceneDistTex;
+uniform sampler2D u_sceneDepthTex;
+uniform float u_sceneDistMode;   // 1: read u_sceneDistTex; 0: no float targets here, work the distance out from the depth buffer
+uniform vec4 u_viewport;         // xy = width, height; zw = 1/width, 1/height
+uniform float u_timeSec;
+uniform vec4 u_params[4];
+uniform vec3 u_camPos;
+uniform mat4 u_invVp;
+
+// The distance from the camera to what a pixel shows, in meters (the sky: ${sharedFloatLiteral3D(85)}); uv has its origin at the bottom left.
+float stageSceneDistanceGl2(vec2 uv) {
+  vec2 cuv = clamp(uv, vec2(0.0005), vec2(0.9995));
+  if (u_sceneDistMode > 0.5) return texture(u_sceneDistTex, cuv).r;
+  float z = texture(u_sceneDepthTex, cuv).r;
+  if (z >= 0.99985) return ${sharedFloatLiteral3D(85)};
+  vec4 wp = u_invVp * vec4(cuv * 2.0 - 1.0, z * 2.0 - 1.0, 1.0);
+  return length(wp.xyz / max(wp.w, 1e-6) - u_camPos);
+}
+`;
+/** The fragment shader of a custom post-process pass on WebGL2 (`PostProcessPass3D.fragmentGlsl`). */
+function buildPostPassWebGl2Shader3D(fragmentGlsl) {
+	const raw = fragmentGlsl.trim();
+	if (raw.startsWith("#version")) return raw;
+	if (/\bvoid\s+main\s*\(/.test(raw)) return `${WEBGL2_POST_PASS_FS_PREAMBLE_3D}\n${raw}`;
+	return `${WEBGL2_POST_PASS_FS_PREAMBLE_3D}\nvoid main() {\n${raw}\n}`;
 }
 const WEBGL2_DEPTH_AO_RAYS_FS_3D = `#version 300 es
 precision highp float;
@@ -67451,6 +68834,10 @@ uniform vec4 u_lutDomainMax;       // xyz: domainMax, w: unused
 uniform vec4 u_splitShadowParams;  // rgb: sRGB shadow tint, a: splitIntensity (0=off)
 uniform vec4 u_splitHighlightParams; // rgb: sRGB highlight tint, a: splitBalance (-1..1)
 uniform vec4 u_fxaaAndCasParams;   // x: fxaaEnabled (0/1), y: casIntensity (0=off), z: casClampLimit, w: unused
+uniform vec4 u_celShape;           // x: bands, y: softness, z: rimIntensity, w: blend (0 = cel shading off)
+uniform vec4 u_celInk;             // rgb: rim tint (display-referred), a: inkStrength
+uniform sampler2D u_celDistTex;    // the distance target the sky and mesh passes write while cel shading is on
+uniform float u_celDist;           // 1: read u_celDistTex; 0: no float targets here, work the distance out from the depth buffer
 out vec4 fragColor;
 
 float evalIgnCompositeGl2(vec2 fragCoord) {
@@ -67513,34 +68900,26 @@ float evalThinLensCocCompGl2(float dist) {
   return (delta >= 0.0 ? 1.0 : -1.0) * normCoc * maxB;
 }
 
-vec3 applyToneMapComp(vec3 hdr, float mode) {
-  vec3 c = max(hdr, vec3(0.0));
-  if (mode < 0.5) {
-    return clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
-  } else if (mode < 1.5) {
-    vec3 x = c * 0.88;
-    vec3 mapped = (x * (2.35 * x + 0.06)) / (x * (2.28 * x + 0.68) + 0.16);
-    float luma = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
-    return clamp(mix(mapped, vec3(luma), 0.06), 0.0, 1.0);
-  } else if (mode < 2.5) {
-    float startCompression = 0.76;
-    float desaturation = 0.15;
-    float x = min(c.r, min(c.g, c.b));
-    float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
-    c -= offset;
-    float peak = max(c.r, max(c.g, c.b));
-    if (peak < startCompression) return clamp(c, 0.0, 1.0);
-    float d = 1.0 - startCompression;
-    float newPeak = 1.0 - (d * d) / (peak + d - startCompression);
-    c *= newPeak / max(peak, 1e-5);
-    float g = 1.0 - 1.0 / (desaturation * (peak - newPeak) + 1.0);
-    return clamp(mix(c, vec3(newPeak), g), 0.0, 1.0);
-  } else if (mode < 3.5) {
-    return c / (1.0 + c);
-  }
-  return clamp(c, 0.0, 1.0);
+// Shared with the WebGPU backend and the CPU evaluator: see shared-cel-shade.ts.
+${buildCelShadeShader3D("glsl")}
+// The distance from the camera to what a pixel shows, in meters (the sky: ${sharedFloatLiteral3D(85)}): read from the distance target, which
+// holds what WebGPU keeps in the alpha of its scene target. Where float targets are missing there is no such target,
+// and the distance comes from the depth buffer, which see-through surfaces do not write: outlines then follow what is
+// behind them.
+float celDistanceGl2(vec2 uv) {
+  vec2 cuv = clamp(uv, vec2(0.0005), vec2(0.9995));
+  if (u_celDist > 0.5) return texture(u_celDistTex, cuv).r;
+  float z = texture(u_depthTex, cuv).r;
+  return z < 0.99985 ? length(reconstructWorldCompGl2(cuv, z) - u_camPos) : ${sharedFloatLiteral3D(85)};
 }
-
+// The distance ${sharedFloatLiteral3D(CEL_SHADE_TAP_PX_3D)} pixels away along stepUv (one pixel): a linear read halfway between the pixels 1 and 2 away, as
+// on WebGPU. A depth texture cannot be read with a linear filter here, so the fallback takes the mean of the two.
+float celTapGl2(vec2 uv, vec2 stepUv) {
+  if (u_celDist > 0.5) return texture(u_celDistTex, clamp(uv + stepUv * ${sharedFloatLiteral3D(CEL_SHADE_TAP_PX_3D)}, vec2(0.0005), vec2(0.9995))).r;
+  return 0.5 * (celDistanceGl2(uv + stepUv) + celDistanceGl2(uv + stepUv * 2.0));
+}
+// Shared with the WebGPU backend and the CPU evaluator: see shared-tone-mapping.ts.
+${buildToneMappingShader3D("glsl")}
 void main() {
   float hdrMode = u_hdrAndGamma.x;
   vec2 centered = v_uv - vec2(0.5);
@@ -67739,7 +69118,7 @@ void main() {
   }
 
   float invGamma = u_hdrAndGamma.y;
-  vec3 ldr = applyToneMapComp(sceneHdr * u_postParams.x, u_postParams.y);
+  vec3 ldr = stageToneMap3D(sceneHdr * u_postParams.x, u_postParams.y);
   vec3 srgb = pow(max(ldr, vec3(0.0)), vec3(invGamma));
 
   // 5. Zero-extra-pass Luma-Edge FXAA 3.11 + 5-Tap Headroom-Clamped Contrast-Adaptive Sharpening (CAS)
@@ -67749,12 +69128,12 @@ void main() {
     dofSharpGate = 1.0 - smoothstep(0.45, 2.25, abs(evalThinLensCocCompGl2(cDist)));
   }
   if (dofSharpGate > 0.02 && (u_fxaaAndCasParams.x > 0.5 || u_fxaaAndCasParams.y > 0.0005)) {
-    vec3 tapM = pow(max(applyToneMapComp(decodeHdrComp(texture(u_sceneTex, v_uv).rgb, hdrMode) * wbGain * u_postParams.x, u_postParams.y), vec3(0.0)), vec3(invGamma));
+    vec3 tapM = pow(max(stageToneMap3D(decodeHdrComp(texture(u_sceneTex, v_uv).rgb, hdrMode) * wbGain * u_postParams.x, u_postParams.y), vec3(0.0)), vec3(invGamma));
     if (u_fxaaAndCasParams.x > 0.5) {
-      vec3 rgbNW = pow(max(applyToneMapComp(decodeHdrComp(texture(u_sceneTex, clamp(v_uv + vec2(-u_texelSize.x, -u_texelSize.y), vec2(0.0005), vec2(0.9995))).rgb, hdrMode) * wbGain * u_postParams.x, u_postParams.y), vec3(0.0)), vec3(invGamma));
-      vec3 rgbNE = pow(max(applyToneMapComp(decodeHdrComp(texture(u_sceneTex, clamp(v_uv + vec2( u_texelSize.x, -u_texelSize.y), vec2(0.0005), vec2(0.9995))).rgb, hdrMode) * wbGain * u_postParams.x, u_postParams.y), vec3(0.0)), vec3(invGamma));
-      vec3 rgbSW = pow(max(applyToneMapComp(decodeHdrComp(texture(u_sceneTex, clamp(v_uv + vec2(-u_texelSize.x,  u_texelSize.y), vec2(0.0005), vec2(0.9995))).rgb, hdrMode) * wbGain * u_postParams.x, u_postParams.y), vec3(0.0)), vec3(invGamma));
-      vec3 rgbSE = pow(max(applyToneMapComp(decodeHdrComp(texture(u_sceneTex, clamp(v_uv + vec2( u_texelSize.x,  u_texelSize.y), vec2(0.0005), vec2(0.9995))).rgb, hdrMode) * wbGain * u_postParams.x, u_postParams.y), vec3(0.0)), vec3(invGamma));
+      vec3 rgbNW = pow(max(stageToneMap3D(decodeHdrComp(texture(u_sceneTex, clamp(v_uv + vec2(-u_texelSize.x, -u_texelSize.y), vec2(0.0005), vec2(0.9995))).rgb, hdrMode) * wbGain * u_postParams.x, u_postParams.y), vec3(0.0)), vec3(invGamma));
+      vec3 rgbNE = pow(max(stageToneMap3D(decodeHdrComp(texture(u_sceneTex, clamp(v_uv + vec2( u_texelSize.x, -u_texelSize.y), vec2(0.0005), vec2(0.9995))).rgb, hdrMode) * wbGain * u_postParams.x, u_postParams.y), vec3(0.0)), vec3(invGamma));
+      vec3 rgbSW = pow(max(stageToneMap3D(decodeHdrComp(texture(u_sceneTex, clamp(v_uv + vec2(-u_texelSize.x,  u_texelSize.y), vec2(0.0005), vec2(0.9995))).rgb, hdrMode) * wbGain * u_postParams.x, u_postParams.y), vec3(0.0)), vec3(invGamma));
+      vec3 rgbSE = pow(max(stageToneMap3D(decodeHdrComp(texture(u_sceneTex, clamp(v_uv + vec2( u_texelSize.x,  u_texelSize.y), vec2(0.0005), vec2(0.9995))).rgb, hdrMode) * wbGain * u_postParams.x, u_postParams.y), vec3(0.0)), vec3(invGamma));
       vec3 lumaK = vec3(0.299, 0.587, 0.114);
       float lM  = dot(tapM,  lumaK);
       float lNW = dot(rgbNW, lumaK);
@@ -67768,11 +69147,11 @@ void main() {
         float dirReduce = max((lNW + lNE + lSW + lSE) * (0.25 * 0.125), 1.0 / 128.0);
         float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
         vec2 span = clamp(dir * rcpDirMin, vec2(-8.0), vec2(8.0)) * u_texelSize;
-        vec3 tapA0 = pow(max(applyToneMapComp(decodeHdrComp(texture(u_sceneTex, clamp(v_uv + span * (1.0 / 3.0 - 0.5), vec2(0.0005), vec2(0.9995))).rgb, hdrMode) * wbGain * u_postParams.x, u_postParams.y), vec3(0.0)), vec3(invGamma));
-        vec3 tapA1 = pow(max(applyToneMapComp(decodeHdrComp(texture(u_sceneTex, clamp(v_uv + span * (2.0 / 3.0 - 0.5), vec2(0.0005), vec2(0.9995))).rgb, hdrMode) * wbGain * u_postParams.x, u_postParams.y), vec3(0.0)), vec3(invGamma));
+        vec3 tapA0 = pow(max(stageToneMap3D(decodeHdrComp(texture(u_sceneTex, clamp(v_uv + span * (1.0 / 3.0 - 0.5), vec2(0.0005), vec2(0.9995))).rgb, hdrMode) * wbGain * u_postParams.x, u_postParams.y), vec3(0.0)), vec3(invGamma));
+        vec3 tapA1 = pow(max(stageToneMap3D(decodeHdrComp(texture(u_sceneTex, clamp(v_uv + span * (2.0 / 3.0 - 0.5), vec2(0.0005), vec2(0.9995))).rgb, hdrMode) * wbGain * u_postParams.x, u_postParams.y), vec3(0.0)), vec3(invGamma));
         vec3 rgbA = 0.5 * (tapA0 + tapA1);
-        vec3 tapB0 = pow(max(applyToneMapComp(decodeHdrComp(texture(u_sceneTex, clamp(v_uv + span * (-0.5), vec2(0.0005), vec2(0.9995))).rgb, hdrMode) * wbGain * u_postParams.x, u_postParams.y), vec3(0.0)), vec3(invGamma));
-        vec3 tapB1 = pow(max(applyToneMapComp(decodeHdrComp(texture(u_sceneTex, clamp(v_uv + span * ( 0.5), vec2(0.0005), vec2(0.9995))).rgb, hdrMode) * wbGain * u_postParams.x, u_postParams.y), vec3(0.0)), vec3(invGamma));
+        vec3 tapB0 = pow(max(stageToneMap3D(decodeHdrComp(texture(u_sceneTex, clamp(v_uv + span * (-0.5), vec2(0.0005), vec2(0.9995))).rgb, hdrMode) * wbGain * u_postParams.x, u_postParams.y), vec3(0.0)), vec3(invGamma));
+        vec3 tapB1 = pow(max(stageToneMap3D(decodeHdrComp(texture(u_sceneTex, clamp(v_uv + span * ( 0.5), vec2(0.0005), vec2(0.9995))).rgb, hdrMode) * wbGain * u_postParams.x, u_postParams.y), vec3(0.0)), vec3(invGamma));
         vec3 rgbB = rgbA * 0.5 + 0.25 * (tapB0 + tapB1);
         float lB = dot(rgbB, lumaK);
         vec3 fxaaOut = (lB < lMin || lB > lMax) ? rgbA : rgbB;
@@ -67780,10 +69159,10 @@ void main() {
       }
     }
     if (u_fxaaAndCasParams.y > 0.0005) {
-      vec3 casN = pow(max(applyToneMapComp(decodeHdrComp(texture(u_sceneTex, clamp(v_uv + vec2(0.0, -u_texelSize.y), vec2(0.0005), vec2(0.9995))).rgb, hdrMode) * wbGain * u_postParams.x, u_postParams.y), vec3(0.0)), vec3(invGamma));
-      vec3 casS = pow(max(applyToneMapComp(decodeHdrComp(texture(u_sceneTex, clamp(v_uv + vec2(0.0,  u_texelSize.y), vec2(0.0005), vec2(0.9995))).rgb, hdrMode) * wbGain * u_postParams.x, u_postParams.y), vec3(0.0)), vec3(invGamma));
-      vec3 casW = pow(max(applyToneMapComp(decodeHdrComp(texture(u_sceneTex, clamp(v_uv + vec2(-u_texelSize.x, 0.0), vec2(0.0005), vec2(0.9995))).rgb, hdrMode) * wbGain * u_postParams.x, u_postParams.y), vec3(0.0)), vec3(invGamma));
-      vec3 casE = pow(max(applyToneMapComp(decodeHdrComp(texture(u_sceneTex, clamp(v_uv + vec2( u_texelSize.x, 0.0), vec2(0.0005), vec2(0.9995))).rgb, hdrMode) * wbGain * u_postParams.x, u_postParams.y), vec3(0.0)), vec3(invGamma));
+      vec3 casN = pow(max(stageToneMap3D(decodeHdrComp(texture(u_sceneTex, clamp(v_uv + vec2(0.0, -u_texelSize.y), vec2(0.0005), vec2(0.9995))).rgb, hdrMode) * wbGain * u_postParams.x, u_postParams.y), vec3(0.0)), vec3(invGamma));
+      vec3 casS = pow(max(stageToneMap3D(decodeHdrComp(texture(u_sceneTex, clamp(v_uv + vec2(0.0,  u_texelSize.y), vec2(0.0005), vec2(0.9995))).rgb, hdrMode) * wbGain * u_postParams.x, u_postParams.y), vec3(0.0)), vec3(invGamma));
+      vec3 casW = pow(max(stageToneMap3D(decodeHdrComp(texture(u_sceneTex, clamp(v_uv + vec2(-u_texelSize.x, 0.0), vec2(0.0005), vec2(0.9995))).rgb, hdrMode) * wbGain * u_postParams.x, u_postParams.y), vec3(0.0)), vec3(invGamma));
+      vec3 casE = pow(max(stageToneMap3D(decodeHdrComp(texture(u_sceneTex, clamp(v_uv + vec2( u_texelSize.x, 0.0), vec2(0.0005), vec2(0.9995))).rgb, hdrMode) * wbGain * u_postParams.x, u_postParams.y), vec3(0.0)), vec3(invGamma));
       vec3 mn = min(tapM, min(min(casN, casS), min(casW, casE)));
       vec3 mx = max(tapM, max(max(casN, casS), max(casW, casE)));
       vec3 headroom = min(mn, vec3(1.0) - mx) / max(mx, vec3(1e-4));
@@ -67834,6 +69213,18 @@ void main() {
     float gn = fract(sin(dot(gl_FragCoord.xy + vec2(u_lensGrainParams.w * 71.7, u_lensGrainParams.w * 37.3), vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
     float lumaS = dot(srgb, vec3(0.299, 0.587, 0.114));
     srgb += vec3(gn * u_lensGrainParams.z * (1.0 - 0.65 * lumaS));
+  }
+  // 7. Cel shading (bands, rim highlight, ink outline) on the finished picture, as on WebGPU. v_uv grows upwards:
+  // the pixel above is at +y.
+  if (u_celShape.w > 0.0) {
+    float celC = celDistanceGl2(v_uv);
+    if (celC < ${sharedFloatLiteral3D(74)}) {
+      float celN = celTapGl2(v_uv, vec2(0.0, u_texelSize.y));
+      float celS = celTapGl2(v_uv, vec2(0.0, -u_texelSize.y));
+      float celW = celTapGl2(v_uv, vec2(-u_texelSize.x, 0.0));
+      float celE = celTapGl2(v_uv, vec2(u_texelSize.x, 0.0));
+      srgb = stageCelShade3D(clamp(srgb, 0.0, 1.0), celC, celN, celS, celW, celE, u_celShape.xyz, u_celInk.rgb, u_celInk.a, u_celShape.w);
+    }
   }
   srgb += vec3(evalIgnCompositeGl2(gl_FragCoord.xy));
   fragColor = vec4(clamp(srgb, 0.0, 1.0), sceneAlpha);
@@ -67945,7 +69336,14 @@ function createWebGl2PbrRenderer(options = {}) {
 		horizonColor: gl.getUniformLocation(skyProg, "u_horizonColor"),
 		sunDir: gl.getUniformLocation(skyProg, "u_sunDir"),
 		skyParams: gl.getUniformLocation(skyProg, "u_skyParams"),
+		skyScatter: gl.getUniformLocation(skyProg, "u_skyScatter"),
+		skyDisc: gl.getUniformLocation(skyProg, "u_skyDisc"),
+		skyGround: gl.getUniformLocation(skyProg, "u_skyGround"),
 		cloudParams: gl.getUniformLocation(skyProg, "u_cloudParams"),
+		cloudWind: gl.getUniformLocation(skyProg, "u_cloudWind"),
+		cloudSun: gl.getUniformLocation(skyProg, "u_cloudSun"),
+		cloudLit: gl.getUniformLocation(skyProg, "u_cloudLit"),
+		cloudShadow: gl.getUniformLocation(skyProg, "u_cloudShadow"),
 		floorParams: gl.getUniformLocation(skyProg, "u_floorParams"),
 		floorBase: gl.getUniformLocation(skyProg, "u_floorBase"),
 		floorGrid: gl.getUniformLocation(skyProg, "u_floorGrid"),
@@ -68025,10 +69423,17 @@ function createWebGl2PbrRenderer(options = {}) {
 		areaLightColors: gl.getUniformLocation(meshProg, "u_areaLightColors[0]"),
 		ambientSh: gl.getUniformLocation(meshProg, "u_ambientSh[0]"),
 		envParams: gl.getUniformLocation(meshProg, "u_envParams"),
+		ambientParams: gl.getUniformLocation(meshProg, "u_ambientParams"),
 		fogParams: gl.getUniformLocation(meshProg, "u_fogParams"),
 		fogColor: gl.getUniformLocation(meshProg, "u_fogColor"),
-		celParams: gl.getUniformLocation(meshProg, "u_celParams"),
+		fogExtra: gl.getUniformLocation(meshProg, "u_fogExtra"),
+		fogBgColor: gl.getUniformLocation(meshProg, "u_fogBgColor"),
+		backdropHorizon: gl.getUniformLocation(meshProg, "u_backdropHorizon"),
+		backdropSky: gl.getUniformLocation(meshProg, "u_backdropSky"),
+		backdropScatter: gl.getUniformLocation(meshProg, "u_backdropScatter"),
+		backdropGround: gl.getUniformLocation(meshProg, "u_backdropGround"),
 		postParams: gl.getUniformLocation(meshProg, "u_postParams"),
+		distPass: gl.getUniformLocation(meshProg, "u_distPass"),
 		viewportSize: gl.getUniformLocation(meshProg, "u_viewportSize")
 	};
 	const uLine = {
@@ -68065,6 +69470,11 @@ function createWebGl2PbrRenderer(options = {}) {
 	let sceneHdrFbo = null;
 	let sceneHdrColorTex = null;
 	let sceneHdrDepthTex = null;
+	let sceneDistTex = null;
+	let sceneDistW = 0;
+	let sceneDistH = 0;
+	let sceneDistAttached = false;
+	let sceneDistUnsupported = false;
 	let sceneHdrW = 0;
 	let sceneHdrH = 0;
 	let aoRaysFbo = null;
@@ -68099,6 +69509,14 @@ function createWebGl2PbrRenderer(options = {}) {
 	const lut3dCache = /* @__PURE__ */ new Map();
 	const customProgCache = /* @__PURE__ */ new Map();
 	let warnedDroppedShaderMat = false;
+	const postPassProgCache = /* @__PURE__ */ new Map();
+	let warnedPassWithoutGlsl = false;
+	let postPassFbos = [];
+	let postPassTexs = [];
+	let postPassW = 0;
+	let postPassH = 0;
+	const activePostPassesGl2 = [];
+	let warnedGpuFedInstances = false;
 	const lineCache = /* @__PURE__ */ new Map();
 	const targetCache = /* @__PURE__ */ new WeakMap();
 	const fallbackWhiteTex = gl.createTexture();
@@ -68151,7 +69569,7 @@ function createWebGl2PbrRenderer(options = {}) {
 	const dirDirsFlat = /* @__PURE__ */ new Float32Array(12);
 	const dirColsFlat = /* @__PURE__ */ new Float32Array(12);
 	const ptPosInvFlat = /* @__PURE__ */ new Float32Array(48);
-	const ptColsFlat = /* @__PURE__ */ new Float32Array(36);
+	const ptColsFlat = /* @__PURE__ */ new Float32Array(48);
 	const ptSpotConeFlat = /* @__PURE__ */ new Float32Array(48);
 	const areaPosRangeFlat = /* @__PURE__ */ new Float32Array(24);
 	const areaRightHalfWFlat = /* @__PURE__ */ new Float32Array(24);
@@ -68325,6 +69743,38 @@ function createWebGl2PbrRenderer(options = {}) {
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 	}
+	/**
+	* Attaches the cel-shade distance target to the scene target (call after `ensurePostFxResources`). False where the
+	* device cannot render to it: the composite pass then works the distance out from the depth buffer.
+	*/
+	function ensureSceneDistTargetGl2(w, h) {
+		var _gl$R16F, _gl$RED, _gl$HALF_FLOAT2, _gl$COLOR_ATTACHMENT, _gl$FRAMEBUFFER_COMPL;
+		if (sceneDistUnsupported || postHdrMode !== 1 || !sceneHdrFbo || typeof gl.drawBuffers !== "function") return false;
+		if (sceneDistAttached && sceneDistW === w && sceneDistH === h) return true;
+		if (!sceneDistTex) sceneDistTex = gl.createTexture();
+		boundTexUnits[curActiveTexUnit] = sceneDistTex;
+		gl.bindTexture(gl.TEXTURE_2D, sceneDistTex);
+		gl.texImage2D(gl.TEXTURE_2D, 0, (_gl$R16F = gl.R16F) !== null && _gl$R16F !== void 0 ? _gl$R16F : 33325, w, h, 0, (_gl$RED = gl.RED) !== null && _gl$RED !== void 0 ? _gl$RED : 6403, (_gl$HALF_FLOAT2 = gl.HALF_FLOAT) !== null && _gl$HALF_FLOAT2 !== void 0 ? _gl$HALF_FLOAT2 : 5131, null);
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+		const attachment1 = (_gl$COLOR_ATTACHMENT = gl.COLOR_ATTACHMENT1) !== null && _gl$COLOR_ATTACHMENT !== void 0 ? _gl$COLOR_ATTACHMENT : 36065;
+		gl.bindFramebuffer(gl.FRAMEBUFFER, sceneHdrFbo);
+		gl.framebufferTexture2D(gl.FRAMEBUFFER, attachment1, gl.TEXTURE_2D, sceneDistTex, 0);
+		const complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === ((_gl$FRAMEBUFFER_COMPL = gl.FRAMEBUFFER_COMPLETE) !== null && _gl$FRAMEBUFFER_COMPL !== void 0 ? _gl$FRAMEBUFFER_COMPL : 36053);
+		if (!complete) {
+			gl.framebufferTexture2D(gl.FRAMEBUFFER, attachment1, gl.TEXTURE_2D, null, 0);
+			gl.deleteTexture(sceneDistTex);
+			sceneDistTex = null;
+			sceneDistUnsupported = true;
+		}
+		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+		sceneDistAttached = complete;
+		sceneDistW = w;
+		sceneDistH = h;
+		return complete;
+	}
 	function allocDepth24TexAttachmentGl2(tex, w, h) {
 		var _gl$DEPTH_COMPONENT, _gl$DEPTH_COMPONENT2, _gl$UNSIGNED_INT;
 		boundTexUnits[curActiveTexUnit] = tex;
@@ -68359,16 +69809,16 @@ function createWebGl2PbrRenderer(options = {}) {
 				const extCb = ((_gl$getExtension = gl.getExtension) === null || _gl$getExtension === void 0 ? void 0 : _gl$getExtension.call(gl, "EXT_color_buffer_float")) || ((_gl$getExtension2 = gl.getExtension) === null || _gl$getExtension2 === void 0 ? void 0 : _gl$getExtension2.call(gl, "EXT_color_buffer_half_float"));
 				const extLin = ((_gl$getExtension3 = gl.getExtension) === null || _gl$getExtension3 === void 0 ? void 0 : _gl$getExtension3.call(gl, "OES_texture_float_linear")) || ((_gl$getExtension4 = gl.getExtension) === null || _gl$getExtension4 === void 0 ? void 0 : _gl$getExtension4.call(gl, "OES_texture_half_float_linear"));
 				if (extCb) {
-					var _gl$RGBA16F2, _gl$HALF_FLOAT2, _gl$FRAMEBUFFER_COMPL;
+					var _gl$RGBA16F2, _gl$HALF_FLOAT3, _gl$FRAMEBUFFER_COMPL2;
 					const probeTex = gl.createTexture();
 					const probeFbo = gl.createFramebuffer();
 					gl.bindTexture(gl.TEXTURE_2D, probeTex);
-					gl.texImage2D(gl.TEXTURE_2D, 0, (_gl$RGBA16F2 = gl.RGBA16F) !== null && _gl$RGBA16F2 !== void 0 ? _gl$RGBA16F2 : 34842, 4, 4, 0, gl.RGBA, (_gl$HALF_FLOAT2 = gl.HALF_FLOAT) !== null && _gl$HALF_FLOAT2 !== void 0 ? _gl$HALF_FLOAT2 : 5131, null);
+					gl.texImage2D(gl.TEXTURE_2D, 0, (_gl$RGBA16F2 = gl.RGBA16F) !== null && _gl$RGBA16F2 !== void 0 ? _gl$RGBA16F2 : 34842, 4, 4, 0, gl.RGBA, (_gl$HALF_FLOAT3 = gl.HALF_FLOAT) !== null && _gl$HALF_FLOAT3 !== void 0 ? _gl$HALF_FLOAT3 : 5131, null);
 					gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, extLin ? gl.LINEAR : gl.NEAREST);
 					gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, extLin ? gl.LINEAR : gl.NEAREST);
 					gl.bindFramebuffer(gl.FRAMEBUFFER, probeFbo);
 					gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, probeTex, 0);
-					canFloat = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === ((_gl$FRAMEBUFFER_COMPL = gl.FRAMEBUFFER_COMPLETE) !== null && _gl$FRAMEBUFFER_COMPL !== void 0 ? _gl$FRAMEBUFFER_COMPL : 36053) && Boolean(extLin);
+					canFloat = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === ((_gl$FRAMEBUFFER_COMPL2 = gl.FRAMEBUFFER_COMPLETE) !== null && _gl$FRAMEBUFFER_COMPL2 !== void 0 ? _gl$FRAMEBUFFER_COMPL2 : 36053) && Boolean(extLin);
 					gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 					gl.deleteFramebuffer(probeFbo);
 					gl.deleteTexture(probeTex);
@@ -68491,7 +69941,11 @@ function createWebGl2PbrRenderer(options = {}) {
 				lutDomainMax: gl.getUniformLocation(postCompositeProg, "u_lutDomainMax"),
 				splitShadowParams: gl.getUniformLocation(postCompositeProg, "u_splitShadowParams"),
 				splitHighlightParams: gl.getUniformLocation(postCompositeProg, "u_splitHighlightParams"),
-				fxaaAndCasParams: gl.getUniformLocation(postCompositeProg, "u_fxaaAndCasParams")
+				fxaaAndCasParams: gl.getUniformLocation(postCompositeProg, "u_fxaaAndCasParams"),
+				celShape: gl.getUniformLocation(postCompositeProg, "u_celShape"),
+				celInk: gl.getUniformLocation(postCompositeProg, "u_celInk"),
+				celDistTex: gl.getUniformLocation(postCompositeProg, "u_celDistTex"),
+				celDist: gl.getUniformLocation(postCompositeProg, "u_celDist")
 			};
 		}
 		if (!fallbackLut3dTex && typeof gl.texImage3D === "function") {
@@ -68771,6 +70225,7 @@ function createWebGl2PbrRenderer(options = {}) {
 			shadowParams: gl.getUniformLocation(waterProg, "u_shadowParams"),
 			fogParams: gl.getUniformLocation(waterProg, "u_fogParams"),
 			fogColor: gl.getUniformLocation(waterProg, "u_fogColor"),
+			fogExtra: gl.getUniformLocation(waterProg, "u_fogExtra"),
 			postParams: gl.getUniformLocation(waterProg, "u_postParams"),
 			grabColorTex: gl.getUniformLocation(waterProg, "u_grabColorTex"),
 			grabDepthTex: gl.getUniformLocation(waterProg, "u_grabDepthTex"),
@@ -68838,11 +70293,54 @@ function createWebGl2PbrRenderer(options = {}) {
 				tex2: gl.getUniformLocation(prog, "u_tex2"),
 				tex3: gl.getUniformLocation(prog, "u_tex3"),
 				tex4: gl.getUniformLocation(prog, "u_tex4"),
-				grabDepthTex: gl.getUniformLocation(prog, "u_grabDepthTex")
+				grabDepthTex: gl.getUniformLocation(prog, "u_grabDepthTex"),
+				writesDist: /\bstageFragDist\s*=/.test(fsSrc)
 			};
 			customProgCache.set(key, entry);
 		}
 		return entry;
+	}
+	function ensurePostPassProgGl2(pass) {
+		var _pass$fragmentGlsl;
+		const key = (_pass$fragmentGlsl = pass.fragmentGlsl) !== null && _pass$fragmentGlsl !== void 0 ? _pass$fragmentGlsl : "";
+		let entry = postPassProgCache.get(key);
+		if (!entry) {
+			const prog = compileWebGl2Program3D(gl, WEBGL2_POSTFX_VS_3D, buildPostPassWebGl2Shader3D(key), `post-process pass '${pass.name}'`);
+			entry = {
+				prog,
+				inputTex: gl.getUniformLocation(prog, "u_inputTex"),
+				sceneDistTex: gl.getUniformLocation(prog, "u_sceneDistTex"),
+				sceneDepthTex: gl.getUniformLocation(prog, "u_sceneDepthTex"),
+				sceneDistMode: gl.getUniformLocation(prog, "u_sceneDistMode"),
+				viewport: gl.getUniformLocation(prog, "u_viewport"),
+				timeSec: gl.getUniformLocation(prog, "u_timeSec"),
+				params: gl.getUniformLocation(prog, "u_params[0]"),
+				camPos: gl.getUniformLocation(prog, "u_camPos"),
+				invVp: gl.getUniformLocation(prog, "u_invVp")
+			};
+			postPassProgCache.set(key, entry);
+		}
+		return entry;
+	}
+	/** The two targets a chain of custom post-process passes alternates between (RGBA8, display-referred). */
+	function ensurePostPassTargetsGl2(w, h) {
+		if (postPassFbos.length === 2 && postPassW === w && postPassH === h) return;
+		for (let i = 0; i < 2; i++) {
+			if (!postPassFbos[i]) postPassFbos[i] = gl.createFramebuffer();
+			if (!postPassTexs[i]) postPassTexs[i] = gl.createTexture();
+			boundTexUnits[curActiveTexUnit] = postPassTexs[i];
+			gl.bindTexture(gl.TEXTURE_2D, postPassTexs[i]);
+			gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+			gl.bindFramebuffer(gl.FRAMEBUFFER, postPassFbos[i]);
+			gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, postPassTexs[i], 0);
+		}
+		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+		postPassW = w;
+		postPassH = h;
 	}
 	function computeSnappedOrthoLightVpGl2(outVpMat, outFrustumPlanes, lx, ly, lz, sNear, sFar, fSize, focus, snap) {
 		const halfDepth = (sFar - sNear) * .5;
@@ -69196,6 +70694,32 @@ function createWebGl2PbrRenderer(options = {}) {
 		boundTexUnits[unit] = texObj;
 		gl.bindTexture(gl.TEXTURE_2D, texObj);
 	}
+	/**
+	* Binds a framebuffer of the renderer to draw into and takes the textures attached to it off every texture unit.
+	* WebGL2 rejects a draw whose program can sample a texture the draw renders into ("feedback loop") and drops it;
+	* a target is left on a unit by its own allocation or by the pass that read it last, so it is taken off here.
+	*/
+	function bindDrawTarget(fbo, texA, texB = null, texC = null) {
+		gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+		for (let u = 0; u < boundTexUnits.length; u++) {
+			const bound = boundTexUnits[u];
+			if (bound && (bound === texA || bound === texB || bound === texC)) bindTexUnit(u, fallbackWhiteTex);
+		}
+	}
+	/** True for a texture this renderer draws into (shadow maps, the offscreen scene target, copies, bloom, post passes). */
+	function isOwnDrawTargetTex(tex) {
+		return tex === shadowDepthTex || tex === shadowFarDepthTex || tex === sceneHdrColorTex || tex === sceneHdrDepthTex || tex === sceneDistTex || tex === opaqueGrabTex || tex === opaqueDepthGrabTex || tex === aoRaysTex || tex === bloomTexA || tex === bloomTexB || tex === postPassTexs[0] || tex === postPassTexs[1];
+	}
+	/**
+	* End of a frame: no texture the renderer draws into stays on a texture unit. The next frame starts without knowing
+	* what the units hold, so a target left there would be sampled by the first program that does not set that unit.
+	*/
+	function releaseOwnDrawTargetsFromUnits() {
+		for (let u = 0; u < boundTexUnits.length; u++) {
+			const bound = boundTexUnits[u];
+			if (bound && isOwnDrawTargetTex(bound)) bindTexUnit(u, fallbackWhiteTex);
+		}
+	}
 	function ensureGlLines(lineGeom) {
 		var _lineGeom$version;
 		let entry = lineCache.get(lineGeom);
@@ -69266,12 +70790,13 @@ function createWebGl2PbrRenderer(options = {}) {
 		return entry;
 	}
 	function renderSceneToBoundFramebuffer(scene, camera, vpW, vpH, targetFbo = null) {
-		var _scene$shadows, _scene$shadows$cascad, _scene$shadows2, _scene$shadows$cascad2, _scene$shadows3, _scene$shadows$bias, _scene$shadows4, _scene$shadows$darkne, _scene$shadows5, _scene$shadows6, _scene$postProcessing, _aeOpts$centerWeight, _scene$exposure, _ref4, _scene$postProcessing2, _scene$postProcessing3, _scene$postProcessing4, _scene$postProcessing5, _scene$postProcessing6, _scene$postProcessing7, _scene$postProcessing8, _scene$background, _scene$horizonColor, _scene$sky, _scene$sky2, _ref5, _scene$sky$sunDirecti, _scene$sky3, _scene$timeSec2, _bloomOpts$intensity, _intensity, _bloomOpts$threshold, _bloomOpts$knee, _bloomOpts$radius, _bloomOpts$anamorphic, _bloomOpts$tint, _scene$postProcessing9, _cg$contrast, _cg$saturation, _cg$temperature, _cg$tint, _cg$gamma, _scene$postProcessing10, _caOpts$intensity, _caOpts$radialPower, _scene$postProcessing11, _fgOpts$intensity, _scene$postProcessing12, _ssaoOpts$intensity, _ssaoOpts$multiBounce, _intensity2, _ssaoOpts$radius, _ssaoOpts$bias, _scene$shadows$contac, _scene$shadows12, _scene$postProcessing13, _csOpts$intensity, _intensity3, _csOpts$maxDistance, _csOpts$thickness, _csOpts$steps, _scene$postProcessing14, _grOpts$sunDirection, _grOpts$intensity, _intensity4, _grOpts$decay, _grOpts$skyThreshold, _grOpts$steps, _scene$postProcessing15, _ssrOpts$intensity, _intensity5, _ssrOpts$maxDistance, _ssrOpts$thickness, _ssrOpts$steps, _ssrOpts$fresnelExpon, _ssrOpts$roughnessBlu, _scene$postProcessing16, _dofOpts$maxBlur, _dofOpts$focusRange, _dofOpts$inFocusDeadb, _dofOpts$highlightGai, _cg$lutIntensity, _resolvedLut$size, _scene$postProcessing17, _stOpts$intensity, _stOpts$balance, _stOpts$shadowColor, _stOpts$highlightColo, _scene$postProcessing18, _sharpOpts$intensity, _sharpOpts$clampLimit, _scene$postProcessing19, _scene$sky$turbidity, _scene$sky4, _scene$sky$rayleigh, _scene$sky5, _scene$sky6, _scene$sky$clouds$cov, _scene$sky7, _scene$sky$clouds$den, _scene$sky8, _scene$sky$clouds$spe, _scene$sky9, _scene$floor$baseColo, _scene$floor, _scene$floor$gridColo, _scene$floor2, _scene$floor3, _scene$floor$y, _scene$floor4, _scene$floor$gridSpac, _scene$floor5, _scene$floor$gridOpac, _scene$floor6, _scene$environmentInt, _scene$environmentRot, _scene$environmentBac, _scene$ambientShInten, _fogOpts$mode, _fogOpts$density, _scene$fogDensity, _fogOpts$near, _fogOpts$near2, _fogOpts$far, _fogOpts$heightFallof, _fogOpts$baseHeight, _scene$postProcessing20, _cel$bands, _cel$rimIntensity, _cel$blend, _scene$sky12;
+		var _scene$shadows, _scene$shadows$cascad, _scene$shadows2, _scene$shadows$cascad2, _scene$shadows3, _scene$shadows$bias, _scene$shadows4, _scene$shadows$darkne, _scene$shadows5, _scene$shadows6, _scene$postProcessing, _aeOpts$centerWeight, _scene$exposure, _ref4, _scene$postProcessing2, _scene$postProcessing3, _scene$postProcessing4, _TONE_MAPPING_MODE_CO, _scene$postProcessing5, _scene$postProcessing6, _scene$postProcessing7, _scene$postProcessing8, _scene$background, _scene$horizonColor, _scene$sky, _scene$sky2, _ref5, _scene$sky$sunDirecti, _scene$sky3, _scene$timeSec2, _bloomOpts$intensity, _intensity, _bloomOpts$threshold, _bloomOpts$knee, _bloomOpts$radius, _bloomOpts$anamorphic, _bloomOpts$tint, _scene$postProcessing9, _cg$contrast, _cg$saturation, _cg$temperature, _cg$tint, _cg$gamma, _scene$postProcessing10, _caOpts$intensity, _caOpts$radialPower, _scene$postProcessing11, _fgOpts$intensity, _scene$postProcessing12, _ssaoOpts$intensity, _ssaoOpts$multiBounce, _intensity2, _ssaoOpts$radius, _ssaoOpts$bias, _scene$shadows$contac, _scene$shadows12, _scene$postProcessing13, _csOpts$intensity, _intensity3, _csOpts$maxDistance, _csOpts$thickness, _csOpts$steps, _scene$postProcessing14, _grOpts$sunDirection, _grOpts$intensity, _intensity4, _grOpts$decay, _grOpts$skyThreshold, _grOpts$steps, _scene$postProcessing15, _ssrOpts$intensity, _intensity5, _ssrOpts$maxDistance, _ssrOpts$thickness, _ssrOpts$steps, _ssrOpts$fresnelExpon, _ssrOpts$roughnessBlu, _scene$postProcessing16, _dofOpts$maxBlur, _dofOpts$focusRange, _dofOpts$inFocusDeadb, _dofOpts$highlightGai, _cg$lutIntensity, _resolvedLut$size, _scene$postProcessing17, _stOpts$intensity, _stOpts$balance, _stOpts$shadowColor, _stOpts$highlightColo, _scene$postProcessing18, _sharpOpts$intensity, _sharpOpts$clampLimit, _scene$postProcessing19, _scene$postProcessing20, _scene$postProcessing21, _scene$sky4, _scene$floor$baseColo, _scene$floor, _scene$floor$gridColo, _scene$floor2, _scene$floor3, _scene$floor$y, _scene$floor4, _scene$floor$gridSpac, _scene$floor5, _scene$floor$gridOpac, _scene$floor6, _scene$environmentInt, _scene$environmentRot, _scene$environmentBac, _scene$ambientShInten, _scene$sky7;
 		frameSeq++;
 		scene.updateWorldMatrix();
 		for (let u = 0; u < boundTexUnits.length; u++) boundTexUnits[u] = null;
 		boundTex3dUnit4 = null;
 		curActiveTexUnit = 0;
+		gl.activeTexture(GL_TEX0);
 		hwBoundVao = null;
 		const aspect = vpW / Math.max(1, vpH);
 		const isOrtho = camera.projectionMode === "orthographic";
@@ -69320,18 +70845,17 @@ function createWebGl2PbrRenderer(options = {}) {
 		}
 		let ptCount = 0;
 		if (scene.pointLights) for (let i = 0; i < scene.pointLights.length && ptCount < 12; i++) {
-			var _pl$range;
 			const pl = scene.pointLights[i];
 			if (!pl || pl.intensity <= .001) continue;
-			const rng = Math.max(.25, (_pl$range = pl.range) !== null && _pl$range !== void 0 ? _pl$range : 16);
 			const pc = colorToLinearRgb(pl.color);
 			ptPosInvFlat[ptCount * 4] = pl.position[0];
 			ptPosInvFlat[ptCount * 4 + 1] = pl.position[1];
 			ptPosInvFlat[ptCount * 4 + 2] = pl.position[2];
-			ptPosInvFlat[ptCount * 4 + 3] = 1 / (rng * rng);
-			ptColsFlat[ptCount * 3] = pc[0] * pl.intensity;
-			ptColsFlat[ptCount * 3 + 1] = pc[1] * pl.intensity;
-			ptColsFlat[ptCount * 3 + 2] = pc[2] * pl.intensity;
+			ptPosInvFlat[ptCount * 4 + 3] = resolvePunctualLightRange3D(pl.range, "point").invRange2;
+			ptColsFlat[ptCount * 4] = pc[0] * pl.intensity;
+			ptColsFlat[ptCount * 4 + 1] = pc[1] * pl.intensity;
+			ptColsFlat[ptCount * 4 + 2] = pc[2] * pl.intensity;
+			ptColsFlat[ptCount * 4 + 3] = -1.5;
 			ptSpotConeFlat[ptCount * 4] = 0;
 			ptSpotConeFlat[ptCount * 4 + 1] = 0;
 			ptSpotConeFlat[ptCount * 4 + 2] = 0;
@@ -69339,27 +70863,23 @@ function createWebGl2PbrRenderer(options = {}) {
 			ptCount++;
 		}
 		if (scene.spotLights) for (let i = 0; i < scene.spotLights.length && ptCount < 12; i++) {
-			var _sl$range, _sl$outerConeAngle, _sl$innerConeAngle;
 			const sl = scene.spotLights[i];
 			if (!sl || sl.intensity <= .001) continue;
-			const rng = Math.max(.25, (_sl$range = sl.range) !== null && _sl$range !== void 0 ? _sl$range : 20);
 			const sc = colorToLinearRgb(sl.color);
-			const sdl = Math.hypot(sl.direction[0], sl.direction[1], sl.direction[2]) || 1;
-			const outerA = Math.max(.02, Math.min(Math.PI * .495, (_sl$outerConeAngle = sl.outerConeAngle) !== null && _sl$outerConeAngle !== void 0 ? _sl$outerConeAngle : .58));
-			const innerA = Math.max(0, Math.min(outerA - .005, (_sl$innerConeAngle = sl.innerConeAngle) !== null && _sl$innerConeAngle !== void 0 ? _sl$innerConeAngle : .28));
-			const cosOuter = Math.cos(outerA);
-			const invAngleSpan = 1 / Math.max(1e-4, Math.cos(innerA) - cosOuter);
+			const sdl = Math.hypot(sl.direction[0], sl.direction[1], sl.direction[2]);
+			const cone = resolveSpotLightCone3D(sl.innerConeAngle, sl.outerConeAngle);
 			ptPosInvFlat[ptCount * 4] = sl.position[0];
 			ptPosInvFlat[ptCount * 4 + 1] = sl.position[1];
 			ptPosInvFlat[ptCount * 4 + 2] = sl.position[2];
-			ptPosInvFlat[ptCount * 4 + 3] = 1 / (rng * rng);
-			ptColsFlat[ptCount * 3] = sc[0] * sl.intensity;
-			ptColsFlat[ptCount * 3 + 1] = sc[1] * sl.intensity;
-			ptColsFlat[ptCount * 3 + 2] = sc[2] * sl.intensity;
-			ptSpotConeFlat[ptCount * 4] = sl.direction[0] / sdl * invAngleSpan;
-			ptSpotConeFlat[ptCount * 4 + 1] = sl.direction[1] / sdl * invAngleSpan;
-			ptSpotConeFlat[ptCount * 4 + 2] = sl.direction[2] / sdl * invAngleSpan;
-			ptSpotConeFlat[ptCount * 4 + 3] = cosOuter;
+			ptPosInvFlat[ptCount * 4 + 3] = resolvePunctualLightRange3D(sl.range, "spot").invRange2;
+			ptColsFlat[ptCount * 4] = sc[0] * sl.intensity;
+			ptColsFlat[ptCount * 4 + 1] = sc[1] * sl.intensity;
+			ptColsFlat[ptCount * 4 + 2] = sc[2] * sl.intensity;
+			ptColsFlat[ptCount * 4 + 3] = cone.cosInner;
+			ptSpotConeFlat[ptCount * 4] = sdl > 1e-6 ? sl.direction[0] / sdl : 0;
+			ptSpotConeFlat[ptCount * 4 + 1] = sdl > 1e-6 ? sl.direction[1] / sdl : -1;
+			ptSpotConeFlat[ptCount * 4 + 2] = sdl > 1e-6 ? sl.direction[2] / sdl : 0;
+			ptSpotConeFlat[ptCount * 4 + 3] = cone.cosOuter;
 			ptCount++;
 		}
 		let totalRectAreaLights = 0;
@@ -69714,7 +71234,12 @@ function createWebGl2PbrRenderer(options = {}) {
 			} else if (node instanceof InstancedMesh3D && node.count > 0 && node.material.opacity > .002) {
 				const cnt = Math.max(0, Math.min(node.capacity, node.count | 0));
 				const hasCrowdGeom = Boolean(node.crowdSkin && node.crowdSkin.skinnedVertices.length >= 48 && node.crowdSkin.indices.length >= 3);
-				if (cnt > 0 && (hasCrowdGeom || node.geometry.vertices.length >= 24 && node.geometry.indices.length >= 3) && isSupportedShaderMat(node.material)) {
+				if (node.gpuInstanceBuffer) {
+					if (!warnedGpuFedInstances) {
+						warnedGpuFedInstances = true;
+						console.warn("[stage] An instanced mesh takes its instances from a gpuInstanceBuffer, which only a WebGPU compute kernel can fill, so the webgl2 backend does not draw it. Check engine.backend === 'webgpu' before relying on compute, or give the instances on the CPU (setMatrixAt).");
+					}
+				} else if (cnt > 0 && (hasCrowdGeom || node.geometry.vertices.length >= 24 && node.geometry.indices.length >= 3) && isSupportedShaderMat(node.material)) {
 					var _node$material$shader;
 					instancedBatches++;
 					if (hasCrowdGeom) crowdBatches++;
@@ -69806,8 +71331,8 @@ function createWebGl2PbrRenderer(options = {}) {
 			bindTexUnit(9, fallbackCrowdPaletteTex);
 			bindTexUnit(10, fallbackCrowdPaletteTex);
 			let shadowCullMode = "unset";
-			const renderShadowCascadeListGl2 = (fbo, cascadeVpMat, cmds) => {
-				gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+			const renderShadowCascadeListGl2 = (fbo, depthTex, cascadeVpMat, cmds) => {
+				bindDrawTarget(fbo, depthTex);
 				gl.clearDepth(1);
 				gl.clear(gl.DEPTH_BUFFER_BIT);
 				if (cmds.length === 0) return;
@@ -69885,7 +71410,7 @@ function createWebGl2PbrRenderer(options = {}) {
 					gl.uniform2f(uShadow.alphaMask, baseAlpha, cutoff);
 					gl.uniform1i(uShadow.hasAlbedoMap, hasAlb);
 					gl.uniform1i(uShadow.specialMode, shSpecial);
-					if (hasAlb) bindTexUnit(0, albTexObj);
+					bindTexUnit(0, albTexObj);
 					if (bEntry) {
 						gl.uniform1i(uShadow.isInstanced, 0);
 						gl.uniform1i(uShadow.isSkinned, 3);
@@ -69926,8 +71451,8 @@ function createWebGl2PbrRenderer(options = {}) {
 					shadowDraws++;
 				}
 			};
-			renderShadowCascadeListGl2(shadowFbo, lightVpMat, shadowCmds);
-			if (shadowCascadesReq === 2 && shadowFarFbo) renderShadowCascadeListGl2(shadowFarFbo, lightVpFarMat, shadowFarCmds);
+			renderShadowCascadeListGl2(shadowFbo, shadowDepthTex, lightVpMat, shadowCmds);
+			if (shadowCascadesReq === 2 && shadowFarFbo) renderShadowCascadeListGl2(shadowFarFbo, shadowFarDepthTex, lightVpFarMat, shadowFarCmds);
 			if (typeof gl.colorMask === "function") gl.colorMask(true, true, true, true);
 			gl.bindFramebuffer(gl.FRAMEBUFFER, targetFbo);
 		}
@@ -69939,7 +71464,7 @@ function createWebGl2PbrRenderer(options = {}) {
 		const aeMult = (aeOpts === null || aeOpts === void 0 ? void 0 : aeOpts.enabled) ? computeTargetAutoExposure3D(aeOpts.sceneLuminanceOverride != null && Number.isFinite(aeOpts.sceneLuminanceOverride) && aeOpts.sceneLuminanceOverride > 0 ? aeOpts.sceneLuminanceOverride : evaluateSceneMeteredLuminance3D(scene, camera, (_aeOpts$centerWeight = aeOpts.centerWeight) !== null && _aeOpts$centerWeight !== void 0 ? _aeOpts$centerWeight : .75), aeOpts) : 1;
 		const exposure = Math.max(.05, ((_scene$exposure = scene.exposure) !== null && _scene$exposure !== void 0 ? _scene$exposure : 1.12) * aeMult);
 		const tmModeStr = (_ref4 = (_scene$postProcessing2 = (_scene$postProcessing3 = scene.postProcessing) === null || _scene$postProcessing3 === void 0 ? void 0 : _scene$postProcessing3.toneMapping) !== null && _scene$postProcessing2 !== void 0 ? _scene$postProcessing2 : (_scene$postProcessing4 = scene.postProcessing) === null || _scene$postProcessing4 === void 0 || (_scene$postProcessing4 = _scene$postProcessing4.colorGrading) === null || _scene$postProcessing4 === void 0 ? void 0 : _scene$postProcessing4.toneMapping) !== null && _ref4 !== void 0 ? _ref4 : "aces";
-		const tmCode = tmModeStr === "aces" ? 0 : tmModeStr === "agx" ? 1 : tmModeStr === "neutral" ? 2 : tmModeStr === "reinhard" ? 3 : 4;
+		const tmCode = (_TONE_MAPPING_MODE_CO = TONE_MAPPING_MODE_CODES_3D[tmModeStr]) !== null && _TONE_MAPPING_MODE_CO !== void 0 ? _TONE_MAPPING_MODE_CO : TONE_MAPPING_MODE_CODES_3D.linear;
 		const vigInt = Math.max(0, (_scene$postProcessing5 = (_scene$postProcessing6 = scene.postProcessing) === null || _scene$postProcessing6 === void 0 || (_scene$postProcessing6 = _scene$postProcessing6.vignette) === null || _scene$postProcessing6 === void 0 ? void 0 : _scene$postProcessing6.intensity) !== null && _scene$postProcessing5 !== void 0 ? _scene$postProcessing5 : 0);
 		const vigSmooth = Math.max(.05, (_scene$postProcessing7 = (_scene$postProcessing8 = scene.postProcessing) === null || _scene$postProcessing8 === void 0 || (_scene$postProcessing8 = _scene$postProcessing8.vignette) === null || _scene$postProcessing8 === void 0 ? void 0 : _scene$postProcessing8.smoothness) !== null && _scene$postProcessing7 !== void 0 ? _scene$postProcessing7 : .5);
 		const bgLin = colorToLinearRgb((_scene$background = scene.background) !== null && _scene$background !== void 0 ? _scene$background : 594724);
@@ -70038,12 +71563,45 @@ function createWebGl2PbrRenderer(options = {}) {
 		const sharpenActive = Boolean(sharpOpts && sharpOpts.enabled !== false && sharpInt > 5e-4);
 		const sharpClamp = Math.max(.01, Math.min(.5, (_sharpOpts$clampLimit = sharpOpts === null || sharpOpts === void 0 ? void 0 : sharpOpts.clampLimit) !== null && _sharpOpts$clampLimit !== void 0 ? _sharpOpts$clampLimit : .16));
 		const fxaaActive = Boolean((_scene$postProcessing19 = scene.postProcessing) === null || _scene$postProcessing19 === void 0 || (_scene$postProcessing19 = _scene$postProcessing19.fxaa) === null || _scene$postProcessing19 === void 0 ? void 0 : _scene$postProcessing19.enabled);
+		const celResolved = resolveCelShade3D((_scene$postProcessing20 = scene.postProcessing) === null || _scene$postProcessing20 === void 0 ? void 0 : _scene$postProcessing20.celShade);
+		const celShadeActive = celResolved.active;
+		activePostPassesGl2.length = 0;
+		let postPassNeedsDist = false;
+		const customPasses = (_scene$postProcessing21 = scene.postProcessing) === null || _scene$postProcessing21 === void 0 ? void 0 : _scene$postProcessing21.passes;
+		if (customPasses) for (let i = 0; i < customPasses.length; i++) {
+			const cp = customPasses[i];
+			if (!cp || !cp.enabled) continue;
+			if (cp.fragmentGlsl && cp.fragmentGlsl.trim().length > 0) {
+				activePostPassesGl2.push(cp);
+				if (cp.fragmentGlsl.includes("stageSceneDistanceGl2")) postPassNeedsDist = true;
+			} else if (!warnedPassWithoutGlsl) {
+				warnedPassWithoutGlsl = true;
+				console.warn(`[stage] The post-process pass '${cp.name}' has no GLSL, so the webgl2 backend skips it. Give it fragmentGlsl, or write it once with compileSharedPostShader3D of @holtjs/stage/shader3d.`);
+			}
+		}
+		const postPassCount = activePostPassesGl2.length;
 		const aoOrRaysActive = ssaoActive || contactShadowsActive || godRaysActive;
-		const postFxActive = hasWaterCmds || hasDepthSoftBlendCmds || aoOrRaysActive || ssrActive || dofActive || bloomActive || lutActive || splitToningActive || sharpenActive || fxaaActive || caInt > 2e-4 || fgInt > .001 || Math.abs(cgContrast - 1) > .005 || Math.abs(cgSat - 1) > .005 || Math.abs(cgTemp) > .005 || Math.abs(cgTint) > .005 || Math.abs(cgGamma - 1) > .005;
+		const postFxActive = celShadeActive || postPassCount > 0 || hasWaterCmds || hasDepthSoftBlendCmds || aoOrRaysActive || ssrActive || dofActive || bloomActive || lutActive || splitToningActive || sharpenActive || fxaaActive || caInt > 2e-4 || fgInt > .001 || Math.abs(cgContrast - 1) > .005 || Math.abs(cgSat - 1) > .005 || Math.abs(cgTemp) > .005 || Math.abs(cgTint) > .005 || Math.abs(cgGamma - 1) > .005;
 		if (postFxActive) ensurePostFxResources(vpW, vpH, bloomActive, aoOrRaysActive);
-		const sceneTargetFbo = postFxActive ? sceneHdrFbo : targetFbo;
+		const celDistTarget = (celShadeActive || postPassNeedsDist) && ensureSceneDistTargetGl2(vpW, vpH);
+		let celDistWriting = false;
+		const setCelDistWriting = (on) => {
+			var _gl$COLOR_ATTACHMENT2, _gl$NONE7;
+			if (!sceneDistAttached || on === celDistWriting) return;
+			celDistWriting = on;
+			gl.drawBuffers([gl.COLOR_ATTACHMENT0, on ? (_gl$COLOR_ATTACHMENT2 = gl.COLOR_ATTACHMENT1) !== null && _gl$COLOR_ATTACHMENT2 !== void 0 ? _gl$COLOR_ATTACHMENT2 : 36065 : (_gl$NONE7 = gl.NONE) !== null && _gl$NONE7 !== void 0 ? _gl$NONE7 : 0]);
+		};
+		const useSceneProgram = (prog) => {
+			gl.useProgram(prog);
+			if (celDistTarget) setCelDistWriting(prog === meshProg || prog === skyProg);
+		};
 		const passTmCode = postFxActive ? -postHdrMode : tmCode;
-		gl.bindFramebuffer(gl.FRAMEBUFFER, sceneTargetFbo);
+		if (postFxActive) bindDrawTarget(sceneHdrFbo, sceneHdrColorTex, sceneHdrDepthTex, sceneDistTex);
+		else gl.bindFramebuffer(gl.FRAMEBUFFER, targetFbo);
+		if (postFxActive && sceneDistAttached) {
+			celDistWriting = !celDistTarget;
+			setCelDistWriting(celDistTarget);
+		}
 		gl.viewport(0, 0, vpW, vpH);
 		gl.enable(gl.DEPTH_TEST);
 		gl.depthMask(true);
@@ -70053,15 +71611,25 @@ function createWebGl2PbrRenderer(options = {}) {
 		gl.disable(gl.BLEND);
 		gl.disable(gl.CULL_FACE);
 		gl.depthFunc(gl.ALWAYS);
-		gl.useProgram(skyProg);
+		useSceneProgram(skyProg);
 		gl.uniformMatrix4fv(uSky.vp, false, vpMat);
 		gl.uniformMatrix4fv(uSky.invVp, false, invVpMat);
 		gl.uniform3f(uSky.camPos, camera.position[0], camera.position[1], camera.position[2]);
 		gl.uniform3f(uSky.bgColor, bgLin[0], bgLin[1], bgLin[2]);
 		gl.uniform3f(uSky.horizonColor, hzLin[0], hzLin[1], hzLin[2]);
 		gl.uniform3f(uSky.sunDir, skySun[0], skySun[1], skySun[2]);
-		gl.uniform4f(uSky.skyParams, physSky, (_scene$sky$turbidity = (_scene$sky4 = scene.sky) === null || _scene$sky4 === void 0 ? void 0 : _scene$sky4.turbidity) !== null && _scene$sky$turbidity !== void 0 ? _scene$sky$turbidity : 2.4, (_scene$sky$rayleigh = (_scene$sky5 = scene.sky) === null || _scene$sky5 === void 0 ? void 0 : _scene$sky5.rayleigh) !== null && _scene$sky$rayleigh !== void 0 ? _scene$sky$rayleigh : 1.4, timeSec);
-		gl.uniform4f(uSky.cloudParams, ((_scene$sky6 = scene.sky) === null || _scene$sky6 === void 0 || (_scene$sky6 = _scene$sky6.clouds) === null || _scene$sky6 === void 0 ? void 0 : _scene$sky6.enabled) ? 1 : 0, (_scene$sky$clouds$cov = (_scene$sky7 = scene.sky) === null || _scene$sky7 === void 0 || (_scene$sky7 = _scene$sky7.clouds) === null || _scene$sky7 === void 0 ? void 0 : _scene$sky7.coverage) !== null && _scene$sky$clouds$cov !== void 0 ? _scene$sky$clouds$cov : .35, (_scene$sky$clouds$den = (_scene$sky8 = scene.sky) === null || _scene$sky8 === void 0 || (_scene$sky8 = _scene$sky8.clouds) === null || _scene$sky8 === void 0 ? void 0 : _scene$sky8.density) !== null && _scene$sky$clouds$den !== void 0 ? _scene$sky$clouds$den : .65, (_scene$sky$clouds$spe = (_scene$sky9 = scene.sky) === null || _scene$sky9 === void 0 || (_scene$sky9 = _scene$sky9.clouds) === null || _scene$sky9 === void 0 ? void 0 : _scene$sky9.speed) !== null && _scene$sky$clouds$spe !== void 0 ? _scene$sky$clouds$spe : .015);
+		const skyResolved = resolvePhysicalSky3D(scene.sky, keyL === null || keyL === void 0 ? void 0 : keyL.direction);
+		gl.uniform4f(uSky.skyParams, physSky, skyResolved.turbidity, skyResolved.rayleigh, timeSec);
+		gl.uniform4f(uSky.skyScatter, skyResolved.rayleigh, skyResolved.turbidity, skyResolved.mieCoefficient, skyResolved.mieDirectionalG);
+		gl.uniform4f(uSky.skyDisc, skyResolved.sunGlow, skyResolved.sunCosineRadius, 0, 0);
+		gl.uniform3f(uSky.skyGround, skyResolved.groundRgb[0], skyResolved.groundRgb[1], skyResolved.groundRgb[2]);
+		const cloudsResolved = resolveSkyClouds3D((_scene$sky4 = scene.sky) === null || _scene$sky4 === void 0 ? void 0 : _scene$sky4.clouds, timeSec);
+		const cloudSun = resolveSkyCloudSun3D(physSky === 1 ? scene.sky : null, keyL);
+		gl.uniform4f(uSky.cloudParams, cloudsResolved.active ? cloudsResolved.coverage : -1, cloudsResolved.density, cloudsResolved.altitude, cloudsResolved.silverLining);
+		gl.uniform2f(uSky.cloudWind, cloudsResolved.windOffset[0], cloudsResolved.windOffset[1]);
+		gl.uniform3f(uSky.cloudSun, cloudSun[0], cloudSun[1], cloudSun[2]);
+		gl.uniform3f(uSky.cloudLit, cloudsResolved.litRgb[0], cloudsResolved.litRgb[1], cloudsResolved.litRgb[2]);
+		gl.uniform3f(uSky.cloudShadow, cloudsResolved.shadowRgb[0], cloudsResolved.shadowRgb[1], cloudsResolved.shadowRgb[2]);
 		const floorBase = colorToLinearRgb((_scene$floor$baseColo = (_scene$floor = scene.floor) === null || _scene$floor === void 0 ? void 0 : _scene$floor.baseColor) !== null && _scene$floor$baseColo !== void 0 ? _scene$floor$baseColo : 1385533);
 		const floorGrid = colorToLinearRgb((_scene$floor$gridColo = (_scene$floor2 = scene.floor) === null || _scene$floor2 === void 0 ? void 0 : _scene$floor2.gridColor) !== null && _scene$floor$gridColo !== void 0 ? _scene$floor$gridColo : 3366297);
 		gl.uniform4f(uSky.floorParams, ((_scene$floor3 = scene.floor) === null || _scene$floor3 === void 0 ? void 0 : _scene$floor3.enabled) ? 1 : 0, (_scene$floor$y = (_scene$floor4 = scene.floor) === null || _scene$floor4 === void 0 ? void 0 : _scene$floor4.y) !== null && _scene$floor$y !== void 0 ? _scene$floor$y : -2.06, Math.max(.1, (_scene$floor$gridSpac = (_scene$floor5 = scene.floor) === null || _scene$floor5 === void 0 ? void 0 : _scene$floor5.gridSpacing) !== null && _scene$floor$gridSpac !== void 0 ? _scene$floor$gridSpac : 1.25), Math.max(0, Math.min(1, (_scene$floor$gridOpac = (_scene$floor6 = scene.floor) === null || _scene$floor6 === void 0 ? void 0 : _scene$floor6.gridOpacity) !== null && _scene$floor$gridOpac !== void 0 ? _scene$floor$gridOpac : .45)));
@@ -70072,14 +71640,20 @@ function createWebGl2PbrRenderer(options = {}) {
 		gl.uniformMatrix4fv(uSky.lightVpFar, false, lightVpFarMat);
 		gl.uniform1f(uSky.hasFarShadow, hasFarShadowFlag);
 		const envEntry = scene.environmentMap ? ensureGlEnvTexture(scene.environmentMap) : null;
-		const envInt = envEntry ? Math.max(0, (_scene$environmentInt = scene.environmentIntensity) !== null && _scene$environmentInt !== void 0 ? _scene$environmentInt : 1) : 0;
+		const sceneEnvIntensity = Math.max(0, (_scene$environmentInt = scene.environmentIntensity) !== null && _scene$environmentInt !== void 0 ? _scene$environmentInt : 1);
+		const envInt = envEntry ? sceneEnvIntensity : 0;
 		const envRot = (_scene$environmentRot = scene.environmentRotation) !== null && _scene$environmentRot !== void 0 ? _scene$environmentRot : 0;
 		const envBgActive = Boolean(envEntry && scene.environmentBackground && envInt > 1e-4);
 		const envBgLod = envEntry ? Math.max(0, Math.min(envEntry.maxMip, ((_scene$environmentBac = scene.environmentBackgroundBlur) !== null && _scene$environmentBac !== void 0 ? _scene$environmentBac : 0) * envEntry.maxMip)) : 0;
 		const shArr = scene.ambientSh;
 		const shInt = Math.max(0, (_scene$ambientShInten = scene.ambientShIntensity) !== null && _scene$ambientShInten !== void 0 ? _scene$ambientShInten : 1);
 		const ambientShActive = Boolean(shArr && shArr.length >= 27 && shInt > 1e-4);
+		let diffuseShInt = ambientShActive ? shInt : 0;
 		if (ambientShActive && shArr) for (let i = 0; i < 27; i++) ambientShFlat[i] = shArr[i];
+		else if (envEntry && scene.environmentMap && envInt > 1e-4) {
+			ambientShFlat.set(getEnvironmentMapSh3D(scene.environmentMap, envRot));
+			diffuseShInt = envInt;
+		}
 		gl.uniform4f(uSky.shadowParams, shadowPassActive ? shadowDarkness : 0, shadowBias, shadowNormalBias, invShadowSize);
 		gl.uniform4f(uSky.envBgParams, envBgActive ? 1 : 0, envBgLod, envRot, envInt);
 		gl.uniform1i(uSky.shadowMap, 6);
@@ -70091,7 +71665,7 @@ function createWebGl2PbrRenderer(options = {}) {
 		bindVao(emptyVao);
 		gl.drawArrays(gl.TRIANGLES, 0, 3);
 		gl.depthFunc(gl.LEQUAL);
-		gl.useProgram(meshProg);
+		useSceneProgram(meshProg);
 		gl.uniformMatrix4fv(uMesh.vp, false, vpMat);
 		gl.uniformMatrix4fv(uMesh.lightVp, false, lightVpMat);
 		gl.uniformMatrix4fv(uMesh.lightVpFar, false, lightVpFarMat);
@@ -70104,7 +71678,7 @@ function createWebGl2PbrRenderer(options = {}) {
 		gl.uniform1i(uMesh.ptLightCount, ptCount);
 		if (ptCount > 0) {
 			gl.uniform4fv(uMesh.ptLightPosInvR2, ptPosInvFlat);
-			gl.uniform3fv(uMesh.ptLightColors, ptColsFlat);
+			gl.uniform4fv(uMesh.ptLightColors, ptColsFlat);
 			gl.uniform4fv(uMesh.ptLightSpotCone, ptSpotConeFlat);
 		}
 		gl.uniform1i(uMesh.areaLightCount, activeRectAreaLights);
@@ -70114,22 +71688,24 @@ function createWebGl2PbrRenderer(options = {}) {
 			gl.uniform4fv(uMesh.areaLightUpHalfH, areaUpHalfHFlat);
 			gl.uniform3fv(uMesh.areaLightColors, areaColorsFlat);
 		}
-		if (ambientShActive) gl.uniform3fv(uMesh.ambientSh, ambientShFlat);
-		gl.uniform4f(uMesh.envParams, envEntry ? envInt : 0, envEntry ? envEntry.maxMip : 0, envRot, ambientShActive ? shInt : 0);
-		const fogOpts = scene.fog;
-		const fogOn = fogOpts ? fogOpts.enabled !== false && fogOpts.mode !== "none" : scene.fogDensity > 5e-4;
-		const fogModeStr = (_fogOpts$mode = fogOpts === null || fogOpts === void 0 ? void 0 : fogOpts.mode) !== null && _fogOpts$mode !== void 0 ? _fogOpts$mode : "exp";
-		const fogModeCode = !fogOn ? 0 : fogModeStr === "linear" ? 1 : fogModeStr === "exp" ? 2 : fogModeStr === "exp2" ? 3 : fogModeStr === "height-exp" ? 4 : 2;
-		const fogDens = fogOpts ? Math.max(0, (_fogOpts$density = fogOpts.density) !== null && _fogOpts$density !== void 0 ? _fogOpts$density : .025) : Math.max(0, (_scene$fogDensity = scene.fogDensity) !== null && _scene$fogDensity !== void 0 ? _scene$fogDensity : .02);
-		const fogP1 = fogModeCode === 1 ? (_fogOpts$near = fogOpts === null || fogOpts === void 0 ? void 0 : fogOpts.near) !== null && _fogOpts$near !== void 0 ? _fogOpts$near : 8 : fogDens;
-		const fogP2 = fogModeCode === 1 ? Math.max(((_fogOpts$near2 = fogOpts === null || fogOpts === void 0 ? void 0 : fogOpts.near) !== null && _fogOpts$near2 !== void 0 ? _fogOpts$near2 : 8) + .1, (_fogOpts$far = fogOpts === null || fogOpts === void 0 ? void 0 : fogOpts.far) !== null && _fogOpts$far !== void 0 ? _fogOpts$far : 48) : Math.max(1e-4, (_fogOpts$heightFallof = fogOpts === null || fogOpts === void 0 ? void 0 : fogOpts.heightFalloff) !== null && _fogOpts$heightFallof !== void 0 ? _fogOpts$heightFallof : .12);
-		const fogP3 = (_fogOpts$baseHeight = fogOpts === null || fogOpts === void 0 ? void 0 : fogOpts.baseHeight) !== null && _fogOpts$baseHeight !== void 0 ? _fogOpts$baseHeight : 0;
-		const fogCol = (fogOpts === null || fogOpts === void 0 ? void 0 : fogOpts.color) !== void 0 ? colorToLinearRgb(fogOpts.color) : hzLin;
+		if (diffuseShInt > 0) gl.uniform3fv(uMesh.ambientSh, ambientShFlat);
+		gl.uniform4f(uMesh.envParams, envEntry ? envInt : 0, envEntry ? envEntry.maxMip : 0, envRot, diffuseShInt);
+		const fogResolved = resolveSceneFog3D(scene.fog, scene.fogDensity);
+		const fogModeCode = fogResolved.modeCode;
+		const fogP1 = fogResolved.p1;
+		const fogP2 = fogResolved.p2;
+		const fogP3 = fogResolved.baseHeight;
+		const fogCol = fogResolved.color !== null ? colorToLinearRgb(fogResolved.color) : hzLin;
+		const fogUsesGradient = fogResolved.color === null && physSky === 0 && !envBgActive;
 		gl.uniform4f(uMesh.fogParams, fogModeCode, fogP1, fogP2, fogP3);
 		gl.uniform3f(uMesh.fogColor, fogCol[0], fogCol[1], fogCol[2]);
+		gl.uniform4f(uMesh.fogExtra, fogResolved.legacyDensity, fogResolved.maxOpacity, fogUsesGradient ? 0 : 1, 0);
+		gl.uniform3f(uMesh.fogBgColor, bgLin[0], bgLin[1], bgLin[2]);
+		gl.uniform3f(uMesh.backdropHorizon, hzLin[0], hzLin[1], hzLin[2]);
+		gl.uniform4f(uMesh.backdropSky, skyResolved.sunDirection[0], skyResolved.sunDirection[1], skyResolved.sunDirection[2], physSky);
+		gl.uniform4f(uMesh.backdropScatter, skyResolved.rayleigh, skyResolved.turbidity, skyResolved.mieCoefficient, skyResolved.mieDirectionalG);
+		gl.uniform3f(uMesh.backdropGround, skyResolved.groundRgb[0], skyResolved.groundRgb[1], skyResolved.groundRgb[2]);
 		const maxGrabMip = Math.max(0, Math.floor(Math.log2(Math.max(2, Math.max(vpW, vpH)))) - 2);
-		const cel = (_scene$postProcessing20 = scene.postProcessing) === null || _scene$postProcessing20 === void 0 ? void 0 : _scene$postProcessing20.celShade;
-		gl.uniform4f(uMesh.celParams, (cel === null || cel === void 0 ? void 0 : cel.enabled) ? 1 : 0, (_cel$bands = cel === null || cel === void 0 ? void 0 : cel.bands) !== null && _cel$bands !== void 0 ? _cel$bands : 4, (_cel$rimIntensity = cel === null || cel === void 0 ? void 0 : cel.rimIntensity) !== null && _cel$rimIntensity !== void 0 ? _cel$rimIntensity : .35, (_cel$blend = cel === null || cel === void 0 ? void 0 : cel.blend) !== null && _cel$blend !== void 0 ? _cel$blend : .75);
 		gl.uniform4f(uMesh.postParams, exposure, passTmCode, vigInt, vigSmooth);
 		gl.uniform2f(uMesh.viewportSize, vpW, vpH);
 		gl.uniform1f(uMesh.outlineWidth, 0);
@@ -70171,15 +71747,16 @@ function createWebGl2PbrRenderer(options = {}) {
 				gl.disable(gl.BLEND);
 				gl.depthMask(true);
 			}
+			gl.uniform1f(uMesh.distPass, passKind === "opaque" ? 0 : 1);
 			let curCullMode = "unset";
 			let curIsInstanced = -1;
 			for (let i = 0; i < list.length; i++) {
 				const cmd = list[i];
 				const mat = cmd.mat;
 				if (mat.isShaderMaterial3D && mat.vertexEntryPoint === "vsWaterMain") {
-					var _scene$sky$turbidity2, _scene$sky10, _scene$sky$rayleigh2, _scene$sky11;
+					var _scene$sky$turbidity, _scene$sky5, _scene$sky$rayleigh, _scene$sky6;
 					ensureWaterProg();
-					gl.useProgram(waterProg);
+					useSceneProgram(waterProg);
 					gl.enable(gl.BLEND);
 					gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 					gl.depthMask(true);
@@ -70214,11 +71791,12 @@ function createWebGl2PbrRenderer(options = {}) {
 					gl.uniform3f(uWater.sunColor, wColR, wColG, wColB);
 					gl.uniform3f(uWater.bgColor, bgLin[0], bgLin[1], bgLin[2]);
 					gl.uniform3f(uWater.horizonColor, hzLin[0], hzLin[1], hzLin[2]);
-					gl.uniform4f(uWater.skyParams, physSky, (_scene$sky$turbidity2 = (_scene$sky10 = scene.sky) === null || _scene$sky10 === void 0 ? void 0 : _scene$sky10.turbidity) !== null && _scene$sky$turbidity2 !== void 0 ? _scene$sky$turbidity2 : 2.4, (_scene$sky$rayleigh2 = (_scene$sky11 = scene.sky) === null || _scene$sky11 === void 0 ? void 0 : _scene$sky11.rayleigh) !== null && _scene$sky$rayleigh2 !== void 0 ? _scene$sky$rayleigh2 : 1.4, envEntry ? envInt : 1);
+					gl.uniform4f(uWater.skyParams, physSky, (_scene$sky$turbidity = (_scene$sky5 = scene.sky) === null || _scene$sky5 === void 0 ? void 0 : _scene$sky5.turbidity) !== null && _scene$sky$turbidity !== void 0 ? _scene$sky$turbidity : 2.4, (_scene$sky$rayleigh = (_scene$sky6 = scene.sky) === null || _scene$sky6 === void 0 ? void 0 : _scene$sky6.rayleigh) !== null && _scene$sky$rayleigh !== void 0 ? _scene$sky$rayleigh : 1.4, envEntry ? envInt : 1);
 					gl.uniform4f(uWater.envParams, envEntry ? 1 : 0, envEntry ? envEntry.maxMip : 0, envRot, 0);
 					gl.uniform4f(uWater.shadowParams, shadowPassActive ? shadowDarkness : 0, shadowBias, shadowNormalBias, invShadowSize);
 					gl.uniform4f(uWater.fogParams, fogModeCode, fogP1, fogP2, fogP3);
 					gl.uniform3f(uWater.fogColor, fogCol[0], fogCol[1], fogCol[2]);
+					gl.uniform4f(uWater.fogExtra, fogResolved.legacyDensity, fogResolved.maxOpacity, 1, 0);
 					gl.uniform4f(uWater.postParams, exposure, passTmCode, vigInt, vigSmooth);
 					gl.uniform1i(uWater.grabColorTex, 0);
 					gl.uniform1i(uWater.grabDepthTex, 1);
@@ -70234,7 +71812,7 @@ function createWebGl2PbrRenderer(options = {}) {
 					bindVao(wtGeom.vao);
 					gl.drawElements(gl.TRIANGLES, cmd.indexCount, wtGeom.indexType, cmd.firstIndex * wtGeom.indexBytes);
 					customShaderDraws++;
-					gl.useProgram(meshProg);
+					useSceneProgram(meshProg);
 					curIsInstanced = -1;
 					if (passKind === "blend") {
 						gl.depthMask(false);
@@ -70244,7 +71822,7 @@ function createWebGl2PbrRenderer(options = {}) {
 				}
 				if (mat.isShaderMaterial3D && mat.vertexEntryPoint === "vsWeatherMain") {
 					ensureWeatherProg();
-					gl.useProgram(weatherProg);
+					useSceneProgram(weatherProg);
 					gl.enable(gl.BLEND);
 					if (mat.blendMode === "additive") gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ONE, gl.ONE);
 					else gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -70262,14 +71840,14 @@ function createWebGl2PbrRenderer(options = {}) {
 					bindVao(wGeom.vao);
 					gl.drawElements(gl.TRIANGLES, cmd.indexCount, wGeom.indexType, cmd.firstIndex * wGeom.indexBytes);
 					customShaderDraws++;
-					gl.useProgram(meshProg);
+					useSceneProgram(meshProg);
 					curIsInstanced = -1;
 					if (passKind === "blend") gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 					continue;
 				}
 				if (mat.isShaderMaterial3D && mat.vertexEntryPoint === "vsFatLineMain" && (!mat.fragmentGlsl || mat.fragmentGlsl.trim().length === 0)) {
 					ensureFatLineProg();
-					gl.useProgram(fatLineProg);
+					useSceneProgram(fatLineProg);
 					gl.enable(gl.BLEND);
 					if (mat.blendMode === "additive") gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 					else gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -70300,13 +71878,13 @@ function createWebGl2PbrRenderer(options = {}) {
 					gl.depthMask(passKind !== "blend");
 					if (passKind === "opaque") gl.disable(gl.BLEND);
 					else gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-					gl.useProgram(meshProg);
+					useSceneProgram(meshProg);
 					curIsInstanced = -1;
 					continue;
 				}
 				if (mat.isShaderMaterial3D && mat.vertexEntryPoint === "vsLensFlareMain" && (!mat.fragmentGlsl || mat.fragmentGlsl.trim().length === 0)) {
 					ensureLensFlareProg();
-					gl.useProgram(lensFlareProg);
+					useSceneProgram(lensFlareProg);
 					gl.enable(gl.BLEND);
 					gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 					if (mat.depthTest === false) gl.disable(gl.DEPTH_TEST);
@@ -70328,13 +71906,13 @@ function createWebGl2PbrRenderer(options = {}) {
 					gl.depthMask(passKind !== "blend");
 					if (passKind === "opaque") gl.disable(gl.BLEND);
 					else gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-					gl.useProgram(meshProg);
+					useSceneProgram(meshProg);
 					curIsInstanced = -1;
 					continue;
 				}
 				if (mat.isShaderMaterial3D && mat.vertexEntryPoint === "vsVolumetricConeMain" && (!mat.fragmentGlsl || mat.fragmentGlsl.trim().length === 0)) {
 					ensureVolConeProg();
-					gl.useProgram(volConeProg);
+					useSceneProgram(volConeProg);
 					gl.enable(gl.BLEND);
 					if (mat.blendMode === "additive") gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 					else gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -70377,13 +71955,14 @@ function createWebGl2PbrRenderer(options = {}) {
 					gl.depthMask(passKind !== "blend");
 					if (passKind === "opaque") gl.disable(gl.BLEND);
 					else gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-					gl.useProgram(meshProg);
+					useSceneProgram(meshProg);
 					curIsInstanced = -1;
 					continue;
 				}
 				if (mat.isShaderMaterial3D && mat.fragmentGlsl && mat.fragmentGlsl.trim().length > 0) {
 					const cProg = ensureCustomProgGl2(mat);
-					gl.useProgram(cProg.prog);
+					useSceneProgram(cProg.prog);
+					if (celDistTarget && cProg.writesDist && mat.blendMode === "opaque" && passKind === "opaque") setCelDistWriting(true);
 					if (mat.blendMode === "opaque") gl.disable(gl.BLEND);
 					else {
 						gl.enable(gl.BLEND);
@@ -70453,7 +72032,7 @@ function createWebGl2PbrRenderer(options = {}) {
 					gl.depthMask(passKind !== "blend");
 					if (passKind === "opaque") gl.disable(gl.BLEND);
 					else gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-					gl.useProgram(meshProg);
+					useSceneProgram(meshProg);
 					curIsInstanced = -1;
 					bindTexUnit(2, fallbackFlatNormalTex);
 					bindTexUnit(3, fallbackWhiteTex);
@@ -70481,6 +72060,7 @@ function createWebGl2PbrRenderer(options = {}) {
 				let mcTexObj = fallbackWhiteTex;
 				let mcMix = 0;
 				let clearcoat = 0, ccRough = .1, sheen = 0, subsurface = 0;
+				let envMapIntensity = 1;
 				let sheenR = 1, sheenG = 1, sheenB = 1;
 				let iriStr = 0, iriIor = 1.3, iriMin = 100, iriMax = 400;
 				let transm = 0, glassIor = 1.34, glassThick = .75, glassDisp = 0;
@@ -70518,7 +72098,7 @@ function createWebGl2PbrRenderer(options = {}) {
 						opacity = Math.min(.42, Math.max(.08, u[4] * .38));
 					} else opacity = mat.blendMode === "opaque" ? 1 : .65;
 				} else {
-					var _mat$clearcoat, _mat$clearcoatRoughne, _mat$sheen, _mat$subsurface, _mat$iridescence, _mat$normalScale, _mat$aoMapIntensity, _mat$matcapMix, _mat$toonMix, _mat$anisotropy, _mat$shaderHook3, _mat$shaderHook4, _mat$shaderHook5, _mat$shaderHook6;
+					var _mat$clearcoat, _mat$envMapIntensity, _mat$clearcoatRoughne, _mat$sheen, _mat$subsurface, _mat$iridescence, _mat$normalScale, _mat$aoMapIntensity, _mat$matcapMix, _mat$toonMix, _mat$anisotropy, _mat$shaderHook3, _mat$shaderHook4, _mat$shaderHook5, _mat$shaderHook6;
 					const bc = colorToLinearRgb(mat.color);
 					baseR = bc[0];
 					baseG = bc[1];
@@ -70533,6 +72113,7 @@ function createWebGl2PbrRenderer(options = {}) {
 					cullMode = mat.cullMode;
 					recvShadow = mat.receiveShadow !== false;
 					clearcoat = Math.max(0, Math.min(1, (_mat$clearcoat = mat.clearcoat) !== null && _mat$clearcoat !== void 0 ? _mat$clearcoat : 0));
+					envMapIntensity = Math.max(0, (_mat$envMapIntensity = mat.envMapIntensity) !== null && _mat$envMapIntensity !== void 0 ? _mat$envMapIntensity : 1);
 					ccRough = Math.max(.045, Math.min(1, (_mat$clearcoatRoughne = mat.clearcoatRoughness) !== null && _mat$clearcoatRoughne !== void 0 ? _mat$clearcoatRoughne : .08));
 					sheen = Math.max(0, Math.min(1, (_mat$sheen = mat.sheen) !== null && _mat$sheen !== void 0 ? _mat$sheen : 0));
 					if (sheen > .001) {
@@ -70704,6 +72285,7 @@ function createWebGl2PbrRenderer(options = {}) {
 				gl.uniform4f(uMesh.uvTransform, uvSx, uvSy, uvOx, uvOy);
 				gl.uniform4f(uMesh.texFlags, normScale, hasMr, aoInt, mcMix);
 				gl.uniform4f(uMesh.principledParams, clearcoat, ccRough, sheen, subsurface);
+				gl.uniform2f(uMesh.ambientParams, sceneEnvIntensity, envMapIntensity);
 				if (sheen > .001) gl.uniform3f(uMesh.sheenColor, sheenR, sheenG, sheenB);
 				gl.uniform4f(uMesh.iridescenceParams, iriStr, iriIor, iriMin, iriMax);
 				gl.uniform4f(uMesh.transmissionParams, transm, glassIor, glassThick, glassDisp);
@@ -70847,7 +72429,7 @@ function createWebGl2PbrRenderer(options = {}) {
 		};
 		executeDrawList(opaqueCmds, "opaque");
 		if (lineNodes.length > 0) {
-			gl.useProgram(lineProg);
+			useSceneProgram(lineProg);
 			gl.enable(gl.BLEND);
 			gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 			gl.uniform4f(uLine.postParams, exposure, passTmCode, vigInt, vigSmooth);
@@ -70873,7 +72455,7 @@ function createWebGl2PbrRenderer(options = {}) {
 						hdrMode: gl.getUniformLocation(hdrGrabBlitProg, "u_hdrMode")
 					};
 				}
-				gl.bindFramebuffer(gl.FRAMEBUFFER, opaqueGrabFbo);
+				bindDrawTarget(opaqueGrabFbo, opaqueGrabTex);
 				gl.viewport(0, 0, vpW, vpH);
 				gl.disable(gl.DEPTH_TEST);
 				gl.disable(gl.BLEND);
@@ -70886,13 +72468,13 @@ function createWebGl2PbrRenderer(options = {}) {
 				gl.drawArrays(gl.TRIANGLES, 0, 3);
 				bindTexUnit(7, opaqueGrabTex);
 				gl.generateMipmap(gl.TEXTURE_2D);
-				gl.bindFramebuffer(gl.FRAMEBUFFER, sceneHdrFbo);
+				bindDrawTarget(sceneHdrFbo, sceneHdrColorTex, sceneHdrDepthTex, sceneDistTex);
 				gl.viewport(0, 0, vpW, vpH);
 				gl.enable(gl.DEPTH_TEST);
 				gl.depthFunc(gl.LEQUAL);
-				gl.useProgram(meshProg);
+				useSceneProgram(meshProg);
 			} else {
-				if (lineNodes.length > 0) gl.useProgram(meshProg);
+				if (lineNodes.length > 0) useSceneProgram(meshProg);
 				bindTexUnit(7, opaqueGrabTex);
 				gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, vpW, vpH);
 				gl.generateMipmap(gl.TEXTURE_2D);
@@ -70911,7 +72493,7 @@ function createWebGl2PbrRenderer(options = {}) {
 							hdrMode: gl.getUniformLocation(hdrGrabBlitProg, "u_hdrMode")
 						};
 					}
-					gl.bindFramebuffer(gl.FRAMEBUFFER, opaqueGrabFbo);
+					bindDrawTarget(opaqueGrabFbo, opaqueGrabTex);
 					gl.viewport(0, 0, vpW, vpH);
 					gl.disable(gl.DEPTH_TEST);
 					gl.disable(gl.BLEND);
@@ -70930,12 +72512,12 @@ function createWebGl2PbrRenderer(options = {}) {
 					gl.bindFramebuffer((_gl$DRAW_FRAMEBUFFER = gl.DRAW_FRAMEBUFFER) !== null && _gl$DRAW_FRAMEBUFFER !== void 0 ? _gl$DRAW_FRAMEBUFFER : 36009, opaqueDepthGrabFbo);
 					gl.blitFramebuffer(0, 0, vpW, vpH, 0, 0, vpW, vpH, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
 				}
-				gl.bindFramebuffer(gl.FRAMEBUFFER, sceneHdrFbo);
+				bindDrawTarget(sceneHdrFbo, sceneHdrColorTex, sceneHdrDepthTex, sceneDistTex);
 				gl.viewport(0, 0, vpW, vpH);
 				gl.enable(gl.DEPTH_TEST);
 				gl.depthFunc(gl.LEQUAL);
-				gl.useProgram(meshProg);
-			} else if (lineNodes.length > 0 && glassCmds.length === 0) gl.useProgram(meshProg);
+				useSceneProgram(meshProg);
+			} else if (lineNodes.length > 0 && glassCmds.length === 0) useSceneProgram(meshProg);
 			executeDrawList(blendCmds, "blend");
 		}
 		if (postFxActive) {
@@ -70951,7 +72533,7 @@ function createWebGl2PbrRenderer(options = {}) {
 				const aoSunY = dirCount > 0 ? dirDirsFlat[1] : skySun[1] / sunLen;
 				const aoSunZ = dirCount > 0 ? dirDirsFlat[2] : skySun[2] / sunLen;
 				const projScaleY = Math.max(.05, Math.abs((_projMat$ = projMat[5]) !== null && _projMat$ !== void 0 ? _projMat$ : 1) * .5);
-				gl.bindFramebuffer(gl.FRAMEBUFFER, aoRaysFbo);
+				bindDrawTarget(aoRaysFbo, aoRaysTex);
 				gl.viewport(0, 0, aoRaysW, aoRaysH);
 				gl.useProgram(aoRaysProg);
 				gl.uniform1i(uAoRays.depthTex, 0);
@@ -70971,7 +72553,7 @@ function createWebGl2PbrRenderer(options = {}) {
 			if (bloomActive) {
 				const bw = bloomW;
 				const bh = bloomH;
-				gl.bindFramebuffer(gl.FRAMEBUFFER, bloomFboA);
+				bindDrawTarget(bloomFboA, bloomTexA);
 				gl.viewport(0, 0, bw, bh);
 				gl.useProgram(bloomPrefilterProg);
 				gl.uniform1i(uBloomPrefilter.srcTex, 0);
@@ -70981,19 +72563,21 @@ function createWebGl2PbrRenderer(options = {}) {
 				gl.drawArrays(gl.TRIANGLES, 0, 3);
 				const anamoX = 1 + Math.max(0, bloomAnamo) * 1.85;
 				const anamoY = 1 + Math.max(0, -bloomAnamo) * 1.85;
-				gl.bindFramebuffer(gl.FRAMEBUFFER, bloomFboB);
+				bindDrawTarget(bloomFboB, bloomTexB);
 				gl.useProgram(bloomBlurProg);
 				gl.uniform1i(uBloomBlur.srcTex, 0);
 				gl.uniform1f(uBloomBlur.hdrMode, postHdrMode);
 				gl.uniform2f(uBloomBlur.blurStep, bloomRad * anamoX / Math.max(1, bw), 0);
 				bindTexUnit(0, bloomTexA);
 				gl.drawArrays(gl.TRIANGLES, 0, 3);
-				gl.bindFramebuffer(gl.FRAMEBUFFER, bloomFboA);
+				bindDrawTarget(bloomFboA, bloomTexA);
 				gl.uniform2f(uBloomBlur.blurStep, 0, bloomRad * anamoY / Math.max(1, bh));
 				bindTexUnit(0, bloomTexB);
 				gl.drawArrays(gl.TRIANGLES, 0, 3);
 			}
-			gl.bindFramebuffer(gl.FRAMEBUFFER, targetFbo);
+			if (postPassCount > 0) ensurePostPassTargetsGl2(vpW, vpH);
+			if (postPassCount > 0) bindDrawTarget(postPassFbos[0], postPassTexs[0]);
+			else gl.bindFramebuffer(gl.FRAMEBUFFER, targetFbo);
 			gl.viewport(0, 0, vpW, vpH);
 			gl.useProgram(postCompositeProg);
 			gl.uniform1i(uPostComposite.sceneTex, 0);
@@ -71001,6 +72585,8 @@ function createWebGl2PbrRenderer(options = {}) {
 			gl.uniform1i(uPostComposite.depthTex, 2);
 			gl.uniform1i(uPostComposite.aoRaysTex, 3);
 			gl.uniform1i(uPostComposite.lut3dTex, 4);
+			gl.uniform1i(uPostComposite.celDistTex, 5);
+			gl.uniform1f(uPostComposite.celDist, celDistTarget ? 1 : 0);
 			gl.uniformMatrix4fv(uPostComposite.vp, false, vpMat);
 			gl.uniformMatrix4fv(uPostComposite.invVp, false, invVpMat);
 			gl.uniform3f(uPostComposite.camPos, camera.position[0], camera.position[1], camera.position[2]);
@@ -71034,16 +72620,41 @@ function createWebGl2PbrRenderer(options = {}) {
 			gl.uniform4f(uPostComposite.splitShadowParams, stShR, stShG, stShB, splitToningActive ? stInt : 0);
 			gl.uniform4f(uPostComposite.splitHighlightParams, stHiR, stHiG, stHiB, stBal);
 			gl.uniform4f(uPostComposite.fxaaAndCasParams, fxaaActive ? 1 : 0, sharpenActive ? sharpInt : 0, sharpClamp, 0);
+			gl.uniform4f(uPostComposite.celShape, celResolved.bands, celResolved.softness, celResolved.rimIntensity, celShadeActive ? celResolved.blend : 0);
+			gl.uniform4f(uPostComposite.celInk, celResolved.rimTintRgb[0], celResolved.rimTintRgb[1], celResolved.rimTintRgb[2], celResolved.inkStrength);
 			bindTexUnit(0, sceneHdrColorTex);
 			bindTexUnit(1, bloomActive && bloomTexA ? bloomTexA : fallbackBlackTex);
 			bindTexUnit(2, sceneHdrDepthTex || fallbackWhiteTex);
+			bindTexUnit(5, celDistTarget && sceneDistTex ? sceneDistTex : fallbackWhiteTex);
 			bindTexUnit(3, aoOrRaysActive && aoRaysTex ? aoRaysTex : fallbackWhiteTex);
 			bindTex3DUnit4(activeLutTex);
 			gl.drawArrays(gl.TRIANGLES, 0, 3);
+			for (let k = 0; k < postPassCount; k++) {
+				const pass = activePostPassesGl2[k];
+				const pProg = ensurePostPassProgGl2(pass);
+				if (k === postPassCount - 1) gl.bindFramebuffer(gl.FRAMEBUFFER, targetFbo);
+				else bindDrawTarget(postPassFbos[k + 1 & 1], postPassTexs[k + 1 & 1]);
+				gl.viewport(0, 0, vpW, vpH);
+				gl.useProgram(pProg.prog);
+				if (pProg.inputTex) gl.uniform1i(pProg.inputTex, 0);
+				if (pProg.sceneDistTex) gl.uniform1i(pProg.sceneDistTex, 5);
+				if (pProg.sceneDepthTex) gl.uniform1i(pProg.sceneDepthTex, 2);
+				if (pProg.sceneDistMode) gl.uniform1f(pProg.sceneDistMode, celDistTarget ? 1 : 0);
+				if (pProg.viewport) gl.uniform4f(pProg.viewport, vpW, vpH, 1 / Math.max(1, vpW), 1 / Math.max(1, vpH));
+				if (pProg.timeSec) gl.uniform1f(pProg.timeSec, timeSec);
+				if (pProg.params) gl.uniform4fv(pProg.params, pass.uniforms);
+				if (pProg.camPos) gl.uniform3f(pProg.camPos, camera.position[0], camera.position[1], camera.position[2]);
+				if (pProg.invVp) gl.uniformMatrix4fv(pProg.invVp, false, invVpMat);
+				bindTexUnit(0, postPassTexs[k & 1]);
+				bindTexUnit(5, celDistTarget && sceneDistTex ? sceneDistTex : fallbackWhiteTex);
+				bindTexUnit(2, sceneHdrDepthTex || fallbackWhiteTex);
+				gl.drawArrays(gl.TRIANGLES, 0, 3);
+			}
 			gl.enable(gl.DEPTH_TEST);
 		}
 		bindVao(null);
 		gl.disable(gl.BLEND);
+		releaseOwnDrawTargetsFromUnits();
 		lastStats = {
 			frameSeq,
 			totalMeshes,
@@ -71084,9 +72695,9 @@ function createWebGl2PbrRenderer(options = {}) {
 			toneMapping: tmModeStr,
 			adaptedExposure: exposure,
 			autoExposureActive: Boolean(aeOpts === null || aeOpts === void 0 ? void 0 : aeOpts.enabled),
-			celShadeActive: Boolean(cel === null || cel === void 0 ? void 0 : cel.enabled),
+			celShadeActive,
 			physicalSkyActive: physSky === 1,
-			cloudsActive: Boolean((_scene$sky12 = scene.sky) === null || _scene$sky12 === void 0 || (_scene$sky12 = _scene$sky12.clouds) === null || _scene$sky12 === void 0 ? void 0 : _scene$sky12.enabled),
+			cloudsActive: Boolean((_scene$sky7 = scene.sky) === null || _scene$sky7 === void 0 || (_scene$sky7 = _scene$sky7.clouds) === null || _scene$sky7 === void 0 ? void 0 : _scene$sky7.enabled),
 			gpuSkinnedMeshes,
 			gpuSkinnedJoints,
 			gpuMorphedMeshes,
@@ -71286,6 +72897,7 @@ function createWebGl2PbrRenderer(options = {}) {
 			if (sceneHdrFbo) gl.deleteFramebuffer(sceneHdrFbo);
 			if (sceneHdrColorTex) gl.deleteTexture(sceneHdrColorTex);
 			if (sceneHdrDepthTex) gl.deleteTexture(sceneHdrDepthTex);
+			if (sceneDistTex) gl.deleteTexture(sceneDistTex);
 			if (aoRaysFbo) gl.deleteFramebuffer(aoRaysFbo);
 			if (aoRaysTex) gl.deleteTexture(aoRaysTex);
 			if (bloomFboA) gl.deleteFramebuffer(bloomFboA);
@@ -71300,6 +72912,14 @@ function createWebGl2PbrRenderer(options = {}) {
 			if (volConeProg) gl.deleteProgram(volConeProg);
 			for (const [, ce] of customProgCache) gl.deleteProgram(ce.prog);
 			customProgCache.clear();
+			for (const [, pe] of postPassProgCache) gl.deleteProgram(pe.prog);
+			postPassProgCache.clear();
+			for (let i = 0; i < postPassFbos.length; i++) {
+				gl.deleteFramebuffer(postPassFbos[i]);
+				gl.deleteTexture(postPassTexs[i]);
+			}
+			postPassFbos = [];
+			postPassTexs = [];
 			if (hdrGrabBlitProg) gl.deleteProgram(hdrGrabBlitProg);
 			if (aoRaysProg) gl.deleteProgram(aoRaysProg);
 			if (bloomPrefilterProg) gl.deleteProgram(bloomPrefilterProg);
@@ -71313,4 +72933,4 @@ function createWebGl2PbrRenderer(options = {}) {
 	};
 	return handle;
 }
-export { BACKEND_CAPABILITIES_3D, BatchedMesh3D, CHIBI_BLUSH_STYLES_3D, CHIBI_BROW_STYLES_3D, CHIBI_EYE_STYLES_3D, CHIBI_MOUTH_STYLES_3D, CUBEMAP_FACE_DIRECTIONS_3D, CatmullRomCurve3D, CubicBezierCurve3D, DEFAULT_OCEAN_WAVES_3D, DEFAULT_PORTRAIT_DEFORM_TUNE_25D, DEFAULT_SHADOW_MAP_SIZE_3D, InstancedMesh3D, KIT_DEFAULT_SEED_3D, LineSegments3D, MATCAP_PRESETS_3D, MAX_BATCHED_INSTANCES_3D, MAX_BATCHED_POOL_VERTICES_3D, MAX_CROWD_CLIPS_3D, MAX_GPU_MORPH_TARGETS_3D, MAX_PUNCTUAL_LIGHTS_3D, MAX_RECT_AREA_LIGHTS_3D, Mesh3D, Node3D, OneEuroFilter25D, OrthographicCamera3D, PORTRAIT_DEFORM_TUNE_KEYS_25D, POSTFX_ENABLE_CONVENTION_3D, PerspectiveCamera3D, PhysicalMaterial3D, SCENE_KIT_PRESET_FACTS_3D, SCENE_OPTION_KEYS_3D, SH_BAND_COUNT_3D, SH_FLOAT_COUNT_3D, Scene3D, ShaderMaterial3D, SkinnedMesh3D, TOON_RAMP_PRESETS_3D, addDirectionalLightToSh3D, addGeometryGroup3D, angularVectorToQuat3D, applyKitSeedVariation3D, applyMorphTargets3D, backendSupports3D, bakeEquirectHdrFromCubemapFaces3D, bakeNormalMapFromHeight3D, bakeSkinnedCrowd3D, buildMeshBvh3D, buildTrailGeometry3D, captureMocapNeutralCalibration25D, clearGeometryGroups3D, clearMeshBvh3D, clearProjectiles3D, clipGeometryByPlane3D, colorToLinearRgb, composeChibiFaceTextureRgba3D, computeAerodynamicFlightQuat3D, computeAirshipPortFocalPointLocal3D, computeAnamorphicBloomStepUv3D, computeArchiveFocalPointLocal3D, computeAtmosphericFogFactor3D, computeAtmosphericSkyColor3D, computeBoxParallaxDirection3D, computeBrownConradyAutoScale3D, computeCampFocalPointLocal3D, computeCanonicalGaitPhases3D, computeCatenaryAttachmentPointsLocal3D, computeCivicFocalPointLocal3D, computeConservatoryFocalPointLocal3D, computeDojoKitFocalPointLocal3D, computeFloraApexPointLocal3D, computeFootSlopeAlignmentQuat3D, computeForgeHearthPointLocal3D, computeGeometryBounds3D, computeHaltonJitter2D, computeHarborAnchorPointLocal3D, computeHitImpulseTorqueAxis3D, computeKitShape3D, computeLensFlareElements3D, computeManifoldBasis3D, computeMarketFocalPointLocal3D, computeMechanismHandlePointLocal3D, computeNormalMat3Cols, computeObservatoryFocalPointLocal3D, computePagodaFocalPointLocal3D, computeParallelTransportFrames3D, computeQuarryFocalPointLocal3D, computeRailwayFocalPointLocal3D, computeRectAreaLight3D, computeReflectionCamera3D, computeReprojectedMotionVector3D, computeRoadsideFocalPointLocal3D, computeServiceCraftFocalPointLocal3D, computeSiegeMuzzlePointLocal3D, computeSignedMeshVolume3D, computeSpatialHudAnchor3D, computeSpotLightBoundingSphere3D, computeSunScreenProjection3D, computeTargetAutoExposure3D, computeThinLensCoc3D, computeTransitFocalPointLocal3D, computeTubeLight3D, computeUrbanBlockFocalPointLocal3D, computeVertexNormals, createActuatorMotionSample3D, createArcLengthSplineTable3D, createBeaconStakeRig3D, createBicycleDriftState3D, createBillboardMaterial3D, createBillboardQuadGeometry3D, createBladeClashOutcome3D, createBogieChordTrackSample3D, createBoidAgentGeometry3D, createBoidsFlock3D, createBoxGeometry, createBraidedRopeGeometry, createCapsuleGeometry, createCatenaryCableGeometry3D, createCinemaLut3D, createClothGeometry3D, createClothSimulation3D, createCombatMaaiDecision3D, createComputeKernel3D, createConeGeometry, createCylinderGeometry, createExplorerRig3D, createExtrudeSplineGeometry, createFatLineGeometry3D, createFatLineMaterial3D, createFoliageMaterial3D, createGeodesicCageLines, createGpuIndirectCuller3D, createGrassBladeGeometry3D, createHelicopterFlightState3D, createIcosphereGeometry, createIsoSurfaceScratch3D, createLatheGeometry, createLensFlareGeometry3D, createLensFlareMaterial3D, createLive2DMocapFilterBank25D, createMeshSurfaceSampler3D, createMetaballGeometry3D, createModularBuildingGeometry3D, createOceanMaterial3D, createParametricSurfaceGeometry, createPlaneGeometry, createPortraitCompositeGeometry25D, createPortraitRigState25D, createPostProcessPass3D, createProceduralAirshipPortGeometry3D, createProceduralArchiveGeometry3D, createProceduralBillboardAtlas3D, createProceduralCampGeometry3D, createProceduralCivicKitGeometry3D, createProceduralConservatoryGeometry3D, createProceduralDojoKitGeometry3D, createProceduralFloraGeometry3D, createProceduralForgeGeometry3D, createProceduralHarborGeometry3D, createProceduralMarketGeometry3D, createProceduralMatcapTexture3D, createProceduralMechanismGeometry3D, createProceduralObservatoryGeometry3D, createProceduralPagodaGeometry3D, createProceduralPortraitBundle25D, createProceduralPropGeometry3D, createProceduralQuarryGeometry3D, createProceduralRailwayKitGeometry3D, createProceduralRoadsideKitGeometry3D, createProceduralRockGeometry3D, createProceduralServiceCraftGeometry3D, createProceduralSiegeGeometry3D, createProceduralStudioHdr3D, createProceduralTerrainAtlas3D, createProceduralToonRampTexture3D, createProceduralTransitGeometry3D, createProceduralTreeGeometry3D, createProceduralTriplanarTextures3D, createProceduralUrbanBlockGeometry3D, createProfileSweepGeometry3D, createProjectileGeometry3D, createProjectilePool3D, createRainLensDropletSample3D, createRenderTarget3D, createRingGeometry, createRoadTrackGeometry3D, createRopeCoilGeometry, createSdfTextTexture3D, createSoftwareFallbackGpuDeviceShim3D, createSolvedLive2DMocapPose25D, createSphereGeometry, createSphericalHarmonics3D, createStaircaseGeometry3D, createStorageBuffer3D, createStructuralPropagationScratch3D, createSurfaceCarrierSample3D, createTerrainGeometry3D, createTerrainMaterial3D, createText3DGeometry, createTorusGeometry, createTorusKnotGeometry, createTrafficSignalCycleSample3D, createTrailMaterial3D, createTriplanarMaterial3D, createTriplanarShaderHook3D, createTubeGeometry, createVolumetricSpotConeGeometry3D, createVolumetricSpotConeMaterial3D, createWaterMaterial3D, createWeatherGeometry3D, createWeatherMaterial3D, createWebGl2PbrRenderer, createWebGpuPbrRenderer, createWireBoxLines3D, csgBoolean3D, csgIntersect3D, csgSubtract3D, csgUnion3D, decodeBillboardTileOpacity3D, decodeBloomTintPacked3D, decodeCrowdAnimParam3D, deformGeometryByImpact3D, deformGeometryByRopeContact, deserializeCraftPortraitBundle25D, encodeBillboardTileOpacity3D, encodeBloomTintPacked3D, encodeCrowdAnimParam3D, encodeCubeLut3D, encodeHdrRgbe, evToExposureLinear3D, evalCatmullRom3D, evalCatmullRomTangent3D, evalCubicBezier3D, evalCubicBezierTangent3D, evalGerstnerOcean3D, evalHandOverHandHeave, evaluateActuatorMotion3D, evaluateArmReachIk3D, evaluateBayer8x8Threshold3D, evaluateBicycleDriftStep3D, evaluateBladeClashOutcome3D, evaluateBogieChordTrack3D, evaluateBrownConradyUv3D, evaluateCamLifter3D, evaluateCasSharpenCPU3D, evaluateCatenaryPoint3D, evaluateCelShadeBand3D, evaluateCelShadeCPU3D, evaluateColorBlindnessCPU3D, evaluateColorLut3D, evaluateCombatMaaiDecision3D, evaluateConstrainedLookAtQuat3D, evaluateCrosshatchDensity3D, evaluateCrosshatchInkCPU3D, evaluateCrowdVertexSampleCPU3D, evaluateDuotonePrintCPU3D, evaluateFilmHalationCPU3D, evaluateFootGroundIk3D, evaluateForceFieldVector3D, evaluateGaitPhaseFootTarget3D, evaluateGearTrainAngle3D, evaluateGerstnerWave3D, evaluateGpuSkinVertexCPU3D, evaluateGroundEffectGain3D, evaluateHalftoneDotCoverage3D, evaluateHalftoneScreenCPU3D, evaluateHeatHazeCPU3D, evaluateHeatHazeOffset3D, evaluateHelicopterFlightStep3D, evaluateIdmCarFollowing3D, evaluateIgnTriangularDither3D, evaluateJointVolumeCompensationScale3D, evaluateKuwaharaSectorWeights3D, evaluateMatcapUv3D, evaluateMetaballField3D, evaluateMultiBounceAo3D, evaluateMultiPontoonBuoyancy3D, evaluateOrderedDitherCPU3D, evaluatePendulumEscapement3D, evaluatePursuitInterceptSteering3D, evaluateRainLensCPU3D, evaluateRainLensDroplet3D, evaluateRetroCrtCPU3D, evaluateSceneForceFields3D, evaluateSceneMeteredLuminance3D, evaluateSceneSurfaceCarriers3D, evaluateScreenSpaceGiBounce3D, evaluateShBasis3D, evaluateShIrradiance3D, evaluateSliderCrank3D, evaluateSocialForceSteering3D, evaluateSpeedLinesCPU3D, evaluateSpeedLinesPattern3D, evaluateSphericalCapSubmergence3D, evaluateSplineFrenetFrame3D, evaluateStainedGlassCPU3D, evaluateStructuralLoadPropagation3D, evaluateSunSkyBalance3D, evaluateSurfaceCarrierMotion3D, evaluateSyntheticMocapPerformance25D, evaluateTaaYCoCgClampCPU3D, evaluateTacticalVisionCPU3D, evaluateTerrainSplatWeights3D, evaluateTiltShiftFactor3D, evaluateToneMappingCPU3D, evaluateToonShading3D, evaluateTrafficSignalCycle3D, evaluateVisemeWeightsFromSpeech25D, evaluateVitalityWave3D, evaluateVoronoiFacet3D, evaluateWeatherParticlePosition3D, evaluateWetSurfaceCPU3D, evaluateWetSurfaceRipple3D, evaluateWoodblockPrintCPU3D, evaluateWoodblockQuantize3D, extractFrustumPlanes3D, extractHeadEulerFromTransformMatrix25D, extractIsoSurfaceGeometry3D, filterLive2DMocapPose25D, fireProjectile3D, fractureGeometry3D, generateAutoLodChain3D, getSceneKitPresetFacts3D, isKnownOptionKey3D, isRgbaFrameBlank3D, isSoftwareWebGpuAdapter3D, isSphereOccluded3D, isSphereOccludedByBox3D, lerpSh3D, mat4ComposeBasis, mat4ComposeEulerXYZ, mat4ComposeQuaternionTRS, mat4Identity, mat4Invert3D, mat4LookAt, mat4Multiply, mat4OrthoZO, mat4PerspectiveZO, measureVectorText3D, mergeStaticMeshes3D, mergeSubMeshGeometries3D, meterRgbaLuminance3D, packL1ProbeExitanceCorners3D, packLutToHaldRgba8_3D, parseCubeLut3D, parseHdrRgbe, parsePortraitDeformTune25D, projectAtmosphericSkyToSh3D, projectDecalGeometry3D, projectHdrToSh3D, projectWorldToScreen3D, radicalInverseVdC3D, raycastAllBatchedMesh3D, raycastAllInstancedMesh3D, raycastBatchedMesh3D, raycastGeometry3D, raycastInstancedMesh3D, raycastMesh3D, raycastMeshBvh3D, raycastTerrain3D, renderPbrSceneToMp4, renderScene3DFallbackCanvas2D, renderScene3DFallbackRgba, resetDeformedGeometry3D, resetLive2DMocapFilterBank25D, resetPortraitRigState25D, resolveKitVariationSeed3D, resolvePortraitDeformTune25D, resolveShadowMapSize3D, rgbToYCoCg3D, sampleMatcapTextureLinear3D, sampleTerrainHeight3D, sampleTerrainNormal3D, sampleToonRampLinear3D, scaleSh3D, scatterTerrainFoliage3D, screenToRay3D, serializeCraftPortraitBundleJson25D, simplifyGeometry3D, simplifyGeometryWithStats3D, solveArkitBlendshapesToLive2D25D, solveBallisticLaunchVelocity3D, solveFabrikChain3D, stepAutoExposureEv3D, stepBoidsFlock3D, stepClothSimulation3D, stepDampedAngularSpring3D, stepPortraitPhysics25D, stepProjectiles3D, structuralFailureCodeToReason3D, testSphereFrustum3D, transformBoundingSphere3D, transformKitShape3D, tubeLightToAreaLight3D, updateBillboardMaterial3D, updateFatLineMaterial3D, updateFoliageTrample3D, updateGerstnerOceanGeometry, updateLensFlareMaterial3D, updatePortraitCompositeGeometry25D, updateTerrainGeometry3D, updateTrailMaterial3D, updateTriplanarMaterial3D, updateVolumetricSpotConeMaterial3D, updateWaterMaterial3D, updateWeatherMaterial3D, writeBoidsFlockToInstancedMesh3D, writeProjectilesToInstancedMesh3D, yCoCgToRgb3D };
+export { BACKEND_CAPABILITIES_3D, BatchedMesh3D, CEL_SHADE_DEFAULTS_3D, CEL_SHADE_FAR_DISTANCE_3D, CEL_SHADE_INK_DARKNESS_3D, CEL_SHADE_INK_EDGE_3D, CEL_SHADE_RIM_EDGE_3D, CEL_SHADE_RIM_TINTS_3D, CEL_SHADE_SKY_DISTANCE_3D, CEL_SHADE_TAP_PX_3D, CHIBI_BLUSH_STYLES_3D, CHIBI_BROW_STYLES_3D, CHIBI_EYE_STYLES_3D, CHIBI_MOUTH_STYLES_3D, CUBEMAP_FACE_DIRECTIONS_3D, CatmullRomCurve3D, CubicBezierCurve3D, DEFAULT_OCEAN_WAVES_3D, DEFAULT_PORTRAIT_DEFORM_TUNE_25D, DEFAULT_SHADOW_MAP_SIZE_3D, FOG_DEFAULTS_3D, FOG_LEGACY_EXPONENT_3D, FOG_MODE_CODES_3D, InstancedMesh3D, KIT_DEFAULT_SEED_3D, LineSegments3D, MATCAP_PRESETS_3D, MAX_BATCHED_INSTANCES_3D, MAX_BATCHED_POOL_VERTICES_3D, MAX_CROWD_CLIPS_3D, MAX_GPU_MORPH_TARGETS_3D, MAX_PUNCTUAL_LIGHTS_3D, MAX_RECT_AREA_LIGHTS_3D, Mesh3D, Node3D, OneEuroFilter25D, OrthographicCamera3D, PHYSICAL_SKY_DEFAULTS_3D, PHYSICAL_SKY_NIGHT_RGB_3D, PHYSICAL_SKY_RAYLEIGH_RGB_3D, PORTRAIT_DEFORM_TUNE_KEYS_25D, POSTFX_ENABLE_CONVENTION_3D, PUNCTUAL_LIGHT_DEFAULTS_3D, PUNCTUAL_LIGHT_MIN_DIST2_3D, PerspectiveCamera3D, PhysicalMaterial3D, SCENE_KIT_PRESET_FACTS_3D, SCENE_OPTION_KEYS_3D, SH_BAND_COUNT_3D, SH_BASIS_3D, SH_DIFFUSE_INV_PI_3D, SH_FLOAT_COUNT_3D, SH_IRRADIANCE_WEIGHTS_3D, SKY_CLOUD_DEFAULTS_3D, SKY_CLOUD_WIND_RATE_3D, SKY_GRADIENT_EXPONENT_3D, STUDIO_ENV_3D, STUDIO_ENV_SH_3D, Scene3D, ShaderMaterial3D, SkinnedMesh3D, TONE_MAPPING_AGX_MAX_EV_3D, TONE_MAPPING_AGX_MIN_EV_3D, TONE_MAPPING_MODE_CODES_3D, TONE_MAPPING_NEUTRAL_DESATURATION_3D, TONE_MAPPING_NEUTRAL_START_3D, TONE_MAPPING_REINHARD_WHITE_3D, TOON_RAMP_PRESETS_3D, addDirectionalLightToSh3D, addGeometryGroup3D, angularVectorToQuat3D, applyKitSeedVariation3D, applyMorphTargets3D, backendSupports3D, bakeEquirectHdrFromCubemapFaces3D, bakeNormalMapFromHeight3D, bakeSkinnedCrowd3D, buildAmbientShader3D, buildBackdropShader3D, buildCelShadeShader3D, buildFogFactorShader3D, buildMeshBvh3D, buildPhysicalSkyShader3D, buildPunctualLightShader3D, buildShAmbientShader3D, buildSkyCloudsShader3D, buildSkyGradientMixShader3D, buildToneMappingShader3D, buildTrailGeometry3D, captureMocapNeutralCalibration25D, clearGeometryGroups3D, clearMeshBvh3D, clearProjectiles3D, clipGeometryByPlane3D, colorToLinearRgb, composeChibiFaceTextureRgba3D, computeAerodynamicFlightQuat3D, computeAirshipPortFocalPointLocal3D, computeAnamorphicBloomStepUv3D, computeArchiveFocalPointLocal3D, computeAtmosphericFogFactor3D, computeAtmosphericSkyColor3D, computeBoxParallaxDirection3D, computeBrownConradyAutoScale3D, computeCampFocalPointLocal3D, computeCanonicalGaitPhases3D, computeCatenaryAttachmentPointsLocal3D, computeCivicFocalPointLocal3D, computeConservatoryFocalPointLocal3D, computeDojoKitFocalPointLocal3D, computeFloraApexPointLocal3D, computeFootSlopeAlignmentQuat3D, computeForgeHearthPointLocal3D, computeGeometryBounds3D, computeHaltonJitter2D, computeHarborAnchorPointLocal3D, computeHitImpulseTorqueAxis3D, computeKitShape3D, computeLensFlareElements3D, computeManifoldBasis3D, computeMarketFocalPointLocal3D, computeMechanismHandlePointLocal3D, computeNormalMat3Cols, computeObservatoryFocalPointLocal3D, computePagodaFocalPointLocal3D, computeParallelTransportFrames3D, computeQuarryFocalPointLocal3D, computeRailwayFocalPointLocal3D, computeRectAreaLight3D, computeReflectionCamera3D, computeReprojectedMotionVector3D, computeRoadsideFocalPointLocal3D, computeServiceCraftFocalPointLocal3D, computeSiegeMuzzlePointLocal3D, computeSignedMeshVolume3D, computeSpatialHudAnchor3D, computeSpotLightBoundingSphere3D, computeSunScreenProjection3D, computeTargetAutoExposure3D, computeThinLensCoc3D, computeTransitFocalPointLocal3D, computeTubeLight3D, computeUrbanBlockFocalPointLocal3D, computeVertexNormals, createActuatorMotionSample3D, createArcLengthSplineTable3D, createBeaconStakeRig3D, createBicycleDriftState3D, createBillboardMaterial3D, createBillboardQuadGeometry3D, createBladeClashOutcome3D, createBogieChordTrackSample3D, createBoidAgentGeometry3D, createBoidsFlock3D, createBoxGeometry, createBraidedRopeGeometry, createCapsuleGeometry, createCatenaryCableGeometry3D, createCinemaLut3D, createClothGeometry3D, createClothSimulation3D, createCombatMaaiDecision3D, createComputeKernel3D, createConeGeometry, createCylinderGeometry, createExplorerRig3D, createExtrudeSplineGeometry, createFatLineGeometry3D, createFatLineMaterial3D, createFoliageMaterial3D, createGeodesicCageLines, createGpuIndirectCuller3D, createGrassBladeGeometry3D, createHelicopterFlightState3D, createIcosphereGeometry, createIsoSurfaceScratch3D, createLatheGeometry, createLensFlareGeometry3D, createLensFlareMaterial3D, createLive2DMocapFilterBank25D, createMeshSurfaceSampler3D, createMetaballGeometry3D, createModularBuildingGeometry3D, createOceanMaterial3D, createParametricSurfaceGeometry, createPlaneGeometry, createPortraitCompositeGeometry25D, createPortraitRigState25D, createPostProcessPass3D, createProceduralAirshipPortGeometry3D, createProceduralArchiveGeometry3D, createProceduralBillboardAtlas3D, createProceduralCampGeometry3D, createProceduralCivicKitGeometry3D, createProceduralConservatoryGeometry3D, createProceduralDojoKitGeometry3D, createProceduralFloraGeometry3D, createProceduralForgeGeometry3D, createProceduralHarborGeometry3D, createProceduralMarketGeometry3D, createProceduralMatcapTexture3D, createProceduralMechanismGeometry3D, createProceduralObservatoryGeometry3D, createProceduralPagodaGeometry3D, createProceduralPortraitBundle25D, createProceduralPropGeometry3D, createProceduralQuarryGeometry3D, createProceduralRailwayKitGeometry3D, createProceduralRoadsideKitGeometry3D, createProceduralRockGeometry3D, createProceduralServiceCraftGeometry3D, createProceduralSiegeGeometry3D, createProceduralStudioHdr3D, createProceduralTerrainAtlas3D, createProceduralToonRampTexture3D, createProceduralTransitGeometry3D, createProceduralTreeGeometry3D, createProceduralTriplanarTextures3D, createProceduralUrbanBlockGeometry3D, createProfileSweepGeometry3D, createProjectileGeometry3D, createProjectilePool3D, createRainLensDropletSample3D, createRenderTarget3D, createRingGeometry, createRoadTrackGeometry3D, createRopeCoilGeometry, createSdfTextTexture3D, createSoftwareFallbackGpuDeviceShim3D, createSolvedLive2DMocapPose25D, createSphereGeometry, createSphericalHarmonics3D, createStaircaseGeometry3D, createStorageBuffer3D, createStructuralPropagationScratch3D, createSurfaceCarrierSample3D, createTerrainGeometry3D, createTerrainMaterial3D, createText3DGeometry, createTorusGeometry, createTorusKnotGeometry, createTrafficSignalCycleSample3D, createTrailMaterial3D, createTriplanarMaterial3D, createTriplanarShaderHook3D, createTubeGeometry, createVolumetricSpotConeGeometry3D, createVolumetricSpotConeMaterial3D, createWaterMaterial3D, createWeatherGeometry3D, createWeatherMaterial3D, createWebGl2PbrRenderer, createWebGpuPbrRenderer, createWireBoxLines3D, csgBoolean3D, csgIntersect3D, csgSubtract3D, csgUnion3D, decodeBillboardTileOpacity3D, decodeBloomTintPacked3D, decodeCrowdAnimParam3D, deformGeometryByImpact3D, deformGeometryByRopeContact, deserializeCraftPortraitBundle25D, encodeBillboardTileOpacity3D, encodeBloomTintPacked3D, encodeCrowdAnimParam3D, encodeCubeLut3D, encodeHdrRgbe, evToExposureLinear3D, evalAmbientSpecularWeight3D, evalBackdrop3D, evalCatmullRom3D, evalCatmullRomTangent3D, evalCelShade3D, evalCelInkMask1 as evalCelShadeInkMask3D, evalCelRimMask1 as evalCelShadeRimMask3D, evalCubicBezier3D, evalCubicBezierTangent3D, evalDefaultSpecular3D, evalGerstnerOcean3D, evalHandOverHandHeave, evalPhysicalSky3D, evalPunctualLightFalloff3D, evalResolvedFogFactor3D, evalShDiffuse3D, evalShIrradiance3D, evalShRadiance3D, evalSharedToneMapping3D, evalSkyCloudOpacity3D, evalSkyClouds3D, evalSpotLightCone3D, evalStudioDiffuse3D, evalStudioEnv3D, evaluateActuatorMotion3D, evaluateArmReachIk3D, evaluateBayer8x8Threshold3D, evaluateBicycleDriftStep3D, evaluateBladeClashOutcome3D, evaluateBogieChordTrack3D, evaluateBrownConradyUv3D, evaluateCamLifter3D, evaluateCasSharpenCPU3D, evaluateCatenaryPoint3D, evaluateCelShadeBand3D, evaluateCelShadeCPU3D, evaluateColorBlindnessCPU3D, evaluateColorLut3D, evaluateCombatMaaiDecision3D, evaluateConstrainedLookAtQuat3D, evaluateCrosshatchDensity3D, evaluateCrosshatchInkCPU3D, evaluateCrowdVertexSampleCPU3D, evaluateDuotonePrintCPU3D, evaluateFilmHalationCPU3D, evaluateFootGroundIk3D, evaluateForceFieldVector3D, evaluateGaitPhaseFootTarget3D, evaluateGearTrainAngle3D, evaluateGerstnerWave3D, evaluateGpuSkinVertexCPU3D, evaluateGroundEffectGain3D, evaluateHalftoneDotCoverage3D, evaluateHalftoneScreenCPU3D, evaluateHeatHazeCPU3D, evaluateHeatHazeOffset3D, evaluateHelicopterFlightStep3D, evaluateIdmCarFollowing3D, evaluateIgnTriangularDither3D, evaluateJointVolumeCompensationScale3D, evaluateKuwaharaSectorWeights3D, evaluateMatcapUv3D, evaluateMetaballField3D, evaluateMultiBounceAo3D, evaluateMultiPontoonBuoyancy3D, evaluateOrderedDitherCPU3D, evaluatePendulumEscapement3D, evaluatePursuitInterceptSteering3D, evaluateRainLensCPU3D, evaluateRainLensDroplet3D, evaluateRetroCrtCPU3D, evaluateSceneForceFields3D, evaluateSceneMeteredLuminance3D, evaluateSceneSurfaceCarriers3D, evaluateScreenSpaceGiBounce3D, evaluateShBasis3D, evaluateShIrradiance3D, evaluateSliderCrank3D, evaluateSocialForceSteering3D, evaluateSpeedLinesCPU3D, evaluateSpeedLinesPattern3D, evaluateSphericalCapSubmergence3D, evaluateSplineFrenetFrame3D, evaluateStainedGlassCPU3D, evaluateStructuralLoadPropagation3D, evaluateSunSkyBalance3D, evaluateSurfaceCarrierMotion3D, evaluateSyntheticMocapPerformance25D, evaluateTaaYCoCgClampCPU3D, evaluateTacticalVisionCPU3D, evaluateTerrainSplatWeights3D, evaluateTiltShiftFactor3D, evaluateToneMappingCPU3D, evaluateToonShading3D, evaluateTrafficSignalCycle3D, evaluateVisemeWeightsFromSpeech25D, evaluateVitalityWave3D, evaluateVoronoiFacet3D, evaluateWeatherParticlePosition3D, evaluateWetSurfaceCPU3D, evaluateWetSurfaceRipple3D, evaluateWoodblockPrintCPU3D, evaluateWoodblockQuantize3D, extractFrustumPlanes3D, extractHeadEulerFromTransformMatrix25D, extractIsoSurfaceGeometry3D, filterLive2DMocapPose25D, fireProjectile3D, fractureGeometry3D, generateAutoLodChain3D, getEnvironmentMapSh3D, getSceneKitPresetFacts3D, isKnownOptionKey3D, isRgbaFrameBlank3D, isSoftwareWebGpuAdapter3D, isSphereOccluded3D, isSphereOccludedByBox3D, lerpSh3D, mat4ComposeBasis, mat4ComposeEulerXYZ, mat4ComposeQuaternionTRS, mat4Identity, mat4Invert3D, mat4LookAt, mat4Multiply, mat4OrthoZO, mat4PerspectiveZO, measureVectorText3D, mergeStaticMeshes3D, mergeSubMeshGeometries3D, meterRgbaLuminance3D, packL1ProbeExitanceCorners3D, packLutToHaldRgba8_3D, parseCubeLut3D, parseHdrRgbe, parsePortraitDeformTune25D, projectAtmosphericSkyToSh3D, projectDecalGeometry3D, projectHdrToSh3D, projectWorldToScreen3D, radicalInverseVdC3D, raycastAllBatchedMesh3D, raycastAllInstancedMesh3D, raycastBatchedMesh3D, raycastGeometry3D, raycastInstancedMesh3D, raycastMesh3D, raycastMeshBvh3D, raycastTerrain3D, renderPbrSceneToMp4, renderScene3DFallbackCanvas2D, renderScene3DFallbackRgba, resetDeformedGeometry3D, resetLive2DMocapFilterBank25D, resetPortraitRigState25D, resolveCelShade3D, resolveKitVariationSeed3D, resolvePhysicalSky3D, resolvePortraitDeformTune25D, resolvePunctualLightRange3D, resolveSceneFog3D, resolveShadowMapSize3D, resolveSkyCloudSun3D, resolveSkyClouds3D, resolveSpotLightCone3D, rgbToYCoCg3D, sampleMatcapTextureLinear3D, sampleTerrainHeight3D, sampleTerrainNormal3D, sampleToonRampLinear3D, scaleSh3D, scatterTerrainFoliage3D, screenToRay3D, serializeCraftPortraitBundleJson25D, simplifyGeometry3D, simplifyGeometryWithStats3D, solveArkitBlendshapesToLive2D25D, solveBallisticLaunchVelocity3D, solveFabrikChain3D, stepAutoExposureEv3D, stepBoidsFlock3D, stepClothSimulation3D, stepDampedAngularSpring3D, stepPortraitPhysics25D, stepProjectiles3D, structuralFailureCodeToReason3D, testSphereFrustum3D, transformBoundingSphere3D, transformKitShape3D, tubeLightToAreaLight3D, updateBillboardMaterial3D, updateFatLineMaterial3D, updateFoliageTrample3D, updateGerstnerOceanGeometry, updateLensFlareMaterial3D, updatePortraitCompositeGeometry25D, updateTerrainGeometry3D, updateTrailMaterial3D, updateTriplanarMaterial3D, updateVolumetricSpotConeMaterial3D, updateWaterMaterial3D, updateWeatherMaterial3D, writeBoidsFlockToInstancedMesh3D, writeProjectilesToInstancedMesh3D, yCoCgToRgb3D };
