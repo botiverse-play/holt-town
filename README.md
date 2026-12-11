@@ -14,10 +14,10 @@ at run time by the engine, and the player is a skinned glTF character driven wit
 |---|---|
 | Buildings, props, vehicles, trees, rocks, terrain, water, sky, all their textures | procedural (engine kits and generators, built at run time) |
 | Bicycle, cars | procedural (assembled from engine primitives in `src/bike.js` and `src/car.js`) |
-| Helicopter | procedural (engine service-craft kit; flown by the engine's rotorcraft simulation) |
+| Helicopter | procedural (assembled from engine primitives in `src/heli.js` to the measurements and colours of the engine's service-craft kit, whose one-piece mesh has no parts that turn or come off; flown by the engine's rotorcraft simulation) |
 | Ambient pedestrians, including their faces and walk | procedural (`src/character.js`, engine primitives + composed face decals) |
 | Traffic, pedestrian and bird movement | procedural (engine simulations) |
-| Training dummies, hanging targets, crates, traffic cones | procedural (assembled from engine primitives in `src/targets.js`) |
+| Training dummies, hanging targets, breakable crates, traffic cones | procedural (assembled from engine primitives in `src/targets.js`; the crates are loose bodies like the props of `src/props.js`) |
 | Wooden sword, baseball bat, slingshot and its pellets | procedural (engine boxes, cylinders and spheres in `src/weapons.js`) |
 | Player character: mesh, skeleton (18 joints), textures | **bundled asset** `assets/cozy28_combat_stage.glb` (CC BY-NC 4.0) |
 | Player's twelve combat moves (the `G` action) | **bundled asset**: motion-capture clips inside the same file |
@@ -48,24 +48,43 @@ There are no other model, image or audio files in the repository.
   inside a car or the helicopter.
 - A rescue helicopter on the rooftop helipad you can fly over the whole town and harbour, on the engine's
   rotorcraft model: it holds its height and comes to a hover when you let go, lands on any flat ground (and on
-  its pad), and refuses to settle on roofs, slopes or the sea.
+  its pad), and refuses to settle on roofs, slopes or the sea. It is a machine made of parts: the main and
+  tail rotors turn (faster with power, running down after you leave it), and on foot it is solid by its real
+  outline - you walk up to the fuselage, can climb the nose, the cabin roof and the engine cowl, and a pellet
+  stops on the fuselage or the tail boom and passes under the boom.
 - Crash damage on the cars and the helicopter, by how hard the hit was along the surface it met (scrapes do
   nothing). Light: a bumper and a mirror come off and the body dents. Medium: hood, doors and boot lid fly
   off and the glass shatters. Heavy: the engine smokes, pulls half as hard, tops out lower and drags to one
   side. Wrecked: the engine dies, it burns, whoever is in it is put out beside it. What comes off falls,
   bounces off walls, comes to rest and is cleared after a while (28 pieces at most). A wreck is replaced at
   its parking spot after 30 seconds, sooner once you have walked away, and is grey on the minimap. A
-  helicopter with a failing engine sinks; a dead one falls.
+  helicopter with a failing engine sinks; a dead one falls. The helicopter is damaged the same way with its
+  own parts: a knock dents the fuselage; a hard landing breaks off the skid of the side it leaned to, and it
+  then sits leaning on the other; a wall takes what faced it (the windscreen, which shatters, a door, the tail
+  rotor) and then a main blade; without its tail rotor it turns against the pedals; a wreck is burnt, has one
+  blade and one skid left and lies over.
 - Collisions with weight behind them. A car that hits another car shares the blow by mass: the struck car
   is shoved and spun and slides to a stop on its handbrake, yours is deflected and slowed, both are damaged;
   a car in the traffic is struck exactly like a parked one, and what its driver does then is below. A pedestrian hit by a car is
-  thrown as a ragdoll, lies a moment, gets up and walks on; on foot you only shoulder people aside. Cones,
-  crates, bins and parcels around town are loose: they are knocked away, roll over, stack, come to rest and
-  sleep, and are stood back up once you have been away a while. Lamp posts, trees and buildings do not move.
+  thrown as a ragdoll, lies a moment, gets up and walks on. Cones, crates, bins and parcels around town are
+  loose: they are knocked away, roll over, stack, come to rest and sleep, and are stood back up once you
+  have been away a while. Lamp posts, trees and buildings do not move.
+- Pushing things on foot. Walking into a loose thing pushes it along in front of you at a walking pace, the
+  slower the heavier it is (a cone hardly slows you, the big breakable crate more than halves your pace); sprinting into it knocks
+  it away. A thing held by a wall stops you; nothing is pushed into a wall, and a crate you have jumped onto
+  stays put under you. The breakable crates on the streets are loose in the same way. Dummies and hanging
+  targets are fixed in the ground.
+- One kind of body on foot. The townsfolk walk with the hero's own body and the same step (`src/logic/foot.js`):
+  the crowd simulation only says where each wants to go. So they cannot pass through anything the hero
+  cannot - buildings, cars parked or in traffic, the helicopter, crates - they walk round what is in their
+  way, push a crate they walk into as the hero does, and step up kerbs. Whatever knocks a pedestrian down
+  knocks the hero down: a car driven or shoved into them, or something heavy flying fast (a crate, not a
+  cone); the hero is thrown as a ragdoll, lies a moment and gets up. The hero and a pedestrian who walk into
+  each other both give way.
 - A yellow pointer bobs above everything you can get on or into.
 - Punching: a click throws a blow and repeated clicks chain a jab, a hook and a high kick (each is a fraction of a
   second cut out of the asset's long combat routines). Things to hit: three training dummies that rock and three
-  hanging targets that swing in the dojo yard; crates on the streets that slide when shoved and break into shards
+  hanging targets that swing in the dojo yard; crates on the streets that are knocked along when struck and break into shards
   on the third blow; traffic cones that fly, tumble and can be kicked along (walking into one knocks it over).
   Pedestrians flinch, are shoved back and hurry off (nobody is hurt). A hit freezes the game for a few frames,
   knocks the camera, throws sparks and chips, and the struck thing flashes. Broken crates and scattered cones
@@ -187,10 +206,10 @@ while riding). `test/drive.test.mjs` and `test/flight.test.mjs` drive a car and 
 engine's real simulations against the real town colliders: pull away, brake, hit a wall, stop at the quay;
 take off from the pad, cross the town, land, step out. `test/damage.test.mjs`, `test/effects.test.mjs`
 and `test/crash.test.mjs` cover the damage stages, the particle and debris budgets, and whole crashes in a
-real engine scene (parts off, dents in and out again, rider put out, wreck respawn). `test/impact.test.mjs` and
+real engine scene (parts off, dents in and out again, rider put out, wreck respawn; the helicopter's own parts, and its outline as what feet and rays meet). `test/impact.test.mjs` and
 `test/knocks.test.mjs` cover collisions: momentum shared by mass, a stack of boxes that rests and sleeps in the solver,
 a pedestrian thrown and back on their feet with the engine's crowd running, a parked car shoved, a row
-of cones scattered. `test/traffic.test.mjs` covers the traffic as real cars: wheels that roll as far as the
+of cones scattered; each kind of loose thing pushed on foot, a crate against a wall, a pedestrian going round a crate and pushing one, a crate felling the hero and a pedestrian alike (`test/push.test.mjs` and `test/people.test.mjs` hold the rules). `test/traffic.test.mjs` covers the traffic as real cars: wheels that roll as far as the
 car goes, the steering a bend asks for, a parked car driven around, a struck car's driver waiting and driving
 back with the real car model, a wreck cleared, a car taken by the player and its replacement out of sight. `test/foot.test.mjs` walks, sprints and jumps the body
 against the same colliders: up onto the helipad from the street, across it and off the far edge; a 3 m wall still blocks.
@@ -218,6 +237,16 @@ node scripts/smoke.mjs --chrome /path/to/chrome --no-crash --query "?seed=1&hour
 # car is driven into one (dented, shoved off its lane, driven back by its driver), another is taken with the mount
 # key, driven, left and jumped onto, and a replacement joins the traffic
 node scripts/smoke.mjs --chrome /path/to/chrome --no-crash --query "?seed=1&hour=12&weather=clear" --eval "$(cat scripts/checks/traffic.js)"
+# the same boot, then things are pushed on foot: each kind of loose thing walked into goes along at a walking pace,
+# slower the heavier; a sprint knocks a crate away; a crate against a wall stops there; one can be stood on
+node scripts/smoke.mjs --chrome /path/to/chrome --no-crash --query "?seed=1&hour=12&weather=clear" --eval "$(cat scripts/checks/push.js)"
+# the same boot, then the townsfolk as bodies: one goes round a crate put in the way, one pushes a crate, none walks
+# through a car; a thrown crate knocks down a pedestrian and the hero by the same steps; the two give way to each
+# other; a pellet strikes a pedestrian
+node scripts/smoke.mjs --chrome /path/to/chrome --no-crash --query "?seed=1&hour=12&weather=clear" --eval "$(cat scripts/checks/people.js)"
+# the same boot, then the helicopter: parked with every part on; flown, both rotors turn with no shape rebuilt; let
+# fall, it loses a skid, is dented and leans; on foot the hero, the crosshair's ray and a pellet stop at its fuselage
+node scripts/smoke.mjs --chrome /path/to/chrome --no-crash --query "?seed=1&hour=12&weather=clear" --eval "$(cat scripts/checks/heli.js)"
 # the same boot, then the stage is resized (wide, odd, upright, huge, tiny): the canvas must follow in size and aspect
 node scripts/smoke.mjs --chrome /path/to/chrome --no-crash --eval "$(cat scripts/checks/resize.js)"
 ```
@@ -238,16 +267,17 @@ src/character.js      primitive-built chibi for the ambient pedestrians
 src/player.js         on-foot (walk, sprint, jump) and riding movement, the show-a-move action
 src/bike.js           bicycle mesh and dynamics
 src/car.js            car meshes, driving
-src/heli.js           the helicopter: flying, rotor
+src/heli.js           the helicopter: built from parts, flying, rotors turning, dents, parts off, its outline as colliders
 src/wrecks.js         crash damage applied to cars and helicopter: parts off, dents, glass, smoke, respawn
 src/debris.js         pooled detached parts: fall, bounce off the town, rest, fade
 src/puffs.js          smoke, fire and sparks as one billboard batch
-src/knocks.js         car into car, car into pedestrian, anything into the loose props
-src/props.js          cones, crates, bins, parcels: looks, and how a knocked-over one is shown
+src/knocks.js         car into car, anything into the loose props, things pushed on foot, the townsfolk and the hero as bodies
+                      (walking among walls, cars and loose things, stepping out of each other, knocked down and up again)
+src/props.js          cones, crates, bins, parcels: looks, how a knocked-over one is shown, a loose thing as body + collider
 src/bodies.js         the one place loose bodies are simulated (boxes, pushers, jointed figures, contacts)
 src/marker.js         the pointer above things you can operate
 src/combat.js         the attack button, blows landing, pedestrians being shoved, hit-stop and camera shake
-src/targets.js        things to hit: dummies, hanging targets, crates, traffic cones
+src/targets.js        things to hit: dummies, hanging targets, breakable crates (loose bodies), traffic cones
 src/hitfx.js          sparks and chips at the point of a hit
 src/weapons.js        the three weapons: lying about, in the hand, the slingshot's pellets
 src/traffic.js        the street traffic: the network's agents as drivers of ordinary cars, knocked, taken, replaced
@@ -256,7 +286,7 @@ src/photo-mode.js     filter presets
 src/input.js          keyboard, mouse buttons, joystick, drag
 src/ui.js             hint line and buttons
 src/logic/*.js        engine-free logic: layout table, collision, input, mount (one state machine for bicycle,
-                      cars and helicopter), drive, powertrain (pedals, pull curve, steering limit), damage (stages, what each costs), impact (shared blows, falls, sleep), traffic (lanes, a car following one, what a driver does about obstacles and knocks, replacements), puffs, panelbox, flight, foot (walk, sprint, jump,
+                      cars and helicopter), drive, powertrain (pedals, pull curve, steering limit), damage (stages, what each costs, which parts of a car and of the helicopter come off), push (how fast a thing goes when walked into, what knocks someone down), people (a walker's wish as input, bodies stepping apart, patience and the way round), impact (shared blows, falls, sleep), traffic (lanes, a car following one, what a driver does about obstacles and knocks, replacements), puffs, panelbox, flight, foot (walk, sprint, jump,
                       standable surfaces), light, weather (clock, sun, seeded weather states), events (storm, gust, shooting star, rainbow), attitude, camera, filter cycle, stride phase (gait),
                       action state, body poses, bicycle fit, combat (moves, combo chain, swing arcs, impact, shake),
                       weapons (what is carried and held, pickups in reach, the pellet's arc and aim),
