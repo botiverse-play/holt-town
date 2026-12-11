@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { yawPitchRollQuat } from '../src/logic/attitude.js';
-import { createPanelBox, meshVolume } from '../src/logic/panelbox.js';
+import { createPanelBox, mergeGeometry, meshVolume } from '../src/logic/panelbox.js';
 import { PUFF, PUFF_KINDS, createPuffs, emitCount, emitPuffs, puffOpacity, puffSize, stepPuffs } from '../src/logic/puffs.js';
 
 test('puffs: the pool never grows, every puff dies, and nothing is NaN on the way', () => {
@@ -99,4 +99,34 @@ test('the panelled box is closed, faces outward, fills its bounds and has panels
   // A thin panel works too (the radius is cut down to fit).
   const thin = createPanelBox(1.6, 0.05, 1.1, 0.03, 0.7);
   assert.ok(meshVolume(thin) > 1.6 * 0.05 * 1.1 * 0.9);
+});
+
+test('shapes merged into one keep their size, and are turned and moved as their entities would have been', () => {
+  const a = createPanelBox(1, 2, 3, 0.1, 0.5);
+  const b = createPanelBox(0.5, 0.5, 4, 0.05, 0.5);
+  const both = mergeGeometry([
+    { geometry: a, at: [10, 0, 0] },
+    { geometry: b, at: [0, 5, 0], turn: ['x', Math.PI / 2] },
+  ]);
+  assert.equal(both.vertices.length, a.vertices.length + b.vertices.length);
+  assert.equal(both.indices.length, a.indices.length + b.indices.length);
+  assert.ok(Math.abs(meshVolume(both) - meshVolume(a) - meshVolume(b)) < 1e-4, 'still closed, still facing outward');
+  let lo = [Infinity, Infinity, Infinity];
+  let hi = [-Infinity, -Infinity, -Infinity];
+  // The second shape: 4 m long along Z, turned a quarter about X it stands 4 m tall (+Z goes to -Y).
+  for (let i = a.vertices.length; i < both.vertices.length; i += 8) {
+    for (let k = 0; k < 3; k++) {
+      lo[k] = Math.min(lo[k], both.vertices[i + k]);
+      hi[k] = Math.max(hi[k], both.vertices[i + k]);
+    }
+    const n = Math.hypot(both.vertices[i + 3], both.vertices[i + 4], both.vertices[i + 5]);
+    assert.ok(Math.abs(n - 1) < 1e-5, 'normals stay unit');
+  }
+  assert.deepEqual(lo.map((n) => +n.toFixed(4)), [-0.25, 3, -0.25]);
+  assert.deepEqual(hi.map((n) => +n.toFixed(4)), [0.25, 7, 0.25]);
+  // The first is only moved.
+  assert.ok(Math.abs(both.vertices[0] - (a.vertices[0] + 10)) < 1e-6 && both.vertices[3] === a.vertices[3]);
+  // A point on +Y turned a quarter about Z goes to -X, as the engine's Euler rotation about Z does.
+  const tip = mergeGeometry([{ geometry: { vertices: new Float32Array([0, 1, 0, 0, 1, 0, 0, 0]), indices: new Uint32Array([0, 0, 0]) }, at: [0, 0, 0], turn: ['z', Math.PI / 2] }]);
+  assert.deepEqual([...tip.vertices.slice(0, 3)].map((n) => +n.toFixed(6) + 0), [-1, 0, 0]);
 });

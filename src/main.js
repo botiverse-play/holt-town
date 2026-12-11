@@ -88,7 +88,8 @@ async function main() {
   // The helicopter also meets what nobody on the ground does: roofs, canopies, the beams of gantries.
   const heli = createHeli(scene, world.operables.heli, createCollisionWorld([...world.colliders, ...world.roofs]));
   const wrecks = createWrecks(scene, { cars, heli, collision, groundAt: standHeight });
-  const ambient = createAmbient(scene, world);
+  // The traffic's cars join `cars`: they are the same kind of car, and everything below treats them so.
+  const ambient = createAmbient(scene, world, { cars, collision, wrecks });
   const knocks = createKnocks(scene, { ambient, cars, collision, groundAt: standHeight, wrecks });
   const photo = createPhotoMode(scene, engine.backend);
   const mount = createMountState();
@@ -336,7 +337,7 @@ async function main() {
     stepAim(aim, dt, aimWanted(aim.held, mode, ranged));
     const parked = parkedBlockers();
     const solids = [...ambient.blockers, ...parked];
-    const vehicles = ambient.blockers.filter((b) => b.r > 0.5);
+    const vehicles = ambient.vehicles; // the cars the traffic network is moving
 
     if (riding) {
       stepBike(bike, dt, drive.stick, collision, solids, drive.sprint);
@@ -346,13 +347,13 @@ async function main() {
       stepPlayerAboard(player, car.state, Math.abs(car.state.forwardSpeed));
     } else if (mode === 'heli') {
       const extras = input.flight();
-      // Things it must not settle onto: parked cars and moving traffic, as low obstacles.
+      // Things it must not settle onto: cars, parked or in the traffic, as low obstacles.
       const obstacles = solids.filter((b) => b.r > 0.5).map((b) => ({ kind: 'circle', x: b.x, z: b.z, r: b.r, top: 2.2 }));
       flyHeli(heli, dt, flightInput(stick, extras.keys, extras.lift), obstacles);
       // Airborne it always counts as moving, so the camera swings behind it even in a hover turn.
       stepPlayerAboard(player, heli.state, heli.state.isGrounded ? 0 : Math.max(1, heliStatus(heli).speed));
     } else {
-      // Traffic and pedestrians have no height here: they are walls however high the jump.
+      // Pedestrians have no height here: they are walls however high the jump. (Cars, the traffic too, are in `parked`.)
       const moving = ambient.blockers.map((b) => ({ kind: 'circle', x: b.x, z: b.z, r: b.r }));
       moving.push(...combat.blockers); // dummies, targets and crates: a crate can be jumped onto
       const near = (x, z) => [...collision.query(x, z, 1.4), ...parked, ...moving];
@@ -372,7 +373,8 @@ async function main() {
     if (hurt.eject) putOut(hurt.eject);
     ui.setCondition(mount.mode === 'foot' ? 0 : hurt.stage);
     for (const c of cars) {
-      if (c !== car && !c.shoved && vehicles.some((b) => Math.hypot(b.x - c.state.x, b.z - c.state.z) < b.r + 3.2)) settleParkedCar(c, collision, vehicles);
+      if (c.lane) continue; // on the traffic network: src/traffic.js moves and draws it
+      if (c !== car && !c.shoved && !c.moving && vehicles.some((b) => Math.hypot(b.x - c.state.x, b.z - c.state.z) < b.r + 3.2)) settleParkedCar(c, collision, vehicles);
       syncCarVisual(c, dt, c === car);
     }
     if (mode !== 'heli') settleParkedHeli(heli, vehicles);
@@ -393,7 +395,7 @@ async function main() {
 
     animateFloaters(world.floaters, time);
     engine.update(dt); // steps the engine sims (traffic, crowd, flock, blinking faces)
-    ambient.update(dt);
+    ambient.update(dt, { player, mode, mountId: mount.id, bike, heli, eye: camEntity.transform.position });
     // Shoved cars slide, struck pedestrians fly and get up, loose props are knocked about.
     knocks.update(dt, player, car, mode === 'foot' || mode === 'bike');
     posePlayer(player, dt, riding ? bike : null, aboard); // after the engine: a playing clip has been sampled by now

@@ -1,6 +1,6 @@
 // Collisions end to end in a real engine scene on the software backend: loose bodies behind the
-// seam (src/bodies.js), then cars, traffic, pedestrians and props meeting each other (src/knocks.js),
-// with the engine's real traffic and crowd simulations running.
+// seam (src/bodies.js), then cars, pedestrians and props meeting each other (src/knocks.js), with the
+// engine's real traffic and crowd simulations running. (Cars against the traffic: test/traffic.test.mjs.)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createTestScene } from './helpers/engine.mjs';
@@ -141,7 +141,7 @@ const heli = {
   height: 0,
 };
 const wrecks = createWrecks(scene, { cars, heli, collision, groundAt: L.standHeight });
-const ambient = createAmbient(scene, { colliders: pieceColliders, signalMaterials: { NS: [], EW: [] } });
+const ambient = createAmbient(scene, { colliders: pieceColliders, signalMaterials: { NS: [], EW: [] } }, { cars, collision, wrecks });
 const knocks = createKnocks(scene, { ambient, cars, collision, groundAt: L.standHeight, wrecks });
 const player = { x: 70, y: 0, z: 60 };
 const mount = { id: null, mode: 'foot' };
@@ -160,7 +160,7 @@ function frame(car, stick = { x: 0, y: 0 }) {
   mount.id = car ? car.id : null;
   wrecks.update(DT, player, mount);
   engine.update(DT);
-  ambient.update(DT);
+  ambient.update(DT, { player, mode: car ? 'car' : 'foot', mountId: mount.id });
   knocks.update(DT, player, car, !car);
 }
 
@@ -282,38 +282,6 @@ test('a car into a parked car: the blow is shared by mass, the struck one is sho
   assert.ok(Math.abs(t.yawRad - home[2]) > 0.15, 'facing another way');
   assert.ok(mine.damage.damage > 0.03 && other.damage.damage > 0.03, `both damaged: ${mine.damage.damage}, ${other.damage.damage}`);
   assert.ok(!collision.blocked(t.x, t.z, 0.5), 'not inside a building');
-});
-
-test('a car into a traffic vehicle knocks it off its line; it stands, steers back and drives on', () => {
-  const v = ambient.traffic.cars.find((x) => x.spec.preset === 'patrol-cruiser' && Math.abs(where(x.entity)[0]) > 40 && Math.abs(where(x.entity)[2]) < 40) || ambient.traffic.cars[0];
-  const p = where(v.entity);
-  // Across its path, into its side.
-  const ahead = [p[0] + v.vx * 0.9, p[2] + v.vz * 0.9];
-  const side = [v.vz, -v.vx].map((c) => c / (Math.hypot(v.vx, v.vz) || 1));
-  put(mine, ahead[0] + side[0] * 9, ahead[1] + side[1] * 9, Math.atan2(-side[0], -side[1]), 10);
-  const phases = [];
-  let far = 0;
-  let turned = 0;
-  const damage = mine.damage.damage;
-  for (let i = 0; i < 60 * 12; i++) {
-    frame(mine, { x: 0, y: phases.length ? -1 : 0.3 });
-    if (phases.length && Math.abs(mine.state.forwardSpeed) < 0.3) put(mine, mine.state.x, mine.state.z, mine.state.yawRad, 0);
-    const s = v.shove;
-    if (s.phase !== 'idle' && phases.at(-1) !== s.phase) phases.push(s.phase);
-    far = Math.max(far, Math.hypot(s.x, s.z));
-    turned = Math.max(turned, Math.abs(s.yaw));
-    if (s.phase !== 'idle') {
-      assert.equal(v.agent.speed, 0, 'its lane agent waits');
-      assert.ok(!collision.blocked(where(v.entity)[0], where(v.entity)[2], v.r * 0.8), 'not shoved into a building');
-    }
-    if (phases.length === 3 && s.phase === 'idle') break;
-  }
-  assert.deepEqual(phases, ['sliding', 'standing', 'recovering']);
-  assert.ok(far > 0.8, `shoved ${far} m`);
-  assert.ok(mine.damage.damage > damage, 'the striker is damaged');
-  assert.equal(v.agent.desiredSpeed > 5, true, 'and it drives on');
-  for (let i = 0; i < 120; i++) frame(null);
-  assert.ok(v.agent.speed > 1, `moving again: ${v.agent.speed}`);
 });
 
 test('driving through the cones scatters them; they tumble, come to rest on a side, sleep, and are stood back up later', () => {

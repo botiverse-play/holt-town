@@ -568,23 +568,30 @@ const STOP = 8.5; // stop line distance from the junction centre
  * (northbound on the avenue, later eastbound on the cross street).
  */
 export const TRAFFIC_LANES = [
-  { id: 'north-in', points: [[0, R], [0, STOP]], signalGroup: 'NS', next: ['west-loop'] },
+  // (It begins a little up the avenue, so that the corner onto it is a bend of the lane before it:
+  // a car cannot turn on the spot where two lanes meet at a right angle.)
+  { id: 'north-in', points: [[0, R - 10], [0, STOP]], signalGroup: 'NS', next: ['west-loop'] },
   {
     id: 'west-loop',
     points: roundCorners([[0, STOP], [0, -R], [-R, -R], [-R, 0], [-STOP, 0]]),
     signalGroup: 'EW',
     next: ['east-loop'],
   },
-  { id: 'east-loop', points: roundCorners([[-STOP, 0], [R, 0], [R, R], [0, R]]), signalGroup: 'none', next: ['north-in'] },
+  { id: 'east-loop', points: roundCorners([[-STOP, 0], [R, 0], [R, R], [0, R], [0, R - 10]]), signalGroup: 'none', next: ['north-in'] },
 ];
 
+/**
+ * The cars that start on the loop. Each is built by the same factory as the parked ones (src/car.js):
+ * `style` is the body, `roof` what it carries on top, `stripe` a coloured band along the flank.
+ * `cruise` is the driver's own speed (m/s) where it is below the lane's.
+ */
 export const TRAFFIC_CARS = [
-  { lane: 'north-in', dist: 6, preset: 'patrol-cruiser', s: 1.55 },
-  { lane: 'west-loop', dist: 30, preset: 'broadcast-van', s: 1.5 },
-  { lane: 'west-loop', dist: 95, preset: 'delivery-scooter', s: 1.6 },
-  { lane: 'west-loop', dist: 150, preset: 'ambulance-van', s: 1.5 },
-  { lane: 'east-loop', dist: 40, preset: 'patrol-cruiser', s: 1.55 },
-  { lane: 'east-loop', dist: 110, preset: 'delivery-scooter', s: 1.6 },
+  { lane: 'north-in', dist: 6, style: 'sedan', color: 0xf4f5f7, roof: 'lightbar', stripe: 0x1f4fb0 },
+  { lane: 'west-loop', dist: 30, style: 'van', color: 0x2b4a8c, roof: 'dish' },
+  { lane: 'west-loop', dist: 95, style: 'hatch', color: 0xf08a24, roof: 'box', cruise: 6 },
+  { lane: 'west-loop', dist: 150, style: 'van', color: 0xf7f7f2, roof: 'beacon', stripe: 0xd22b2b },
+  { lane: 'east-loop', dist: 40, style: 'sedan', color: 0xf2c21a, roof: 'taxi' },
+  { lane: 'east-loop', dist: 110, style: 'pickup', color: 0x3f7d5a },
 ];
 
 const K = 6.6; // kerb line offset from the road centre

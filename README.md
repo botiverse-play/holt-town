@@ -58,7 +58,7 @@ There are no other model, image or audio files in the repository.
   helicopter with a failing engine sinks; a dead one falls.
 - Collisions with weight behind them. A car that hits another car shares the blow by mass: the struck car
   is shoved and spun and slides to a stop on its handbrake, yours is deflected and slowed, both are damaged;
-  a traffic vehicle is knocked off its line, stands a moment and steers back. A pedestrian hit by a car is
+  a car in the traffic is struck exactly like a parked one, and what its driver does then is below. A pedestrian hit by a car is
   thrown as a ragdoll, lies a moment, gets up and walks on; on foot you only shoulder people aside. Cones,
   crates, bins and parcels around town are loose: they are knocked away, roll over, stack, come to rest and
   sleep, and are stood back up once you have been away a while. Lamp posts, trees and buildings do not move.
@@ -83,8 +83,21 @@ There are no other model, image or audio files in the repository.
   goes the way the camera looks and is aimed for you at a target near dead ahead within 22 m (leading a walking
   pedestrian). Pellets stop at walls, parked vehicles and the ground. A row at the bottom
   of the screen shows what is carried and what is in hand. Taken weapons are put out again after 20 seconds.
-- Ambient life from the engine's simulations: signalled traffic, pedestrians who wait at the zebra crossings,
-  and a flock of gulls over the harbour.
+- One kind of car. The six cars of the street traffic (a patrol car, a taxi, a delivery car, an ambulance,
+  a broadcast van, a pickup) are built by the same factory as the parked ones and are in the same list: wheels
+  that roll and steer, a body that leans and dives, panels that dent, parts that come off, a roof to jump
+  onto. The engine's traffic network is the driver: it decides lane, place and speed (signals, following
+  distance), and the car follows that point with its own two axles. What the network cannot see, the driver
+  does: brakes for whatever is in the lane (a parked car, you), stops short of it, and pulls out around it
+  when there is room on the road. A traffic car that is hit leaves the network and slides like any car; its
+  driver sits a moment with the hazard lights on, then drives it back to the lane with the same car model you
+  drive, backing round if it was spun (a car that barely runs is left where it is and cleared away once
+  nobody is looking; a wreck burns and is cleared like any wreck). The mount key next to a traffic car takes
+  it: it is an ordinary car from then on and stays where you leave it, and another one joins the traffic
+  out of sight, so six keep driving. At most four taken cars stand about; beyond that the one left longest
+  goes when you are not looking.
+- Ambient life from the engine's simulations: pedestrians who wait at the zebra crossings, and a flock of
+  gulls over the harbour.
 - A day and night cycle (one day is twelve minutes): the sun crosses the sky, dusk turns warm, the moon takes
   over as the shadow-casting light, and street lamps, lit details on the buildings and car lamps come on.
 - Weather that turns by itself and can be switched: clear, overcast, rain (streaks, splash rings, a dark glossy
@@ -168,8 +181,10 @@ take off from the pad, cross the town, land, step out. `test/damage.test.mjs`, `
 and `test/crash.test.mjs` cover the damage stages, the particle and debris budgets, and whole crashes in a
 real engine scene (parts off, dents in and out again, rider put out, wreck respawn). `test/impact.test.mjs` and
 `test/knocks.test.mjs` cover collisions: momentum shared by mass, a stack of boxes that rests and sleeps in the solver,
-a pedestrian thrown and back on their feet with the engine's crowd running, a parked car and a
-traffic vehicle shoved, a row of cones scattered. `test/foot.test.mjs` walks, sprints and jumps the body
+a pedestrian thrown and back on their feet with the engine's crowd running, a parked car shoved, a row
+of cones scattered. `test/traffic.test.mjs` covers the traffic as real cars: wheels that roll as far as the
+car goes, the steering a bend asks for, a parked car driven around, a struck car's driver waiting and driving
+back with the real car model, a wreck cleared, a car taken by the player and its replacement out of sight. `test/foot.test.mjs` walks, sprints and jumps the body
 against the same colliders: up onto the helipad from the street, across it and off the far edge; a 3 m wall still blocks.
 `test/combat.test.mjs` covers the combo chain, who a blow reaches, crates, cones, frozen frames and camera shake, and
 plays every move against the real asset (the striking limb is at full reach when the blow is counted).
@@ -188,6 +203,10 @@ node scripts/smoke.mjs --chrome /path/to/chrome --eval "$(cat scripts/checks/com
 # the same boot, then the slingshot is aimed: over the shoulder, the crosshair put on a dummy, on bare ground near
 # and far, on a wall top and on the sky; each pellet must go where the crosshair was. Then the mouse and 瞄 button
 node scripts/smoke.mjs --chrome /path/to/chrome --no-crash --query "?seed=1&hour=12&weather=clear" --eval "$(cat scripts/checks/aim.js)"
+# the same boot, then the traffic: wheels roll and steer, the crosshair and a pellet stop at a traffic car, a parked
+# car is driven into one (dented, shoved off its lane, driven back by its driver), another is taken with the mount
+# key, driven, left and jumped onto, and a replacement joins the traffic
+node scripts/smoke.mjs --chrome /path/to/chrome --no-crash --query "?seed=1&hour=12&weather=clear" --eval "$(cat scripts/checks/traffic.js)"
 # the same boot, then the stage is resized (wide, odd, upright, huge, tiny): the canvas must follow in size and aspect
 node scripts/smoke.mjs --chrome /path/to/chrome --no-crash --eval "$(cat scripts/checks/resize.js)"
 ```
@@ -220,12 +239,13 @@ src/combat.js         the attack button, blows landing, pedestrians being shoved
 src/targets.js        things to hit: dummies, hanging targets, crates, traffic cones
 src/hitfx.js          sparks and chips at the point of a hit
 src/weapons.js        the three weapons: lying about, in the hand, the slingshot's pellets
-src/ambient.js        traffic, pedestrians, birds
+src/traffic.js        the street traffic: the network's agents as drivers of ordinary cars, knocked, taken, replaced
+src/ambient.js        pedestrians, birds, the signals' lamps
 src/photo-mode.js     filter presets
 src/input.js          keyboard, mouse buttons, joystick, drag
 src/ui.js             hint line and buttons
 src/logic/*.js        engine-free logic: layout table, collision, input, mount (one state machine for bicycle,
-                      cars and helicopter), drive, powertrain (pedals, pull curve, steering limit), damage (stages, what each costs), impact (shared blows, slides, falls, sleep), puffs, panelbox, flight, foot (walk, sprint, jump,
+                      cars and helicopter), drive, powertrain (pedals, pull curve, steering limit), damage (stages, what each costs), impact (shared blows, falls, sleep), traffic (lanes, a car following one, what a driver does about obstacles and knocks, replacements), puffs, panelbox, flight, foot (walk, sprint, jump,
                       standable surfaces), light, weather (clock, sun, seeded weather states), events (storm, gust, shooting star, rainbow), attitude, camera, filter cycle, stride phase (gait),
                       action state, body poses, bicycle fit, combat (moves, combo chain, swing arcs, impact, shake),
                       weapons (what is carried and held, pickups in reach, the pellet's arc and aim),

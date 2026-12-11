@@ -39,18 +39,26 @@ export function createWrecks(scene, { cars, heli, collision, groundAt }) {
   const cutGlass = new PhysicalMaterial3D({ color: 0x9fb4c4, roughness: 0.2, metalness: 0.3 });
   const charredHull = new PhysicalMaterial3D({ color: CHARRED, roughness: 0.95, metalness: 0.1 });
 
-  for (const car of cars) {
+  // Cars of one style share their glass (src/car.js), and so the pieces it breaks into.
+  const glassCuts = new Map();
+  /** Give a car what it needs to be damaged. Every car in `cars` now, and any that joins later. */
+  function adopt(car) {
     car.damage = createDamage('car');
     car.smoke = { acc: 0 };
     car.flame = { acc: 0 };
     // Cut the glass up once, now: shattering it in a crash then costs nothing.
-    car.glassFragments = fractureGeometry3D(car.parts.glass.geometry, {
-      fragmentCount: GLASS.fragments,
-      seed: 4099 + cars.indexOf(car) * 131,
-      cutMaterialIndex: 1,
-      recenterFragments: true,
-    });
+    const glass = car.parts.glass.geometry;
+    if (!glassCuts.has(glass)) {
+      glassCuts.set(glass, fractureGeometry3D(glass, {
+        fragmentCount: GLASS.fragments,
+        seed: 4099 + glassCuts.size * 131,
+        cutMaterialIndex: 1,
+        recenterFragments: true,
+      }));
+    }
+    car.glassFragments = glassCuts.get(glass);
   }
+  for (const car of cars) adopt(car);
   heli.damage = createDamage('heli');
   heli.smoke = { acc: 0 };
   heli.flame = { acc: 0 };
@@ -243,8 +251,9 @@ export function createWrecks(scene, { cars, heli, collision, groundAt }) {
     if (soot > 0) puffs.emit(PUFF.soot, soot, x, y + 0.6, z, vx * 0.6, 0, vz * 0.6);
   }
 
-  function renew(thing, isCar) {
-    if (isCar) restoreCar(thing);
+  /** A fresh vehicle in place of `thing`: at its spawn point, or for a car at `home` ({ x, z, yaw in degrees }). */
+  function renew(thing, isCar, home) {
+    if (isCar) restoreCar(thing, home);
     else {
       restoreHeli(thing);
       heli.comp.setMaterials(heli.materials[0], heli.materials[1]);
@@ -284,7 +293,8 @@ export function createWrecks(scene, { cars, heli, collision, groundAt }) {
         car.contact.speed = 0;
         if (!other || other.r >= MIN_CRASH_RADIUS) {
           const to = hitCar(car, speed, nx, nz);
-          if (to) report.note = STAGE_NOTES.car[to];
+          // A car that was traffic has no spawn point to come back to.
+          if (to) report.note = to >= STAGE.wrecked && car.ai ? '车报废了' : STAGE_NOTES.car[to];
           // The parked car that was struck takes the knock too.
           // (src/knocks.js works out each one's share of the blow; without it both take the full speed.)
           if (other && other.car && other.car !== car) hitCar(other.car, car.contact.otherSpeed ?? speed, -nx, -nz);
@@ -300,7 +310,8 @@ export function createWrecks(scene, { cars, heli, collision, groundAt }) {
       if (mine) {
         report.stage = d.stage;
         if (shouldEject(d, car.state.forwardSpeed)) report.eject = car;
-      } else if (d.stage >= STAGE.wrecked) {
+      } else if (d.stage >= STAGE.wrecked && !car.ai) {
+        // (A wreck that was a traffic car is cleared away by src/traffic.js instead.)
         const far = Math.hypot(player.x - car.state.x, player.z - car.state.z);
         if (shouldRespawn(d, far, spawnClear(car, car.spec, player))) renew(car, true);
       }
@@ -352,6 +363,7 @@ export function createWrecks(scene, { cars, heli, collision, groundAt }) {
     hitCar,
     hitHeli,
     renew,
+    adopt,
     debris,
     puffs,
     /** For the boot check and tests: counts of what is alive. */

@@ -1,14 +1,14 @@
-// Things hitting things: a car into another car (both move), a car into a pedestrian (thrown, lies,
-// gets up), anything into the loose props (src/props.js), the player on foot brushing past people.
+// Things hitting things: a car into another car (both move, whether the other is parked, sliding or
+// in the traffic), a car into a pedestrian (thrown, lies, gets up), anything into the loose props
+// (src/props.js), the player on foot brushing past people.
 // The decisions are in src/logic/impact.js; the bodies are simulated in src/bodies.js.
-import { quatMultiply } from '@holtjs/stage/entity';
 import { computeHitImpulseTorqueAxis3D } from '@holtjs/stage/pbr3d';
 import { createBodies } from './bodies.js';
 import { carBlockers, driveCar } from './car.js';
 import { createProps } from './props.js';
 import { CAR_CIRCLES, CAR_FIT, parkCar } from './logic/drive.js';
 import { DAMAGE } from './logic/damage.js';
-import { IMPACT, KNOCK, MASS, createKnock, createShove, exchange, knockDown, riseBlend, shove, spinFrom, throwVelocity, tickKnock, tickShove } from './logic/impact.js';
+import { IMPACT, KNOCK, MASS, createKnock, exchange, knockDown, riseBlend, spinFrom, throwVelocity, tickKnock } from './logic/impact.js';
 import { PUFF } from './logic/puffs.js';
 
 const BODY_Y = 0.66; // a standing pedestrian's hips above their feet (src/character.js)
@@ -21,31 +21,30 @@ const KICK = { minSpeed: 3, lift: 1, liftPerSpeed: 0.1, maxLift: 4, aside: 0.22,
 const UP = [0, 1, 0];
 
 /**
- * `ambient` is src/ambient.js (traffic, pedestrians, their blockers), `cars` the drivable cars,
- * `wrecks` src/wrecks.js (damage and the puff layer).
+ * `ambient` is src/ambient.js (pedestrians and their blockers), `cars` every car in town (the traffic
+ * is in it: src/traffic.js adds and removes cars as it goes), `wrecks` src/wrecks.js (damage and the
+ * puff layer).
  */
 export function createKnocks(scene, { ambient, cars, collision, groundAt, wrecks }) {
   const bodies = createBodies({ groundAt, collision });
   const props = createProps(scene, { bodies, groundAt });
   const puffs = wrecks.puffs;
 
-  // Pushers: three balls along each car, one for each traffic vehicle, one for the player on foot.
-  for (const car of cars) {
+  // Pushers: three balls along each car, one for the player on foot.
+  const pushing = [];
+  /** Give a car what it needs to knock things about. Every car in `cars` now, and any that joins later. */
+  function adopt(car) {
     car.pushers = CAR_CIRCLES.map(([, r]) => bodies.addPusher(r));
     car.shoved = false;
+    pushing.push(...car.pushers);
   }
-  const vehicles = ambient.traffic.cars;
-  for (const v of vehicles) {
-    v.pusher = bodies.addPusher(v.r);
-    v.shove = createShove();
-    v.held = false;
-    v.px = v.pz = 0;
-    v.vx = v.vz = 0;
-    v.base = [0, 0, 0];
-    v.baseQ = [0, 0, 0, 1];
-    v.mass = MASS[v.spec.preset] || 1500;
-    v.hard = 0;
+  /** A car has been taken out of `cars` for now: its pushers go where they touch nothing. */
+  function retire(car) {
+    car.shoved = false;
+    for (const p of car.pushers) bodies.movePusher(p, car.state.x, -100, car.state.z, 0, 0, 0);
   }
+  for (const car of cars) adopt(car);
+  ambient.traffic.bind({ knocks: { adopt, retire } });
   const walkers = ambient.people.walkers;
   for (const w of walkers) {
     w.knock = createKnock();
@@ -56,7 +55,7 @@ export function createKnocks(scene, { ambient, cars, collision, groundAt, wrecks
     w.fromY = [0, 0, 0];
   }
   const footPusher = bodies.addPusher(PLAYER_R);
-  const pushing = [...cars.flatMap((car) => car.pushers), ...vehicles.map((v) => v.pusher), footPusher];
+  pushing.push(footPusher);
   const foot = { x: 0, z: 0, seen: false };
 
   const vel = [0, 0, 0];
@@ -65,32 +64,27 @@ export function createKnocks(scene, { ambient, cars, collision, groundAt, wrecks
   const dir = [0, 0, 0];
   const at = [0, 0, 0];
   const hitAt = [0, 0, 0];
-  const yawQ = [0, 0, 0, 1];
-  const quat = [0, 0, 0, 1];
   let down = 0;
 
   // ---- car into car ---------------------------------------------------------------------------
 
   /**
-   * Call right after the driven car has been stepped and before its contact is turned into damage:
-   * if it struck a vehicle, both get their share of the blow. The car's own contact is rewritten to
-   * the speed it actually lost, `contact.otherSpeed` to what the other gained.
+   * Call right after a car has been stepped and before its contact is turned into damage: if it
+   * struck another car, both get their share of the blow. The car's own contact is rewritten to the
+   * speed it actually lost, `contact.otherSpeed` to what the other gained. The other car may be
+   * parked, sliding from an earlier blow, or driving along in the traffic (its driver is told).
    */
   function shunt(car) {
     const c = car.contact;
     c.otherSpeed = c.speed;
     const o = c.other;
-    if (!o || c.speed <= 0 || !(o.car || o.vehicle)) return;
+    if (!o || c.speed <= 0 || !o.car) return;
     const s = car.state;
+    const t = o.car.state;
     const m1 = MASS[car.spec.style] || 1300;
-    let closing = c.speed;
-    let m2;
-    if (o.car) m2 = MASS[o.car.spec.style] || 1300;
-    else {
-      m2 = o.vehicle.mass;
-      // The normal points from it to the car: its own speed along that closes the gap too.
-      closing += Math.max(0, o.vehicle.vx * c.nx + o.vehicle.vz * c.nz);
-    }
+    const m2 = MASS[o.car.spec.style] || 1300;
+    // The normal points from it to the car: its own speed along that closes the gap too (or opens it).
+    const closing = c.speed + t.vx * c.nx + t.vz * c.nz;
     if (closing < IMPACT.minShove) return;
     const ex = exchange(m1, m2, closing);
     // The collision step stopped the car dead along the normal; it keeps what the exchange leaves it.
@@ -99,39 +93,14 @@ export function createKnocks(scene, { ambient, cars, collision, groundAt, wrecks
     s.vz -= c.nz * keep;
     s.forwardSpeed = s.vx * Math.sin(s.yawRad) + s.vz * Math.cos(s.yawRad);
     // Off-centre: the blow lands at the struck circle, the body turns about its middle.
-    const centre = o.car ? o.car.state : o.vehicle.blocker;
-    const rx = o.x - centre.x;
-    const rz = o.z - centre.z;
+    const rx = o.x - t.x;
+    const rz = o.z - t.z;
     const torque = rz * -c.nx - rx * -c.nz; // (r x J) about +Y, J along -n
-    if (o.car) {
-      const t = o.car.state;
-      t.vx -= c.nx * ex.other;
-      t.vz -= c.nz * ex.other;
-      t.yawRateRadPerSec += spinFrom(ex.impulse, torque, m2, CAR_FIT.length, CAR_FIT.width);
-      o.car.shoved = true;
-    } else {
-      const v = o.vehicle;
-      // A lane vehicle is one circle: spin it by how far off its middle the car's path passes.
-      const pace = Math.hypot(s.vx, s.vz) || 1;
-      const lever = Math.max(-1.2, Math.min(1.2, ((s.z - v.blocker.z) * s.vx - (s.x - v.blocker.x) * s.vz) / pace));
-      if (v.shove.phase === 'idle') {
-        const p = v.entity.transform.position;
-        const q = v.entity.transform.rotationQuaternion;
-        v.base[0] = p[0];
-        v.base[1] = p[1];
-        v.base[2] = p[2];
-        v.baseQ[0] = q[0];
-        v.baseQ[1] = q[1];
-        v.baseQ[2] = q[2];
-        v.baseQ[3] = q[3];
-        v.holdDist = v.agent.distanceOnLane;
-        v.holdSpeed = v.agent.desiredSpeed;
-      }
-      shove(v.shove, -c.nx * ex.other, -c.nz * ex.other, spinFrom(ex.impulse, lever, m2, v.halfLength * 2, 1.7));
-      v.hard = ex.other;
-      puffs.emit(PUFF.spark, Math.min(14, Math.round(3 + ex.other * 1.5)), o.x + c.nx * o.r, s.y + 0.6, o.z + c.nz * o.r);
-      puffs.emit(PUFF.dust, 4, o.x + c.nx * o.r, s.y + 0.3, o.z + c.nz * o.r);
-    }
+    t.vx -= c.nx * ex.other;
+    t.vz -= c.nz * ex.other;
+    t.yawRateRadPerSec += spinFrom(ex.impulse, torque, m2, CAR_FIT.length, CAR_FIT.width);
+    o.car.shoved = true;
+    if (o.car.onKnock) o.car.onKnock(o.car);
     // What each takes in damage: a wall would have been the full closing speed; against something that
     // gives way it is less by the other's share of the mass (equal masses: as bad as a wall for both).
     c.speed = Math.min(closing * 1.2, (closing * 2 * m2) / (m1 + m2));
@@ -150,50 +119,18 @@ export function createKnocks(scene, { ambient, cars, collision, groundAt, wrecks
       for (const b of ambient.blockers) others.push(b);
       // Standing with the handbrake on: it slides on locked rear wheels and stops.
       driveCar(car, dt, ZERO_STICK, collision, others, 1);
+      // What it slides into is struck in its turn: another car is shoved on, and both are damaged.
+      shunt(car);
       const c = car.contact;
-      if (c.speed >= DAMAGE.minImpact) wrecks.hitCar(car, c.speed, c.nx, c.nz);
+      if (c.speed >= DAMAGE.minImpact) {
+        wrecks.hitCar(car, c.speed, c.nx, c.nz);
+        if (c.other && c.other.car) wrecks.hitCar(c.other.car, c.otherSpeed, -c.nx, -c.nz);
+      }
       c.speed = 0;
       const s = car.state;
       if (Math.hypot(s.vx, s.vz) < 0.2 && Math.abs(s.yawRateRadPerSec) < 0.15) {
         parkCar(s);
         car.shoved = false;
-      }
-    }
-  }
-
-  function slideVehicles(dt) {
-    for (const v of vehicles) {
-      const s = v.shove;
-      if (tickShove(s, dt)) {
-        v.held = true;
-        v.agent.speed = 0;
-        v.agent.desiredSpeed = 0;
-        v.agent.distanceOnLane = v.holdDist;
-        let x = v.base[0] + s.x;
-        let z = v.base[2] + s.z;
-        if (s.phase === 'sliding') {
-          const [rx, rz, hits] = collision.resolve(x, z, v.r);
-          if (hits > 0) {
-            // Into a wall: it stops there.
-            s.x += rx - x;
-            s.z += rz - z;
-            s.vx = s.vz = 0;
-            x = rx;
-            z = rz;
-          }
-        }
-        yawQ[1] = Math.sin(s.yaw / 2);
-        yawQ[3] = Math.cos(s.yaw / 2);
-        quatMultiply(quat, yawQ, v.baseQ);
-        v.entity.transform.setPosition(x, v.base[1], z);
-        v.entity.transform.setRotationQuaternion(quat[0], quat[1], quat[2], quat[3]);
-        v.blocker.x = x;
-        v.blocker.z = z;
-        // A hard knock leaves it steaming while it stands.
-        if (s.phase === 'standing' && v.hard > 6 && Math.random() < dt * 5) puffs.emit(PUFF.smoke, 1, x, v.base[1] + 1.1, z);
-      } else if (v.held) {
-        v.held = false;
-        v.agent.desiredSpeed = v.holdSpeed;
       }
     }
   }
@@ -351,29 +288,16 @@ export function createKnocks(scene, { ambient, cars, collision, groundAt, wrecks
    */
   function update(dt, player, driven, onFoot) {
     slideShovedCars(dt, driven);
-    slideVehicles(dt);
 
     // Where everything that pushes is now.
     for (const car of cars) {
       const s = car.state;
       const fx = Math.sin(s.yawRad);
       const fz = Math.cos(s.yawRad);
-      const moving = car === driven || car.shoved;
+      const moving = car === driven || car.shoved || car.moving;
       for (let i = 0; i < CAR_CIRCLES.length; i++) {
         bodies.movePusher(car.pushers[i], s.x + fx * CAR_CIRCLES[i][0], s.y + PUSH_Y, s.z + fz * CAR_CIRCLES[i][0], moving ? s.vx : 0, 0, moving ? s.vz : 0);
       }
-    }
-    for (const v of vehicles) {
-      const p = v.entity.transform.position;
-      if (dt > 0) {
-        v.vx = (p[0] - v.px) / dt;
-        v.vz = (p[2] - v.pz) / dt;
-        // A lane change of scene (first frame, a respawn) is not a speed.
-        if (Math.hypot(v.vx, v.vz) > 40) v.vx = v.vz = 0;
-      }
-      v.px = p[0];
-      v.pz = p[2];
-      bodies.movePusher(v.pusher, p[0], p[1] + PUSH_Y, p[2], v.vx, 0, v.vz);
     }
     if (onFoot) {
       const vx = foot.seen && dt > 0 ? (player.x - foot.x) / dt : 0;
@@ -452,9 +376,8 @@ export function createKnocks(scene, { ambient, cars, collision, groundAt, wrecks
     for (const w of walkers) if (w.knock.phase !== 'up') tally.down++;
     tally.shoved = 0;
     for (const car of cars) if (car.shoved) tally.shoved++;
-    for (const v of vehicles) if (v.shove.phase !== 'idle') tally.shoved++;
     return tally;
   }
 
-  return { shunt, update, counts, bodies, props, walkers, vehicles };
+  return { shunt, update, counts, adopt, retire, bodies, props, walkers };
 }

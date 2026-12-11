@@ -219,12 +219,3 @@ test('the piers the walker stands on are where the engine builds their planks', 
   });
 });
 
-test('traffic: the length and the nose of each vehicle are the engine\'s facts of its preset', () => {
-  const was = { 'patrol-cruiser': 2.3, 'broadcast-van': 2.25, 'delivery-scooter': 1.1, 'ambulance-van': 2.4 };
-  for (const spec of L.TRAFFIC_CARS) {
-    const facts = getSceneKitPresetFacts3D('service-craft', spec.preset);
-    assert.equal(facts.front, '+z', spec.preset);
-    const halfLength = (facts.size[2] / 2) * spec.s;
-    assert.ok(halfLength <= was[spec.preset] && halfLength > was[spec.preset] * 0.94, `${spec.preset}: ${halfLength.toFixed(3)} (the table had ${was[spec.preset]})`);
-  }
-});

@@ -98,3 +98,47 @@ export function meshVolume(geometry) {
   }
   return six / 6;
 }
+
+/**
+ * Several shapes as one, so that parts of one material which never move apart are drawn in one go.
+ * `parts` is [{ geometry, at: [x, y, z], turn?: ['x' | 'y' | 'z', radians] }]: each shape is turned
+ * about one of its own axes (the way an entity's Euler rotation about that axis turns it), then moved
+ * to `at`. Returns a geometry in the same layout.
+ */
+export function mergeGeometry(parts) {
+  let floats = 0;
+  let count = 0;
+  for (const p of parts) {
+    floats += p.geometry.vertices.length;
+    count += p.geometry.indices.length;
+  }
+  const vertices = new Float32Array(floats);
+  const indices = new Uint32Array(count);
+  let vo = 0;
+  let io = 0;
+  for (const p of parts) {
+    const src = p.geometry.vertices;
+    const [axis, angle] = p.turn || ['y', 0];
+    const c = Math.cos(angle);
+    const s = Math.sin(angle);
+    // The two coordinates that turn, in the order that makes a positive angle right-handed about the axis.
+    const [a, b] = axis === 'x' ? [1, 2] : axis === 'y' ? [2, 0] : [0, 1];
+    const base = vo / 8;
+    for (let i = 0; i < src.length; i += 8) {
+      for (const o of [0, 3]) {
+        const v = [src[i + o], src[i + o + 1], src[i + o + 2]];
+        const va = v[a] * c - v[b] * s;
+        const vb = v[a] * s + v[b] * c;
+        v[a] = va;
+        v[b] = vb;
+        for (let k = 0; k < 3; k++) vertices[vo + i + o + k] = v[k] + (o === 0 ? p.at[k] : 0);
+      }
+      vertices[vo + i + 6] = src[i + 6];
+      vertices[vo + i + 7] = src[i + 7];
+    }
+    for (let i = 0; i < p.geometry.indices.length; i++) indices[io + i] = p.geometry.indices[i] + base;
+    vo += src.length;
+    io += p.geometry.indices.length;
+  }
+  return { vertices, indices, version: 1 };
+}

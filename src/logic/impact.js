@@ -1,6 +1,7 @@
 // What happens when things with mass meet: the exchange between two vehicles, the spin an
-// off-centre blow gives, how a struck traffic vehicle slides and recovers, how a pedestrian is
-// thrown and gets up again, and when a knocked-over prop is tidied up. Pure: no engine imports.
+// off-centre blow gives, how a pedestrian is thrown and gets up again, and when a knocked-over prop
+// is tidied up. Pure: no engine imports. (What a traffic car's driver does after a blow is in
+// src/logic/traffic.js.)
 
 /** Masses (kg). A light thing is thrown by a heavy one and barely slows it. */
 export const MASS = {
@@ -8,10 +9,6 @@ export const MASS = {
   sedan: 1300,
   pickup: 1600,
   van: 1900,
-  'patrol-cruiser': 1500,
-  'broadcast-van': 2400,
-  'ambulance-van': 2600,
-  'delivery-scooter': 190,
   person: 60,
 };
 
@@ -44,79 +41,6 @@ export function spinFrom(impulse, lever, mass, length, width) {
   const inertia = (mass * (length * length + width * width)) / 12;
   const w = (impulse * lever) / inertia;
   return Math.max(-IMPACT.maxSpin, Math.min(IMPACT.maxSpin, w));
-}
-
-// ---- A struck traffic vehicle: knocked off its line, stands a moment, steers back ---------------
-
-export const SHOVE = {
-  friction: 7.5, // m/s^2: tyres sliding sideways
-  spinFriction: 5, // rad/s^2
-  standSec: 2.4, // how long it stands where it stopped
-  recoverSec: 1.8, // back onto its line
-};
-
-/** Offset of a traffic vehicle from where its lane puts it. `phase`: idle | sliding | standing | recovering. */
-export function createShove() {
-  return { phase: 'idle', x: 0, z: 0, yaw: 0, vx: 0, vz: 0, w: 0, t: 0, fromX: 0, fromZ: 0, fromYaw: 0 };
-}
-
-/** Knock it: velocity (m/s) and spin (rad/s) add to whatever slide is already going on. */
-export function shove(s, vx, vz, w) {
-  if (s.phase === 'recovering') {
-    // Hit again on its way back: carry on from where it is.
-    s.phase = 'sliding';
-  }
-  s.vx += vx;
-  s.vz += vz;
-  s.w += w;
-  s.phase = 'sliding';
-  s.t = 0;
-  return s;
-}
-
-/** Advance the slide. Returns true while the vehicle is off its line (its lane agent must stand still). */
-export function tickShove(s, dt) {
-  if (s.phase === 'idle') return false;
-  s.t += dt;
-  if (s.phase === 'sliding') {
-    const speed = Math.hypot(s.vx, s.vz);
-    const next = Math.max(0, speed - SHOVE.friction * dt);
-    if (speed > 1e-6) {
-      s.x += ((s.vx / speed) * (speed + next) * dt) / 2;
-      s.z += ((s.vz / speed) * (speed + next) * dt) / 2;
-      s.vx *= next / speed;
-      s.vz *= next / speed;
-    }
-    const spin = Math.abs(s.w);
-    const nextSpin = Math.max(0, spin - SHOVE.spinFriction * dt);
-    s.yaw += (Math.sign(s.w) * (spin + nextSpin) * dt) / 2;
-    s.w = Math.sign(s.w) * nextSpin;
-    if (next === 0 && nextSpin === 0) {
-      s.phase = 'standing';
-      s.t = 0;
-    }
-  } else if (s.phase === 'standing') {
-    if (s.t >= SHOVE.standSec) {
-      s.phase = 'recovering';
-      s.t = 0;
-      s.fromX = s.x;
-      s.fromZ = s.z;
-      // The short way round.
-      s.fromYaw = Math.atan2(Math.sin(s.yaw), Math.cos(s.yaw));
-    }
-  } else {
-    const u = Math.min(1, s.t / SHOVE.recoverSec);
-    const k = 1 - u * u * (3 - 2 * u);
-    s.x = s.fromX * k;
-    s.z = s.fromZ * k;
-    s.yaw = s.fromYaw * k;
-    if (u >= 1) {
-      s.phase = 'idle';
-      s.x = s.z = s.yaw = s.vx = s.vz = s.w = 0;
-      return false;
-    }
-  }
-  return true;
 }
 
 // ---- A pedestrian struck by a car: thrown, lies a moment, gets up -------------------------------

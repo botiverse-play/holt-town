@@ -1,10 +1,9 @@
-// What a collision does, in numbers: the exchange between two masses, the slide of a struck traffic
-// vehicle, a pedestrian's fall and recovery, when a loose body sleeps, and where the props stand.
+// What a collision does, in numbers: the exchange between two masses, a pedestrian's fall and recovery, when a loose body sleeps, and where the props stand.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { pieceColliders } from './helpers/world.mjs';
 import { createCollisionWorld } from '../src/logic/collision.js';
-import { IMPACT, KNOCK, MASS, SHOVE, createKnock, createShove, exchange, knockDown, riseBlend, shove, spinFrom, throwVelocity, tickKnock, tickShove } from '../src/logic/impact.js';
+import { IMPACT, KNOCK, MASS, createKnock, exchange, knockDown, riseBlend, spinFrom, throwVelocity, tickKnock } from '../src/logic/impact.js';
 import * as L from '../src/logic/layout.js';
 
 const DT = 1 / 60;
@@ -22,12 +21,12 @@ test('a blow conserves momentum and never adds energy', () => {
   assert.equal(exchange(1300, 1300, -2).impulse, 0, 'parting bodies exchange nothing');
 });
 
-test('a van barely notices a scooter, and the scooter is sent flying', () => {
-  const ex = exchange(MASS.van, MASS['delivery-scooter'], 10);
-  assert.ok(ex.own < 1.5, `the van loses ${ex.own} m/s`);
-  assert.ok(ex.other > 10, `the scooter leaves at ${ex.other} m/s`);
-  const back = exchange(MASS['delivery-scooter'], MASS.van, 10);
-  assert.ok(back.own > 10, 'a scooter into a van bounces back');
+test('a van barely notices a pedestrian, and a hatchback into a van comes off worse', () => {
+  const ex = exchange(MASS.van, MASS.person, 10);
+  assert.ok(ex.own < 0.5, `the van loses ${ex.own} m/s`);
+  assert.ok(ex.other > 10, `the pedestrian leaves at ${ex.other} m/s`);
+  const small = { ...exchange(MASS.hatch, MASS.van, 10) };
+  assert.ok(small.own > 1.5 * small.other, `the hatchback loses ${small.own} m/s, the van gains ${small.other}`);
 });
 
 test('a blow off the middle spins the body, the way the blow turns it, within reason', () => {
@@ -36,39 +35,6 @@ test('a blow off the middle spins the body, the way the blow turns it, within re
   assert.equal(spinFrom(8000, -1.2, 1300, 4.3, 1.8), -a);
   assert.equal(spinFrom(8000, 0, 1300, 4.3, 1.8), 0);
   assert.equal(spinFrom(1e9, 1, 1300, 4.3, 1.8), IMPACT.maxSpin);
-});
-
-test('a struck traffic vehicle slides to a stop, stands, and steers back onto its line', () => {
-  const s = createShove();
-  assert.equal(tickShove(s, DT), false, 'nothing to do until it is hit');
-  shove(s, 6, 0, 2);
-  const phases = [];
-  let t = 0;
-  let farthest = 0;
-  while (tickShove(s, DT) && t < 20) {
-    t += DT;
-    if (phases.at(-1) !== s.phase) phases.push(s.phase);
-    farthest = Math.max(farthest, Math.hypot(s.x, s.z));
-  }
-  assert.deepEqual(phases, ['sliding', 'standing', 'recovering']);
-  const expected = (6 * 6) / (2 * SHOVE.friction);
-  assert.ok(Math.abs(farthest - expected) < 0.1, `slid ${farthest} m, friction says ${expected}`);
-  assert.ok(t > SHOVE.standSec + SHOVE.recoverSec && t < 8, `took ${t} s`);
-  assert.deepEqual([s.x, s.z, s.yaw, s.vx, s.vz, s.w], [0, 0, 0, 0, 0, 0], 'exactly back');
-  assert.equal(s.phase, 'idle');
-});
-
-test('a vehicle hit again while steering back slides again from where it is', () => {
-  const s = createShove();
-  shove(s, 5, 0, 0);
-  while (s.phase !== 'recovering') tickShove(s, DT);
-  for (let i = 0; i < 20; i++) tickShove(s, DT);
-  const x = s.x;
-  assert.ok(x > 0.2);
-  shove(s, 0, 4, 0);
-  tickShove(s, DT);
-  assert.equal(s.phase, 'sliding');
-  assert.ok(Math.abs(s.x - x) < 0.01 && s.z > 0, 'no jump');
 });
 
 test('a struck pedestrian flies, lands when the body is still, lies, gets up and walks on', () => {

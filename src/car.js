@@ -13,7 +13,7 @@ import {
 } from '@holtjs/stage/entity';
 import { deformGeometryByImpact3D, resetDeformedGeometry3D } from '@holtjs/stage/pbr3d';
 import { slopeAttitude, yawPitchRollQuat } from './logic/attitude.js';
-import { createPanelBox } from './logic/panelbox.js';
+import { createPanelBox, mergeGeometry } from './logic/panelbox.js';
 import { CAR_CIRCLES, CAR_FIT, parkCar, resolveCar, stepCar } from './logic/drive.js';
 import { constrainToDrivable, standHeight, surfaceAt } from './logic/layout.js';
 import { createMarker, updateMarker } from './marker.js';
@@ -48,9 +48,6 @@ function sharedKit() {
     hub: new PhysicalMaterial3D({ color: 0xcfd4dc, roughness: 0.3, metalness: 0.85 }),
     head: new PhysicalMaterial3D({ color: 0xfff4d0, roughness: 0.3, metalness: 0, emissive: 0xfff0c0, emissiveIntensity: 1.4 }),
     tyreGeo: createCylinderGeometry(wheelRadius, wheelRadius, 0.24, 20),
-    hubGeo: createCylinderGeometry(wheelRadius * 0.56, wheelRadius * 0.56, 0.26, 12),
-    // A bar across the hub: without it a spinning cylinder looks like a standing one.
-    spokeGeo: createBoxGeometry(0.27, wheelRadius * 1.02, 0.07),
     lampGeo: createPanelBox(0.34, 0.13, 0.06, 0.02, 0.7),
     bumperGeo: createPanelBox(width + 0.04, 0.2, 0.16, 0.05, 0.7),
     mirrorGeo: createPanelBox(0.2, 0.12, 0.09, 0.02, 0.7),
@@ -59,9 +56,69 @@ function sharedKit() {
     cavity: new PhysicalMaterial3D({ color: 0x0e0f11, roughness: 0.95, metalness: 0 }),
     shard: new PhysicalMaterial3D({ color: 0x9fb4c4, roughness: 0.2, metalness: 0.3 }),
     stripGeo: createBoxGeometry(0.02, 0.05, length * 0.8),
+    // What a working car carries on its roof (see ROOFS).
+    blue: new PhysicalMaterial3D({ color: 0x2f6bff, roughness: 0.3, metalness: 0, emissive: 0x2f6bff, emissiveIntensity: 2.2 }),
+    red: new PhysicalMaterial3D({ color: 0xff3528, roughness: 0.3, metalness: 0, emissive: 0xff3528, emissiveIntensity: 2.2 }),
+    sign: new PhysicalMaterial3D({ color: 0xfff2b0, roughness: 0.4, metalness: 0, emissive: 0xffe680, emissiveIntensity: 1.8 }),
+    crate: new PhysicalMaterial3D({ color: 0xe9e4d8, roughness: 0.7, metalness: 0 }),
+    barGeo: createPanelBox(0.42, 0.11, 0.2, 0.03, 0.7),
+    signGeo: createPanelBox(0.46, 0.17, 0.2, 0.04, 0.7),
+    crateGeo: createPanelBox(0.86, 0.46, 0.9, 0.05, 0.7),
+    dishGeo: createCylinderGeometry(0.42, 0.3, 0.07, 16),
+    mastGeo: createCylinderGeometry(0.04, 0.04, 0.3, 8),
   };
+  // The hub lies on its side like the tyre; two bars across it, without which a spinning cylinder
+  // looks like a standing one. One shape: a wheel is two things to draw, not four.
+  const spoke = createBoxGeometry(0.27, wheelRadius * 1.02, 0.07);
+  kit.rimGeo = mergeGeometry([
+    { geometry: createCylinderGeometry(wheelRadius * 0.56, wheelRadius * 0.56, 0.26, 12), at: [0, 0, 0], turn: ['z', Math.PI / 2] },
+    { geometry: spoke, at: [0, 0, 0] },
+    { geometry: spoke, at: [0, 0, 0], turn: ['x', Math.PI / 2] },
+  ]);
+  // Both lamps of one end of the car.
+  kit.lampsGeo = mergeGeometry([-1, 1].map((sx) => ({ geometry: kit.lampGeo, at: [sx * (width / 2 - 0.3), 0, 0] })));
+  kit.stripsGeo = mergeGeometry([-1, 1].map((sx) => ({ geometry: kit.stripGeo, at: [sx * (width / 2 + 0.002), 0, 0] })));
   return kit;
 }
+
+/**
+ * Shapes that are the same on every car of a style are made once and shared (the lower body is not
+ * one of them: each car dents its own).
+ */
+const shapes = new Map();
+function shape(key, make) {
+  let g = shapes.get(key);
+  if (!g) shapes.set(key, (g = make()));
+  return g;
+}
+const panel = (w, h, d, r) => shape(`p:${w.toFixed(3)}:${h.toFixed(3)}:${d.toFixed(3)}:${r.toFixed(3)}`, () => createPanelBox(w, h, d, r, 0.7));
+const box = (w, h, d, r = 0) => shape(`b:${w.toFixed(3)}:${h.toFixed(3)}:${d.toFixed(3)}:${r}`, () => createBoxGeometry(w, h, d, r || undefined));
+
+/** What stands on the roof of a working car: `roof` of its spec. Built at the middle of the roof. */
+const ROOFS = {
+  // A patrol car: red one side, blue the other.
+  lightbar(body, k, y, z) {
+    part(body, 'RoofLight', k.barGeo, k.red, 0.22, y + 0.055, z);
+    part(body, 'RoofLight', k.barGeo, k.blue, -0.22, y + 0.055, z);
+  },
+  // An ambulance: red both sides, further forward.
+  beacon(body, k, y, z, cl) {
+    part(body, 'RoofLight', k.barGeo, k.red, 0.3, y + 0.055, z + cl * 0.3);
+    part(body, 'RoofLight', k.barGeo, k.red, -0.3, y + 0.055, z + cl * 0.3);
+  },
+  taxi(body, k, y, z) {
+    part(body, 'RoofSign', k.signGeo, k.sign, 0, y + 0.085, z + 0.1);
+  },
+  // A delivery car: a box on the roof.
+  box(body, k, y, z) {
+    part(body, 'RoofBox', k.crateGeo, k.crate, 0, y + 0.23, z - 0.2);
+  },
+  // A broadcast van: a dish on a mast.
+  dish(body, k, y, z, cl) {
+    part(body, 'Mast', k.mastGeo, k.trim, 0, y + 0.15, z - cl * 0.2);
+    part(body, 'Dish', k.dishGeo, k.crate, 0, y + 0.36, z - cl * 0.2).transform.setRotationEuler(-0.9, 0, 0);
+  },
+};
 
 function part(parent, name, geometry, material, x, y, z) {
   const e = parent.createChild(name);
@@ -76,7 +133,7 @@ function part(parent, name, geometry, material, x, y, z) {
  * A part a crash can take off: the entity on the car, and what the debris needs to stand in for it
  * (its geometry and material, and the half extents of its box).
  */
-function detachable(parent, name, size, material, x, y, z, geometry = createPanelBox(size[0], size[1], size[2], Math.min(0.03, Math.min(...size) * 0.4), 0.7)) {
+function detachable(parent, name, size, material, x, y, z, geometry = panel(size[0], size[1], size[2], Math.min(0.03, Math.min(...size) * 0.4))) {
   const entity = part(parent, name, geometry, material, x, y, z);
   return { entity, geometry, material, half: [size[0] / 2, size[1] / 2, size[2] / 2] };
 }
@@ -85,17 +142,17 @@ function wheel(parent, name, x, z, k) {
   const steer = parent.createChild(name);
   steer.transform.setPosition(x, wheelRadius, z);
   const spin = steer.createChild('Spin');
-  const lay = (e) => e.transform.setRotationEuler(0, 0, Math.PI / 2);
   const tyre = part(spin, 'Tyre', k.tyreGeo, k.tyre, 0, 0, 0);
-  lay(tyre);
-  lay(part(spin, 'Hub', k.hubGeo, k.hub, 0, 0, 0));
-  part(spin, 'Spoke', k.spokeGeo, k.hub, 0, 0, 0);
-  part(spin, 'Spoke', k.spokeGeo, k.hub, 0, 0, 0).transform.setRotationEuler(Math.PI / 2, 0, 0);
+  tyre.transform.setRotationEuler(0, 0, Math.PI / 2);
+  part(spin, 'Rim', k.rimGeo, k.hub, 0, 0, 0);
   // `tyre` is what rolls away when a wreck loses the wheel (same shape as `detachable`).
   return { steer, spin, tyre: { entity: tyre, geometry: k.tyreGeo, material: k.tyre, half: [wheelRadius, 0.12, wheelRadius] } };
 }
 
-/** Build one car from a row of CARS in src/logic/layout.js. */
+/**
+ * Build one car: a row of CARS in src/logic/layout.js, or a traffic car's spec (src/traffic.js), which
+ * may also name what it carries on the roof (`roof`) and a band of colour along the flank (`stripe`).
+ */
 export function createCar(scene, spec) {
   const k = sharedKit();
   const style = STYLES[spec.style] || STYLES.hatch;
@@ -114,52 +171,59 @@ export function createCar(scene, spec) {
   const front = cz + cl / 2; // where the cabin ends and the hood begins
   const rear = cz - cl / 2;
   const parts = {};
-  parts.glass = detachable(body, 'Glass', [cw, ch, cl], k.glass, 0, DECK + ch / 2 - 0.04, cz, createBoxGeometry(cw, ch, cl, 0.08));
-  part(body, 'Seats', k.seatGeo, k.cavity, 0, DECK + 0.17, front - Math.min(1.25, cl * 0.6));
-  part(body, 'Roof', createPanelBox(cw + 0.03, 0.09, cl - 0.24, 0.04, 0.7), paint, 0, DECK + ch - 0.03, cz);
+  parts.glass = detachable(body, 'Glass', [cw, ch, cl], k.glass, 0, DECK + ch / 2 - 0.04, cz, box(cw, ch, cl, 0.08));
+  // Everything dark that shows where a panel has come off (the seats, the openings behind the doors,
+  // the engine bay, the boot) is one shape per style, and so are the four pillars.
+  const dark = [{ geometry: k.seatGeo, at: [0, DECK + 0.17, front - Math.min(1.25, cl * 0.6)] }];
+  const pillars = [];
+  part(body, 'Roof', panel(cw + 0.03, 0.09, cl - 0.24, 0.04), paint, 0, DECK + ch - 0.03, cz);
+  if (ROOFS[spec.roof]) ROOFS[spec.roof](body, k, DECK + ch + 0.015, cz, cl);
+  const strip = spec.stripe === undefined ? k.trim : new PhysicalMaterial3D({ color: spec.stripe, roughness: 0.5, metalness: 0.1 });
   // Doors: one a side under the front of the cabin, each over a dark opening.
   const doorL = Math.min(1.35, cl - 0.3);
   const doorZ = front - 0.12 - doorL / 2;
+  // A dark waist line along each flank reads as "car" from far away.
+  part(body, 'Strips', k.stripsGeo, strip, 0, SILL + 0.3, 0);
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
-      part(body, 'Pillar', createBoxGeometry(0.09, ch, 0.11), paint, sx * (cw / 2 - 0.03), DECK + ch / 2 - 0.05, cz + sz * (cl / 2 - 0.07));
+      pillars.push({ geometry: box(0.09, ch, 0.11), at: [sx * (cw / 2 - 0.03), DECK + ch / 2 - 0.05, cz + sz * (cl / 2 - 0.07)] });
     }
-    // A dark waist line along the flank reads as "car" from far away.
-    part(body, 'Strip', k.stripGeo, k.trim, sx * (width / 2 + 0.002), SILL + 0.3, 0);
     const side = sx > 0 ? 'L' : 'R';
-    part(body, `DoorGap${side}`, createBoxGeometry(0.02, BODY_H - 0.2, doorL - 0.12), k.cavity, sx * (width / 2 + 0.004), SILL + BODY_H / 2 + 0.02, doorZ);
+    dark.push({ geometry: box(0.02, BODY_H - 0.2, doorL - 0.12), at: [sx * (width / 2 + 0.004), SILL + BODY_H / 2 + 0.02, doorZ] });
     parts[`door${side}`] = detachable(body, `Door${side}`, [0.05, BODY_H - 0.12, doorL], paint, sx * (width / 2 + 0.014), SILL + BODY_H / 2 + 0.02, doorZ);
     parts[`mirror${side}`] = detachable(body, `Mirror${side}`, [0.2, 0.12, 0.09], paint, sx * (width / 2 + 0.07), DECK + 0.1, front - 0.16, k.mirrorGeo);
   }
   // Hood: a panel over the front deck, with the engine bay under it.
   const hoodL = length / 2 - 0.12 - front;
   const hoodZ = front + hoodL / 2 + 0.02;
-  part(body, 'Bay', createBoxGeometry(width - 0.36, 0.03, hoodL - 0.22), k.cavity, 0, DECK + 0.002, hoodZ);
+  dark.push({ geometry: box(width - 0.36, 0.03, hoodL - 0.22), at: [0, DECK + 0.002, hoodZ] });
   parts.hood = detachable(body, 'Hood', [width - 0.16, 0.05, hoodL - 0.06], paint, 0, DECK + 0.012, hoodZ);
   if (style.bed) {
     const bedL = length / 2 + (cz - cl / 2) - 0.12;
     const bedZ = -length / 2 + bedL / 2 + 0.06;
-    for (const sx of [-1, 1]) part(body, 'BedSide', createPanelBox(0.1, 0.3, bedL, 0.03, 0.7), paint, sx * (width / 2 - 0.06), DECK + 0.13, bedZ);
+    for (const sx of [-1, 1]) part(body, 'BedSide', panel(0.1, 0.3, bedL, 0.03), paint, sx * (width / 2 - 0.06), DECK + 0.13, bedZ);
     parts.boot = detachable(body, 'Tailgate', [width - 0.04, 0.3, 0.1], paint, 0, DECK + 0.13, -length / 2 + 0.07);
-    part(body, 'BedFloor', createBoxGeometry(width - 0.2, 0.04, bedL), k.trim, 0, DECK + 0.01, bedZ);
+    part(body, 'BedFloor', box(width - 0.2, 0.04, bedL), k.trim, 0, DECK + 0.01, bedZ);
   } else if (rear + length / 2 > 0.7) {
     // A saloon: a boot lid over the rear deck.
     const bootL = rear + length / 2 - 0.12;
     const bootZ = rear - bootL / 2 - 0.02;
-    part(body, 'BootWell', createBoxGeometry(width - 0.36, 0.03, bootL - 0.22), k.cavity, 0, DECK + 0.002, bootZ);
+    dark.push({ geometry: box(width - 0.36, 0.03, bootL - 0.22), at: [0, DECK + 0.002, bootZ] });
     parts.boot = detachable(body, 'Boot', [width - 0.16, 0.05, bootL - 0.06], paint, 0, DECK + 0.012, bootZ);
   } else {
     // A hatchback or a van: a panel on the tail, between the lamps.
-    part(body, 'BootWell', createBoxGeometry(0.72, 0.26, 0.02), k.cavity, 0, SILL + 0.4, -length / 2 - 0.002);
+    dark.push({ geometry: box(0.72, 0.26, 0.02), at: [0, SILL + 0.4, -length / 2 - 0.002] });
     parts.boot = detachable(body, 'Boot', [0.8, 0.34, 0.05], paint, 0, SILL + 0.4, -length / 2 - 0.012);
   }
   parts.bumperF = detachable(body, 'BumperF', [width + 0.04, 0.2, 0.16], k.trim, 0, SILL + 0.12, length / 2 - 0.03, k.bumperGeo);
   parts.bumperR = detachable(body, 'BumperR', [width + 0.04, 0.2, 0.16], k.trim, 0, SILL + 0.12, -length / 2 + 0.03, k.bumperGeo);
-  const lamps = { front: [], rear: [] };
-  for (const sx of [-1, 1]) {
-    lamps.front.push(part(body, 'HeadLamp', k.lampGeo, k.head, sx * (width / 2 - 0.3), SILL + 0.38, length / 2 + 0.005));
-    lamps.rear.push(part(body, 'TailLamp', k.lampGeo, tail, sx * (width / 2 - 0.3), SILL + 0.38, -length / 2 - 0.005));
-  }
+  part(body, 'Dark', shape(`dark:${spec.style}`, () => mergeGeometry(dark)), k.cavity, 0, 0, 0);
+  part(body, 'Pillars', shape(`pillars:${spec.style}`, () => mergeGeometry(pillars)), paint, 0, 0, 0);
+  // The lamps of each end go out together (src/wrecks.js): one thing to draw an end.
+  const lamps = {
+    front: [part(body, 'HeadLamps', k.lampsGeo, k.head, 0, SILL + 0.38, length / 2 + 0.005)],
+    rear: [part(body, 'TailLamps', k.lampsGeo, tail, 0, SILL + 0.38, -length / 2 - 0.005)],
+  };
 
   // +X is the car's left. Front wheels first.
   const wheels = [
@@ -189,6 +253,21 @@ export function createCar(scene, spec) {
     contact: { speed: 0, nx: 0, nz: 0, other: null },
     blockers: [0, 1, 2].map(() => ({ x: 0, z: 0, r: 0, car: null })),
     wrecked: false,
+    /** Set by src/knocks.js while it slides after a blow. */
+    shoved: false,
+    /** A traffic car's driver and lane agent (src/traffic.js); null for a car that was never traffic. */
+    ai: null,
+    /** True while the traffic network is moving it. */
+    lane: false,
+    /** True while it moves by itself (on its lane, or its driver bringing it back there). */
+    moving: false,
+    /** True while a traffic driver is at the wheel, moving or not: no pointer hangs over it. */
+    manned: false,
+    /** Hazard lights: the tail lamps flash. */
+    hazard: false,
+    blink: 0,
+    /** Called when a blow moves it (a traffic car's driver loses the lane by it). */
+    onKnock: null,
     tail,
     braking: false,
     drive: { handbrake: 0, condition: undefined, out: { braking: false }, contact: null },
@@ -291,12 +370,15 @@ export function removeCarPart(car, name) {
   return p;
 }
 
-/** Make a car new again at its spawn point: every part back, dents out, paint and lamps restored. */
-export function restoreCar(car) {
+/**
+ * Make a car new again: every part back, dents out, paint and lamps restored. It stands at its spawn
+ * point, or at `home` ({ x, z, yaw in degrees }) when one is given.
+ */
+export function restoreCar(car, home = car.spec) {
   const s = car.state;
-  s.x = car.spec.x;
-  s.z = car.spec.z;
-  s.yawRad = car.spec.yaw * DEG;
+  s.x = home.x;
+  s.z = home.z;
+  s.yawRad = home.yaw * DEG;
   s.steerAngleRad = 0;
   s.chassisPitchRad = 0;
   s.chassisRollRad = 0;
@@ -320,6 +402,8 @@ export function restoreCar(car) {
   car.drive.condition = undefined;
   car.wrecked = false;
   car.braking = false;
+  car.shoved = false;
+  car.hazard = false;
 }
 
 /** Write the sim state onto the mesh. */
@@ -337,7 +421,10 @@ export function syncCarVisual(car, dt, driven) {
     if (i < 2) w.steer.transform.setRotationEuler(0, s.steerAngleRad, 0);
     w.spin.transform.setRotationEuler(s.wheelSpinRad, 0, 0);
   });
-  const glow = (driven && car.braking ? BRAKE_GLOW : TAIL_GLOW) + nightGlow;
+  // Hazard lights flash a little faster than once a second.
+  if (car.hazard) car.blink = (car.blink + dt * 1.4) % 1;
+  const lit = car.hazard ? car.blink < 0.5 : driven && car.braking;
+  const glow = (lit ? BRAKE_GLOW : TAIL_GLOW) + nightGlow;
   if (car.tail.emissiveIntensity !== glow) car.tail.emissiveIntensity = glow;
-  updateMarker(car.marker, dt, !driven && !car.wrecked, s.x, lie.y + car.height + 0.75, s.z);
+  updateMarker(car.marker, dt, !driven && !car.wrecked && !car.manned, s.x, lie.y + car.height + 0.75, s.z);
 }
