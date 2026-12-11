@@ -4,6 +4,34 @@
 import { MeshRenderer, PhysicalMaterial3D, createBoxGeometry, createConeGeometry, createCylinderGeometry } from '@holtjs/stage/entity';
 import { TIDY } from './logic/impact.js';
 import { PROPS, PROP_KINDS } from './logic/layout.js';
+import { looseCollider } from './logic/push.js';
+
+/**
+ * A loose thing: a box-shaped body in src/bodies.js with what everything that meets it needs to know.
+ * `collider` is what someone on foot sees of it (src/logic/push.js looseCollider; call `outline` after
+ * the body has moved), `solid` false while it is out of the world (a broken crate).
+ */
+export function looseThing(bodies, { half, mass, x, y, z, yaw = 0 }) {
+  const body = bodies.addBox({ half, mass, x, y, z, yaw });
+  const thing = {
+    half, mass, body, solid: true,
+    reach: Math.hypot(half[0], half[1], half[2]),
+    home: [x, y, z],
+    kickWait: 0,
+    collider: { loose: null },
+    outlined: false,
+  };
+  thing.collider.loose = thing;
+  body.owner = thing;
+  return outline(thing);
+}
+
+/** Bring a loose thing's collider up to where its body is now. */
+export function outline(thing) {
+  looseCollider(thing.body.position, thing.body.rotation, thing.half, thing.collider);
+  thing.outlined = !thing.body.awake;
+  return thing;
+}
 
 function part(parent, geometry, material, y = 0) {
   const e = parent.createChild('Part');
@@ -64,9 +92,7 @@ export function createProps(scene, { bodies, groundAt }) {
     const entity = root.createChild(spec.id);
     looks[spec.kind](entity);
     const y = groundAt(spec.x, spec.z) + kind.half[1] * (1 + 2 * spec.tier);
-    const body = bodies.addBox({ half: kind.half, mass: kind.mass, x: spec.x, y, z: spec.z, yaw: spec.yaw });
-    const prop = { spec, half: kind.half, reach: Math.hypot(kind.half[0], kind.half[1], kind.half[2]), entity, body, home: [spec.x, y, spec.z], shown: false, away: 0, kickWait: 0 };
-    body.owner = prop;
+    const prop = Object.assign(looseThing(bodies, { half: kind.half, mass: kind.mass, x: spec.x, y, z: spec.z, yaw: spec.yaw }), { spec, entity, shown: false, away: 0 });
     show(prop);
     return prop;
   });
@@ -102,7 +128,6 @@ export function createProps(scene, { bodies, groundAt }) {
   function update(dt, player) {
     for (const prop of props) {
       const body = prop.body;
-      if (prop.kickWait > 0) prop.kickWait -= dt;
       // An awake body is drawn every frame; one that has fallen asleep once more, where it lies.
       if (body.awake || !prop.shown) show(prop);
       // The solver knows a cone as a box, and a box can come to rest on its top. A cone cannot stand

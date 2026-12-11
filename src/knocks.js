@@ -5,11 +5,12 @@
 import { computeHitImpulseTorqueAxis3D } from '@holtjs/stage/pbr3d';
 import { createBodies } from './bodies.js';
 import { carBlockers, driveCar } from './car.js';
-import { createProps } from './props.js';
+import { createProps, looseThing, outline } from './props.js';
 import { CAR_CIRCLES, CAR_FIT, parkCar } from './logic/drive.js';
 import { DAMAGE } from './logic/damage.js';
 import { IMPACT, KNOCK, MASS, createKnock, exchange, knockDown, riseBlend, spinFrom, throwVelocity, tickKnock } from './logic/impact.js';
 import { PUFF } from './logic/puffs.js';
+import { meet } from './logic/push.js';
 
 const BODY_Y = 0.66; // a standing pedestrian's hips above their feet (src/character.js)
 const PLAYER_R = 0.35;
@@ -19,6 +20,11 @@ const PUSH_Y = 0.2;
 const ZERO_STICK = { x: 0, y: 0 };
 const KICK = { minSpeed: 3, lift: 1, liftPerSpeed: 0.1, maxLift: 4, aside: 0.22, shoveAside: 0.6, waitSec: 0.6, touch: 0.06 };
 const UP = [0, 1, 0];
+/**
+ * A pushed thing that covers less than `share` of the ground it is driven over for `afterSec` is held
+ * by something; `forget` seconds after the last push the count starts over.
+ */
+const STUCK = { share: 0.3, afterSec: 0.12, forget: 0.25 };
 
 /**
  * `ambient` is src/ambient.js (pedestrians and their blockers), `cars` every car in town (the traffic
@@ -29,8 +35,68 @@ export function createKnocks(scene, { ambient, cars, collision, groundAt, wrecks
   const bodies = createBodies({ groundAt, collision });
   const props = createProps(scene, { bodies, groundAt });
   const puffs = wrecks.puffs;
+  // Every loose thing: the props of the layout table, and whatever else is added (the crates of
+  // src/targets.js). Cars knock all of them about alike, and so does anyone on foot.
+  const things = [...props.props];
+  /** Another loose thing ({ half, mass, x, y, z, yaw }): it is knocked about and pushed like the props. */
+  function addLoose(spec) {
+    const thing = looseThing(bodies, spec);
+    things.push(thing);
+    return thing;
+  }
+  const nearby = [];
+  /**
+   * The loose things around (x, z), as what someone on foot there may walk into or stand on. One shared
+   * array: use it before the next call.
+   */
+  function looseNear(x, z, radius = 1.5) {
+    nearby.length = 0;
+    for (const t of things) {
+      if (!t.solid) continue;
+      const c = t.collider;
+      const reach = radius + c.r;
+      const dx = c.x - x;
+      const dz = c.z - z;
+      if (dx * dx + dz * dz < reach * reach) nearby.push(c);
+    }
+    return nearby;
+  }
+  /**
+   * Someone on foot walked into loose things (`touched` from stepFoot, see src/logic/foot.js): at a walk
+   * each is pushed along ahead of them, slower the heavier it is; at a run it is knocked away, and takes
+   * some of their pace with it. `dt` is the frame the walk took.
+   */
+  function walkedInto(body, touched, dt) {
+    if (!touched) return;
+    for (const t of touched) {
+      const thing = t.c.loose;
+      const m = meet(thing.mass, t.closing, body.grounded);
+      if (m.kind === 'push') {
+        const p = thing.body.position;
+        const push = (thing.push ||= { x: 0, z: 0, dx: 0, dz: 0, wait: 0, stuck: 0 });
+        // Pushed the same way as a moment ago: has it given way? Against a wall or a kerb it has not, and
+        // then it is leant on, not driven into what holds it (which would squeeze it up and over).
+        const same = push.wait > 0 && push.dx * -t.nx + push.dz * -t.nz > 0.8;
+        const gone = same ? (p[0] - push.x) * -t.nx + (p[2] - push.z) * -t.nz : 0;
+        push.stuck = same && gone < m.speed * dt * STUCK.share ? push.stuck + dt : same ? Math.max(0, push.stuck - dt * 2) : 0;
+        push.x = p[0];
+        push.z = p[2];
+        push.dx = -t.nx;
+        push.dz = -t.nz;
+        push.wait = STUCK.forget;
+        if (push.stuck < STUCK.afterSec) bodies.drive(thing.body, -t.nx, -t.nz, m.speed);
+        else push.stuck = Math.min(push.stuck, STUCK.afterSec * 2);
+      } else if (m.kind === 'kick' && thing.kickWait <= 0) {
+        thing.kickWait = KICK.waitSec;
+        bodies.kick(thing.body, -t.nx * m.speed, m.lift, -t.nz * m.speed);
+        body.pace *= m.keep;
+        const p = thing.body.position;
+        puffs.emit(PUFF.dust, 2, p[0], p[1], p[2]);
+      }
+    }
+  }
 
-  // Pushers: three balls along each car, one for the player on foot.
+  // Pushers: three balls along each car, one for the bicycle. (Someone on foot has none: see `walkedInto`.)
   const pushing = [];
   /** Give a car what it needs to knock things about. Every car in `cars` now, and any that joins later. */
   function adopt(car) {
@@ -284,9 +350,10 @@ export function createKnocks(scene, { ambient, cars, collision, groundAt, wrecks
 
   /**
    * After the engine has moved traffic and pedestrians. `player` is the player ({ x, y, z });
-   * `driven` the car being driven, if any; `onFoot` whether the player is walking.
+   * `driven` the car being driven, if any; `onFoot` whether the player is walking or cycling, `riding`
+   * whether cycling.
    */
-  function update(dt, player, driven, onFoot) {
+  function update(dt, player, driven, onFoot, riding = false) {
     slideShovedCars(dt, driven);
 
     // Where everything that pushes is now.
@@ -299,7 +366,7 @@ export function createKnocks(scene, { ambient, cars, collision, groundAt, wrecks
         bodies.movePusher(car.pushers[i], s.x + fx * CAR_CIRCLES[i][0], s.y + PUSH_Y, s.z + fz * CAR_CIRCLES[i][0], moving ? s.vx : 0, 0, moving ? s.vz : 0);
       }
     }
-    if (onFoot) {
+    if (riding) {
       const vx = foot.seen && dt > 0 ? (player.x - foot.x) / dt : 0;
       const vz = foot.seen && dt > 0 ? (player.z - foot.z) / dt : 0;
       bodies.movePusher(footPusher, player.x, player.y + 0.4, player.z, Math.abs(vx) < 12 ? vx : 0, 0, Math.abs(vz) < 12 ? vz : 0);
@@ -327,8 +394,12 @@ export function createKnocks(scene, { ambient, cars, collision, groundAt, wrecks
       if (pusher && box && box.owner) kickAway(box.owner, pusher, c.speed);
     }
     // Not struck but pushed along (a vehicle pulling away with a cone lying against it): the same way out.
-    for (const prop of props.props) {
+    for (const prop of things) {
       const box = prop.body;
+      if (prop.kickWait > 0) prop.kickWait -= dt;
+      if (prop.push && prop.push.wait > 0) prop.push.wait -= dt;
+      // What someone on foot sees of it follows it while it moves, and once more where it comes to rest.
+      if (box.awake || !prop.outlined) outline(prop);
       if (!box.awake || prop.kickWait > 0) continue;
       for (const p of pushing) {
         const pace = Math.hypot(p.velocity[0], p.velocity[2]);
@@ -359,7 +430,7 @@ export function createKnocks(scene, { ambient, cars, collision, groundAt, wrecks
     const p = prop.body.position;
     // Which side of the pusher's line the prop is on (dead ahead: decided by where the prop stood).
     const off = (p[0] - pusher.position[0]) * uz - (p[2] - pusher.position[2]) * ux;
-    const sign = Math.abs(off) > 0.02 ? Math.sign(off) : (Math.round(prop.spec.x * 7 + prop.spec.z * 13) & 1 ? 1 : -1);
+    const sign = Math.abs(off) > 0.02 ? Math.sign(off) : (Math.round(prop.home[0] * 7 + prop.home[2] * 13) & 1 ? 1 : -1);
     const side = sign * aside * speed;
     bodies.kick(prop.body, uz * side, Math.min(KICK.maxLift, KICK.lift + KICK.liftPerSpeed * speed), -ux * side);
   }
@@ -379,5 +450,5 @@ export function createKnocks(scene, { ambient, cars, collision, groundAt, wrecks
     return tally;
   }
 
-  return { shunt, update, counts, adopt, retire, bodies, props, walkers };
+  return { shunt, update, counts, adopt, retire, bodies, props, walkers, things, addLoose, looseNear, walkedInto };
 }

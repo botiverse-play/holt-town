@@ -354,3 +354,95 @@ test('a cone cannot come to rest on its point: one that lands there goes over', 
   assert.ok(Math.hypot(cone.body.position[0] - x, cone.body.position[2] - z) < 1.5, 'and not far from where it was');
   knocks.props.goHome(cone);
 });
+
+// --- on foot ------------------------------------------------------------------------------------
+
+const { FOOT, createFootBody, stepFoot } = await import('../src/logic/foot.js');
+const { pushPace } = await import('../src/logic/push.js');
+
+/** Someone on foot in the town, stepped as src/main.js steps the player: walk, push, then the bodies. */
+function walker(x, z) {
+  const body = createFootBody(x, L.standHeight(x, z), z);
+  const env = { near: (px, pz) => [...collision.query(px, pz, 1.4), ...knocks.looseNear(px, pz)], groundAt: L.standHeight, constrain: L.constrainToWalkable };
+  const frame = (input) => {
+    knocks.walkedInto(body, stepFoot(body, DT, input, env).touched, DT);
+    knocks.update(DT, body, null, true);
+  };
+  return { body, frame };
+}
+
+test('walking into each kind of loose prop pushes it along at its own pace, upright, and it stops when let go', () => {
+  const north = { move: { x: 0, z: 1 } };
+  const seen = {};
+  for (const kind of ['cone', 'parcel', 'bin', 'crate']) {
+    const prop = knocks.props.props.find((p) => p.spec.kind === kind && p.spec.tier === 0);
+    // Open ground in the urban square.
+    knocks.bodies.place(prop.body, 27, prop.half[1], -29, 0);
+    prop.outlined = false;
+    const { body, frame } = walker(27, -30.4);
+    const p = prop.body.position;
+    for (let i = 0; i < 40; i++) frame(north);
+    const from = [p[2], body.z];
+    let top = 0;
+    for (let i = 0; i < 90; i++) {
+      frame(north);
+      top = Math.max(top, p[1]);
+      assert.ok(p[2] - body.z > prop.half[2] + FOOT.radius - 0.02, `${kind}: never walked into`);
+    }
+    const pace = (p[2] - from[0]) / 1.5;
+    seen[kind] = pace;
+    assert.ok(Math.abs((body.z - from[1]) / 1.5 - pace) < 0.1, `${kind}: the walker keeps pace with it`);
+    assert.ok(pace > pushPace(prop.mass, FOOT.walkSpeed) * 0.85 && pace <= pushPace(prop.mass, FOOT.walkSpeed) + 0.01, `${kind}: ${pace} m/s`);
+    assert.ok(top < prop.half[1] + 0.03 && knocks.props.upright(prop) > 0.99, `${kind}: slid along as it stands`);
+    assert.ok(Math.abs(p[0] - 27) < 0.3, `${kind}: straight ahead`);
+    for (let i = 0; i < 120; i++) frame({});
+    const rest = p[2];
+    for (let i = 0; i < 30; i++) frame({});
+    assert.ok(Math.abs(p[2] - rest) < 0.01, `${kind}: at rest once let go`);
+    knocks.props.goHome(prop);
+  }
+  assert.ok(seen.cone > seen.parcel && seen.parcel > seen.bin && seen.bin > seen.crate, JSON.stringify(seen));
+});
+
+test('a crate pushed against a building stays outside it, on the ground, and holds the walker back; sprinting into one knocks it away', () => {
+  const crate = knocks.props.props.find((p) => p.spec.kind === 'crate' && p.spec.tier === 0);
+  const wall = collision.colliders.find((c) => c.kind === 'box' && Math.abs(c.yaw || 0) < 0.01 && c.hx > 2 && (c.top ?? 99) > 3 && c.z < -12 && c.x > 6
+    && !collision.blocked(c.x, c.z - c.hz - 0.5, 0.45) && !collision.blocked(c.x, c.z - c.hz - 2.5, 1));
+  assert.ok(wall, 'a wall with open ground south of it');
+  const face = wall.z - wall.hz;
+  knocks.bodies.place(crate.body, wall.x, crate.half[1], face - 1.5, 0);
+  crate.outlined = false;
+  const { body, frame } = walker(wall.x, face - 2.9);
+  const p = crate.body.position;
+  for (let i = 0; i < 240; i++) {
+    frame({ move: { x: 0, z: 1 } });
+    assert.ok(p[2] + crate.half[2] < face + 0.05, `in the wall: ${p[2] + crate.half[2] - face}`);
+    assert.ok(p[1] < crate.half[1] + 0.05, `squeezed upward: ${p[1]}`);
+  }
+  assert.ok(Math.abs(p[2] + crate.half[2] - face) < 0.08, 'against the wall');
+  assert.ok(Math.abs(p[2] - body.z - (crate.half[2] + FOOT.radius)) < 0.03, 'the walker against the crate');
+  // Leaning on it for longer moves neither into the wall (the walker may slip off a corner and past it).
+  for (let i = 0; i < 120; i++) {
+    frame({ move: { x: 0, z: 1 } });
+    assert.ok(p[2] + crate.half[2] < face + 0.05 && p[1] < crate.half[1] + 0.05);
+    assert.ok(body.z < face - FOOT.radius + 0.01, 'the walker is not in the wall either');
+    assert.ok(Math.hypot(body.x - p[0], body.z - p[2]) > crate.half[2] + FOOT.radius - 0.03, 'nor in the crate');
+  }
+
+  // At a run.
+  knocks.bodies.place(crate.body, 27, crate.half[1], -29, 0);
+  crate.outlined = false;
+  const run = walker(27, -35);
+  let fastest = 0;
+  let slowest = Infinity;
+  for (let i = 0; i < 110; i++) {
+    const z = run.body.z;
+    run.frame({ move: { x: 0, z: 1 }, sprint: true });
+    fastest = Math.max(fastest, crate.body.velocity[2]);
+    if (crate.body.awake) slowest = Math.min(slowest, (run.body.z - z) / DT);
+  }
+  assert.ok(fastest > FOOT.sprintSpeed, `knocked away at ${fastest} m/s`);
+  assert.ok(slowest > 2 && slowest < FOOT.sprintSpeed, `the runner is checked, not stopped: ${slowest} m/s`);
+  assert.ok(p[2] - run.body.z > 1, 'and it lands well ahead');
+  knocks.props.goHome(crate);
+});

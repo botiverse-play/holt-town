@@ -3,7 +3,7 @@
 //
 // The swing test and the slide of a struck crate are the engine's own 2D hit helpers; they are plain
 // maths with no renderer behind them, so this file still runs under `node --test`.
-import { arcSweepFirstContact, knockbackDecay, stepKnockback } from '../../vendor/stage/hit.js';
+import { arcSweepFirstContact } from '../../vendor/stage/hit.js';
 
 const DEG = Math.PI / 180;
 
@@ -199,7 +199,7 @@ export function knockDirection(x, z, yaw, tx, tz, out) {
 export const PROPS = {
   dummy: { r: 0.34 },
   board: { r: 0.4 },
-  crate: { r: 0.5, size: 0.8, hits: 3.2, slide: 0.55, respawn: 14 },
+  crate: { r: 0.5, size: 0.8, mass: 24, hits: 3.2, respawn: 14 },
   cone: { r: 0.26, respawn: 16 },
   person: { r: 0.3 },
 };
@@ -208,29 +208,6 @@ export const PROPS = {
 export function damageCrate(crate, power) {
   crate.strength -= power;
   return crate.strength <= 0;
-}
-
-/** How quickly a shoved crate comes to rest (s). */
-const SLIDE_TAU = 0.11;
-/** Start a crate sliding `PROPS.crate.slide * power` metres along (dx, dz). `vel` is { x, y } in the XZ plane. */
-export function startSlide(vel, dx, dz, power) {
-  // A speed that dies away as exp(-t / tau) covers speed * tau in all.
-  const speed = (PROPS.crate.slide * Math.min(2.5, power)) / SLIDE_TAU;
-  vel.x = dx * speed;
-  vel.y = dz * speed;
-  return vel;
-}
-
-/**
- * One frame of that slide: writes the ground covered to `moved` ({ x, y }) and slows `vel` down.
- * Returns false once it has stopped. The same distance at any frame rate.
- */
-export function stepSlide(vel, dt, moved) {
-  const decay = knockbackDecay(dt, SLIDE_TAU);
-  const k = SLIDE_TAU * (1 - decay);
-  moved.x = vel.x * k;
-  moved.y = vel.y * k;
-  return stepKnockback(vel, decay, 0.02);
 }
 
 /** Launch velocity of something light (a traffic cone) struck along (dx, dz): forward and up. */

@@ -76,6 +76,7 @@ export function createBodies({ groundAt, collision }) {
     const box = {
       body,
       half,
+      mass,
       position: body.position,
       rotation: body.rotationQuaternion,
       velocity: body.velocity,
@@ -101,6 +102,44 @@ export function createBodies({ groundAt, collision }) {
     box.velocity[0] += vx;
     box.velocity[1] += vy;
     box.velocity[2] += vz;
+  }
+
+  /**
+   * Push a box along the unit direction (dx, dz): its speed that way is brought up to `speed` (m/s) if
+   * it is less. Called every frame by whatever leans on it; the ground's friction is the solver's.
+   */
+  function drive(box, dx, dz, speed) {
+    const v = box.velocity;
+    const along = v[0] * dx + v[2] * dz;
+    if (along >= speed) return;
+    wake(box);
+    v[0] += dx * (speed - along);
+    v[2] += dz * (speed - along);
+    // Whoever pushes it steadies it: standing, it is slid along as it stands, not tripped over its own
+    // leading edge by the ground's drag. (One that already lies or leans is left to lie.)
+    const q = box.rotation;
+    if (1 - 2 * (q[0] * q[0] + q[2] * q[2]) > 0.9) {
+      const n = Math.hypot(q[1], q[3]) || 1;
+      box.body.setRotationQuaternion(0, q[1] / n, 0, q[3] / n);
+      box.spin[0] = 0;
+      box.spin[2] = 0;
+    }
+  }
+
+  /** Take from a box the speed it has along the unit direction (nx, nz), and give `bounce` of it back. */
+  function halt(box, nx, nz, bounce = 0) {
+    const v = box.velocity;
+    const along = v[0] * nx + v[2] * nz;
+    if (along <= 0) return 0;
+    v[0] -= nx * along * (1 + bounce);
+    v[2] -= nz * along * (1 + bounce);
+    return along;
+  }
+
+  /** Take a box out of the world (it touches nothing and lies still) or put it back in. */
+  function setSolid(box, solid) {
+    box.body.collider.enabled = solid;
+    if (!solid) box.body.sleep();
   }
 
   /** Set a box turning over: a spin (rad/s) about the horizontal axes, and a hop (m/s). It wakes. */
@@ -204,5 +243,5 @@ export function createBodies({ groundAt, collision }) {
     return tally;
   }
 
-  return { addBox, place, wake, kick, tip, addPusher, movePusher, addFigure, throwFigure, figureSpeed, poseFigure, stillFigure, step, contacts, counts };
+  return { addBox, place, wake, kick, drive, halt, setSolid, tip, addPusher, movePusher, addFigure, throwFigure, figureSpeed, poseFigure, stillFigure, step, contacts, counts };
 }

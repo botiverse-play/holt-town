@@ -2,10 +2,12 @@
 // crates and traffic cones on the streets. How each one answers a blow is an engine part:
 //   - HitReaction3D rocks the dummies, swings the targets and jolts the crates (a damped angular spring
 //     kicked by the blow's direction and where it landed);
+//   - a crate is a loose body like the props of src/props.js (src/bodies.js): it is pushed along by
+//     whoever walks into it, knocked about by cars, shoved by a blow, and stacks;
 //   - DestructibleMesh3D breaks a crate into Voronoi shards (cut once at start-up, thrown when it breaks);
 //   - DebrisShardScript is the body of a struck cone: a box that flies, tumbles, bounces on the terrain
 //     and off the town's walls, and falls onto its side when it stops.
-// What is left to this file is where they stand, the slide of a shoved crate, and putting things back.
+// What is left to this file is where they stand and putting things back.
 import {
   DebrisShardScript,
   DestructibleMesh3D,
@@ -18,7 +20,9 @@ import {
   createSphereGeometry,
 } from '@holtjs/stage/entity';
 import { obstaclesOf } from './debris.js';
-import { PROPS, damageCrate, startSlide, stepSlide, tossVelocity } from './logic/combat.js';
+import { PROPS, damageCrate, tossVelocity } from './logic/combat.js';
+import { TIDY } from './logic/impact.js';
+import { looseKick } from './logic/weapons.js';
 import { WORLD, standHeight } from './logic/layout.js';
 
 const DEG = Math.PI / 180;
@@ -200,8 +204,10 @@ function buildCrate(scene, t, seed) {
   const size = PROPS.crate.size;
   const wood = material(0xb98a52, 0.82);
   const trimMat = material(0x7d5630, 0.8);
+  // The origin is the middle of the box, where its body's is; it rocks about the middle of its base.
   const root = scene.createRootEntity('Crate');
   const rock = root.createChild('Rock');
+  rock.transform.setPosition(0, -size / 2, 0);
   const box = part(rock, 'Box', g.crate, wood, 0, size / 2, 0);
   const trim = rock.createChild('Trim');
   part(trim, 'Lid', g.lid, trimMat, 0, size - 0.02, 0);
@@ -230,8 +236,7 @@ function buildCrate(scene, t, seed) {
   t.hitHeight = size * 0.6;
   t.mats = [wood, trimMat];
   t.strength = PROPS.crate.hits;
-  t.slide = { x: 0, y: 0 };
-  t.sliding = false;
+  t.away = 0;
   return root;
 }
 
@@ -267,29 +272,37 @@ function buildCone(scene, t) {
 }
 
 const BUILDERS = { dummy: buildDummy, board: buildBoard, crate: buildCrate, cone: buildCone };
-const BLOCKS = { dummy: [0.3, 1.5], board: [0.42, 1.75], crate: [PROPS.crate.size * 0.56, PROPS.crate.size] };
+/** What stands fixed in the ground and is walked round: [radius, height]. (A crate is a loose body instead.) */
+const BLOCKS = { dummy: [0.3, 1.5], board: [0.42, 1.75] };
 
 /**
- * Build everything in SITES. `collision` is the town's static collision world.
+ * Build everything in SITES. `collision` is the town's static collision world; `loose` is where loose
+ * bodies live ({ addLoose, bodies }: src/knocks.js). Without it there are no crates.
  * Returns { list, blockers, hit, update }: `list` holds every target as { kind, x, y, z, r, live, ... },
  * `blockers` the circles a walker cannot pass (kept up to date in place).
  */
-export function createTargets(scene, collision) {
+export function createTargets(scene, collision, loose = null) {
   const list = [];
   const blockers = [];
   const debris = [];
   const toss = [0, 0, 0];
-  const moved = { x: 0, y: 0 };
+  const half = PROPS.crate.size / 2;
 
   for (const kind of Object.keys(SITES)) {
+    if (kind === 'crate' && !loose) continue;
     SITES[kind].forEach(([sx, sz, yaw], i) => {
       const r = PROPS[kind].r;
       const [x, z] = clearSpot(collision, sx, sz, r + 0.25);
       const y = standHeight(x, z);
       const t = { kind, x, y, z, r, live: true, home: { x, y, z, yaw: yaw * DEG }, flash: 0, lit: false, pop: 0, blocker: null };
       t.root = BUILDERS[kind](scene, t, i);
-      place(t, x, y, z);
-      t.root.transform.setRotationEuler(0, t.home.yaw, 0);
+      if (kind === 'crate') {
+        t.thing = loose.addLoose({ half: [half, half, half], mass: PROPS.crate.mass, x, y: y + half, z, yaw: t.home.yaw });
+        followBody(t);
+      } else {
+        place(t, x, y, z);
+        t.root.transform.setRotationEuler(0, t.home.yaw, 0);
+      }
       if (BLOCKS[kind]) {
         t.blocker = { kind: 'circle', x, z, r: BLOCKS[kind][0], top: y + BLOCKS[kind][1] };
         blockers.push(t.blocker);
@@ -307,6 +320,19 @@ export function createTargets(scene, collision) {
       t.blocker.x = x;
       t.blocker.z = z;
     }
+  }
+
+  /** A crate is where its body is, the way it lies. */
+  function followBody(t) {
+    const { body, collider } = t.thing;
+    const p = body.position;
+    const q = body.rotation;
+    t.x = p[0];
+    t.y = collider.bottom;
+    t.z = p[2];
+    t.root.transform.setPosition(p[0], p[1], p[2]);
+    t.root.transform.setRotationQuaternion(q[0], q[1], q[2], q[3]);
+    t.shown = !body.awake;
   }
 
   function removeDebris(i) {
@@ -327,16 +353,25 @@ export function createTargets(scene, collision) {
       debris.push({ set, age: 0 });
     }
     t.live = false;
-    t.sliding = false;
     t.trim.isActive = false;
     t.timer = PROPS.crate.respawn;
-    // Out of the way of anyone walking: a broken crate blocks nothing.
-    t.blocker.x = 1e6;
+    // Out of the world: a broken crate blocks nothing and nothing rests on it.
+    t.thing.solid = false;
+    loose.bodies.setSolid(t.thing.body, false);
   }
 
   function restore(t) {
-    place(t, t.home.x, t.home.y, t.home.z);
-    t.root.transform.setRotationEuler(0, t.home.yaw, 0);
+    if (t.kind === 'crate') {
+      t.thing.solid = true;
+      loose.bodies.setSolid(t.thing.body, true);
+      loose.bodies.place(t.thing.body, t.home.x, t.home.y + half, t.home.z, t.home.yaw);
+      t.thing.outlined = false;
+      t.away = 0;
+      followBody(t);
+    } else {
+      place(t, t.home.x, t.home.y, t.home.z);
+      t.root.transform.setRotationEuler(0, t.home.yaw, 0);
+    }
     t.live = true;
     t.pop = POP_TIME;
     if (t.kind === 'crate') {
@@ -353,7 +388,7 @@ export function createTargets(scene, collision) {
 
   /**
    * Land a blow of `power` going along (dx, dz) on target `t`, at world point `point` ([x, y, z]).
-   * Returns what happened: 'rock' | 'slide' | 'break' | 'toss'.
+   * Returns what happened: 'rock' | 'slide' (a crate shoved along) | 'break' | 'toss'.
    */
   function hit(t, dx, dz, power, point) {
     t.flash = FLASH_TIME;
@@ -381,8 +416,9 @@ export function createTargets(scene, collision) {
     }
     t.reaction.applyHit({ direction: [dx, 0, dz], hitPoint: point, strength: t.kick * power });
     if (t.kind !== 'crate') return 'rock';
-    startSlide(t.slide, dx, dz, power);
-    t.sliding = true;
+    // The body is the physics world's: the blow adds to its velocity, as with any loose prop.
+    looseKick(PROPS.crate.mass, power, dx, dz, toss);
+    loose.bodies.kick(t.thing.body, toss[0], toss[1], toss[2]);
     return 'slide';
   }
 
@@ -393,19 +429,17 @@ export function createTargets(scene, collision) {
       if (t.timer <= 0 && Math.hypot(player.x - t.home.x, player.z - t.home.z) > 1.4) restore(t);
       return;
     }
-    if (!t.sliding) return;
-    t.sliding = stepSlide(t.slide, dt, moved);
-    let x = t.x + moved.x;
-    let z = t.z + moved.y;
-    const res = collision.resolve(x, z, t.blocker.r);
-    if (res[2]) {
-      t.slide.x = 0;
-      t.slide.y = 0;
-      t.sliding = false;
+    const { thing } = t;
+    // An awake body is drawn every frame; one that has fallen asleep once more, where it lies.
+    if (thing.body.awake || !t.shown) followBody(t);
+    // Pushed or knocked away from its place, at rest, and nobody near for a while: someone has put it back.
+    const off = Math.abs(t.x - t.home.x) + Math.abs(t.z - t.home.z);
+    if (!thing.body.awake && off > TIDY.moved && Math.hypot(player.x - t.x, player.z - t.z) > TIDY.radius) {
+      t.away += dt;
+      if (t.away >= TIDY.afterSec) restore(t);
+    } else {
+      t.away = 0;
     }
-    x = Math.max(-WORLD.half, Math.min(WORLD.half, res[0]));
-    z = Math.max(-WORLD.half, Math.min(WORLD.quayZ - 0.8, res[1]));
-    place(t, x, t.y, z);
   }
 
   function stepCone(t, dt) {

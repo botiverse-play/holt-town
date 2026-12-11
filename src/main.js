@@ -362,14 +362,15 @@ async function main() {
     } else {
       // Pedestrians have no height here: they are walls however high the jump. (Cars, the traffic too, are in `parked`.)
       const moving = ambient.blockers.map((b) => ({ kind: 'circle', x: b.x, z: b.z, r: b.r }));
-      moving.push(...combat.blockers); // dummies, targets and crates: a crate can be jumped onto
-      const near = (x, z) => [...collision.query(x, z, 1.4), ...parked, ...moving];
+      moving.push(...combat.blockers); // dummies and targets, fixed in the ground
+      const near = (x, z) => [...collision.query(x, z, 1.4), ...parked, ...moving, ...knocks.looseNear(x, z)];
       const move = stickToWorld(drive.stick, cam.yaw);
       // Aiming: a slow walk that strafes, the body turned the way the camera looks.
       const walk = aim.on
         ? { move: aimMove(move, aimStick), sprint: false, jump: jumpPressed, face: cam.yaw }
         : { move, sprint: drive.sprint, jump: jumpPressed };
-      stepPlayerOnFoot(player, dt, walk, near);
+      // What was walked into is pushed along or, at a run, knocked away.
+      knocks.walkedInto(player, stepPlayerOnFoot(player, dt, walk, near).touched, dt);
     }
     jumpPressed = false;
     // A car that struck another car: each gets its share of the blow before damage is counted.
@@ -404,7 +405,7 @@ async function main() {
     engine.update(dt); // steps the engine sims (traffic, crowd, flock, blinking faces)
     ambient.update(dt, { player, mode, mountId: mount.id, bike, heli, eye: camEntity.transform.position });
     // Shoved cars slide, struck pedestrians fly and get up, loose props are knocked about.
-    knocks.update(dt, player, car, mode === 'foot' || mode === 'bike');
+    knocks.update(dt, player, car, mode === 'foot' || mode === 'bike', mode === 'bike');
     posePlayer(player, dt, riding ? bike : null, aboard); // after the engine: a playing clip has been sampled by now
     combat.update(dt, mode === 'foot', stickToWorld(drive.stick, cam.yaw), cam.yaw, parked);
 

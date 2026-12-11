@@ -7,7 +7,7 @@ import { createTestScene } from './helpers/engine.mjs';
 import {
   CHAINS, CHAIN_AFTER, COMBO_GAP, HITSTOP_SCALE, MOVES, PROPS, SHAKE, addHitStop, addTrauma, aimYaw, cancelCombo, clipTimeOf,
   createCombo, createHitStop, createShake, damageCrate, durationOf, hitStopDt, impactOf, knockDirection, meleeHits, pressAttack,
-  shoveSpeed, startSlide, stepShake, stepSlide, tickCombo, tossVelocity, windupOf,
+  shoveSpeed, stepShake, tickCombo, tossVelocity, windupOf,
 } from '../src/logic/combat.js';
 import { ACTION_KEYS } from '../src/logic/input.js';
 
@@ -158,25 +158,6 @@ test('a crate takes the three blows of the chain, or one heavy blow, to break', 
   assert.equal(damageCrate(crate, MOVES.kick.power), true);
   assert.equal(damageCrate({ strength: PROPS.crate.hits }, 4), true);
   for (let i = 0, c = { strength: PROPS.crate.hits }; i < 3; i++) assert.equal(damageCrate(c, 1), false, 'three jabs do not');
-});
-
-test('a shoved crate slides about the promised distance and stops, at any frame rate', () => {
-  for (const dt of [1 / 30, 1 / 60, 1 / 144]) {
-    const vel = startSlide({ x: 0, y: 0 }, 0, 1, 1.5);
-    const moved = { x: 0, y: 0 };
-    let z = 0;
-    let n = 0;
-    let going = true;
-    while (going && n++ < 1000) {
-      going = stepSlide(vel, dt, moved);
-      z += moved.y;
-    }
-    assert.ok(n * dt < 1, 'it comes to rest within a second');
-    assert.ok(Math.abs(z - PROPS.crate.slide * 1.5) < 0.03, `slid ${z} at dt ${dt}`);
-    assert.equal(moved.x, 0);
-    assert.equal(vel.x, 0);
-    assert.equal(vel.y, 0);
-  }
 });
 
 test('a struck cone goes forward and up, further for a harder blow', () => {

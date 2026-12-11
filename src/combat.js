@@ -115,7 +115,7 @@ function stepLoose(t) {
  * See the returned object for what the frame step calls, and when.
  */
 export function createCombat({ scene, player, collision, ambient, knocks }) {
-  const targets = createTargets(scene, collision);
+  const targets = createTargets(scene, collision, knocks);
   const people = createPeople(ambient);
   const loose = createLoose(knocks);
   const fx = createHitFx(scene);
@@ -313,7 +313,7 @@ export function createCombat({ scene, player, collision, ambient, knocks }) {
     combo,
     stats,
     fx,
-    /** Circles a walker cannot pass: dummies, targets and whole crates. */
+    /** Circles a walker cannot pass: dummies and targets. (Crates are loose things: src/knocks.js.) */
     blockers: targets.blockers,
     attack,
     release,
