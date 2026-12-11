@@ -75,11 +75,19 @@ There are no other model, image or audio files in the repository.
   goes into the right hand and follows every swing. You carry two besides your fists; a third takes the place of
   the one in hand, which is left where the new one lay. The sword is quick and long (slash, cut); the bat is
   slower, sweeps almost a half circle and sends things much farther (swing, smash); the slingshot looses a pellet
-  that flies a falling arc. Hold the right mouse button (or the 瞄 button) to aim it: the camera comes in over
-  the right shoulder with a crosshair, the view looks freely up and down, the hero turns with it and walks
-  slowly, strafing; the pellet's launch is solved so its arc passes through the point the crosshair is on (a
-  target, a wall, a roof edge, the ground), and the mark turns gold on something that can be struck. A point out
-  of reach (about 20 m over level ground, 10 m up) gets the lob that carries farthest. Without aiming, a shot
+  that flies flat and fast: for its first half second the pull on it is slight (2 m/s²), so within its effective
+  range it keeps to the straight line from the hand to its mark (a tap: 36 m/s, 18 m; fully drawn: 66 m/s, 33 m,
+  0.22 m of drop at 30 m, which the launch takes out), and past that it comes down quickly (22 m/s²). It is drawn
+  as a short bright streak. Hold the attack button to draw the sling, let go to loose: a tap is the least shot,
+  0.9 s is a full draw, and the draw adds speed, range and force. A ring round the crosshair closes as it is
+  drawn (gold when full) and the hero's arm comes back with it. Hold the right mouse button (or the 瞄 button) to
+  aim: the camera comes in over the right shoulder with a crosshair, the view looks freely up and down, the hero
+  turns with it and walks slowly, strafing; the pellet leaves from beside that shoulder and its launch is solved
+  so it passes through the point the crosshair is on (a target, a wall, a roof edge, the ground; with nothing on
+  it, the point 30 m along it). The mark turns gold on something that can be struck, red with a bar when something
+  close by stands between the hand and the point, and four strokes flash round it when a pellet strikes. Letting
+  go of the aim with the sling drawn lets it down without a shot. A point out of reach gets the lob that carries
+  farthest. Without aiming, a shot
   goes the way the camera looks and is aimed for you at a target near dead ahead within 22 m (leading a walking
   pedestrian). Pellets stop at walls, parked vehicles and the ground. A row at the bottom
   of the screen shows what is carried and what is in hand. Taken weapons are put out again after 20 seconds.
@@ -123,9 +131,9 @@ There are no other model, image or audio files in the repository.
 | Look around | drag, or `Q` / `R` (`Q` with a weapon in hand puts it down instead) | drag |
 | Get on the bicycle, into a car or the helicopter (stand next to it), and out again | `E` or `F` | the first button: 骑车 / 上车 / 登机, then 下车 / 离机 |
 | Pick up a weapon lying in reach (the nearer of it and a vehicle wins) | `E` or `F` | the same button: 捡木剑 / 捡球棒 / 捡弹弓 |
-| Attack (on foot; keep clicking to chain: jab, hook, kick with the fists; hold a direction to aim a blow; with the slingshot and not aiming, a quick shot that aims itself) | left click once the mouse is captured, or `J` | 打 button (touch screens only) |
+| Attack (on foot; keep clicking to chain: jab, hook, kick with the fists; hold a direction to aim a blow; with the slingshot: hold to draw, let go to loose, a tap is the quick least shot; not aiming, it aims itself) | left click once the mouse is captured, or `J` | 打 button (touch screens only) |
 | Aim the slingshot (on foot, with it in hand; let go to stop) | hold the right mouse button once the mouse is captured; move the mouse to place the crosshair | hold 瞄 (shown only with the slingshot in hand) and drag it, or drag the view with another finger |
-| Fire where the crosshair is (while aiming) | left click, or `J` | 打 button |
+| Fire where the crosshair is (while aiming) | hold the left button or `J` to draw (about 0.9 s to full), let go to fire; a click is a quick weak shot; let go of the right button first to cancel | hold 打 and lift it; lift 瞄 first to cancel |
 | Fists / first weapon / second weapon | `1` / `2` / `3` | tap its place in the row above the buttons |
 | Put down the weapon in hand | `Q` | 放下 in the same row |
 | Show a combat move (on foot, standing still; press again for the next one; moving cancels) | `G` | 耍一套 button |
@@ -189,10 +197,12 @@ against the same colliders: up onto the helipad from the street, across it and o
 `test/combat.test.mjs` covers the combo chain, who a blow reaches, crates, cones, frozen frames and camera shake, and
 plays every move against the real asset (the striking limb is at full reach when the blow is counted).
 `test/weapons.test.mjs` covers what is carried (two places, one of a kind, swapping, dropping, switching), which
-pickup is offered, how the sword and the bat differ, the pellet's arc against its closed form, what a shot is aimed
+pickup is offered, how the sword and the bat differ, where a quick shot at nothing comes down, what a shot is aimed
 at, and what stops a pellet. `test/aim.test.mjs` covers aiming: when the mode is on, its easing, the shoulder view and
-its limits, the crosshair's ray against targets, walls, tops and the ground, the lob for a point out of reach, and the
-pellet's stepped flight against the closed form.
+its limits, the crosshair's ray against targets, walls, tops and the ground, the charge curve and the draw (tap, hold,
+cancel), the pellet's drop at ranges, that a solved launch passes within 3 cm of its point at 10, 20 and 30 m and
+bows under 8 cm off the straight line within the effective range, leading a walker, the lob for a point out of
+reach, where the pellet leaves from, and when its way to the point is blocked.
 
 ```sh
 node --test 'test/*.test.mjs'
@@ -201,7 +211,8 @@ node scripts/smoke.mjs --chrome /path/to/chrome   # headless boot check: fails o
 # then the weapons: picked up, swung, shot, switched and put down, through the game's own keys
 node scripts/smoke.mjs --chrome /path/to/chrome --eval "$(cat scripts/checks/combat.js)"
 # the same boot, then the slingshot is aimed: over the shoulder, the crosshair put on a dummy, on bare ground near
-# and far, on a wall top and on the sky; each pellet must go where the crosshair was. Then the mouse and 瞄 button
+# and far, on open air 30 m off, on a wall top and on the sky; each pellet must go where the crosshair was, flat.
+# The sling is drawn by holding (ring, full, cancel, harder hit), then through the mouse, J, and the 瞄 and 打 buttons
 node scripts/smoke.mjs --chrome /path/to/chrome --no-crash --query "?seed=1&hour=12&weather=clear" --eval "$(cat scripts/checks/aim.js)"
 # the same boot, then the traffic: wheels roll and steer, the crosshair and a pellet stop at a traffic car, a parked
 # car is driven into one (dented, shoved off its lane, driven back by its driver), another is taken with the mount

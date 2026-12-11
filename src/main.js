@@ -102,6 +102,7 @@ async function main() {
   const sight = { origin: [0, 0, 0], direction: [0, 0, 1] };
   const aimStick = { x: 0, z: 0 };
   let aimScripted = false; // held by a scripted check (see holdAim below)
+  let pelletHits = 0; // how many pellets had struck something when the hit mark was last flashed
   const minimap = createMinimap(document.getElementById('stage'));
   const sky = createSky(scene, world, { sun, fill });
   // The weather and the events are random but seeded: `?seed=7` repeats a run, `?hour=5.5` and `?weather=fog`
@@ -247,9 +248,14 @@ async function main() {
     if (mount.mode === 'foot') jumpPressed = true;
   }
 
-  /** The attack button: a blow, on foot only, aimed where the stick points. */
+  /** The attack button going down: a blow, on foot only, aimed where the stick points; the slingshot begins to draw. */
   function attack() {
     if (mount.mode === 'foot') combat.attack(stickToWorld(input.foot().stick, cam.yaw));
+  }
+
+  /** The attack button let go: the slingshot looses what was drawn. */
+  function attackEnd() {
+    if (mount.mode === 'foot') combat.release(stickToWorld(input.foot().stick, cam.yaw));
   }
 
   /** Keys 1, 2, 3 (`n` 0, 1, 2), or `n` < 0 for "the next one" (the touch button). */
@@ -296,6 +302,7 @@ async function main() {
       if (action === 'weather') changeWeather();
       if (action === 'time') fastForward();
     },
+    onActionEnd: (action) => (action === 'attack' ? attackEnd() : combat.cancelDraw()),
     aimEl: document.getElementById('btn-aim'),
     onOrbit: (dx, dy) => (aim.on ? orbitAim(cam, aim, dx, dy) : orbitCamera(cam, dx, dy)),
   });
@@ -303,12 +310,12 @@ async function main() {
   ui.onPhoto(nextFilter);
   ui.onFlourish(showMove);
   ui.onJump(jump);
-  ui.onAttack(attack);
+  ui.onAttack(attack, attackEnd);
   ui.onSlot(selectWeapon);
   ui.onDrop(dropWeapon);
   // The first time the mouse is captured, say what a click does from now on.
   document.addEventListener('pointerlockchange', () => {
-    if (document.pointerLockElement === host) ui.say('左键出拳，连点连招（也可以按 J）· 地上发光的武器按 E 捡，拿着弹弓按住右键瞄准 · 道场有木人和靶子，街上有木箱和路锥', 8);
+    if (document.pointerLockElement === host) ui.say('左键出拳，连点连招（也可以按 J）· 地上发光的武器按 E 捡，拿着弹弓按住右键瞄准、按住左键蓄力松开射出 · 道场有木人和靶子，街上有木箱和路锥', 8);
   }, { once: true });
   ui.onWeather(changeWeather);
   ui.onTime(fastForward);
@@ -424,7 +431,12 @@ async function main() {
       }
     }
     combat.setAim(aim.on ? sight : null);
-    ui.setCrosshair(aim.on, aim.on && combat.aimed.kind === 'target');
+    ui.setCrosshair(aim.on, aim.on && combat.aimed.kind === 'target' && !combat.blocked, combat.blocked);
+    ui.setCharge(combat.draw.on ? combat.charge : -1);
+    if (combat.stats.pelletHits !== pelletHits) {
+      pelletHits = combat.stats.pelletHits;
+      ui.hitMark();
+    }
     combat.shakeCamera(camEntity);
     // Shadows stay centred on the ground under an aircraft, and the haze opens up with height.
     const groundY = mode === 'heli' ? heli.surface.floor : player.y;
@@ -501,7 +513,13 @@ async function main() {
     nextFilter,
     showMove,
     combat,
-    attack,
+    /** Scripted checks: the attack button pressed and let go at once (a tap). */
+    attack: () => {
+      attack();
+      attackEnd();
+    },
+    /** Scripted checks: hold (true) or let go of (false) the attack button. */
+    holdAttack: (on) => (on ? attack() : attackEnd()),
     aim,
     sight,
     camera,

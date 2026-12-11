@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  AIM, aimCarry, aimEase, aimFov, aimMove, aimView, aimWanted, castAim, createAim, lobElevation, mixViews, orbitAim,
-  rayCollider, rayGround, rayPast, sightDirection, stepAim,
+  AIM, MUZZLE, aimCarry, aimEase, aimFov, aimMove, aimView, aimWanted, castAim, createAim, mixViews, muzzlePoint, orbitAim,
+  rayCollider, rayGround, rayPast, sightDirection, stepAim, wayBlocked,
 } from '../src/logic/aim.js';
-import { WEAPONS, carry, launchVelocity, passHeight, solidAt } from '../src/logic/weapons.js';
+import {
+  MAX_LOB, WEAPONS, cancelDraw, carry, chargeOf, createDraw, drawCharge, dropAt, flightOf, flyPellet, launchVelocity, lobElevation,
+  passHeight, releaseDraw, shotOf, solidAt, solveLaunch, startDraw, stepDraw,
+} from '../src/logic/weapons.js';
 
 const near = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) <= eps, `${a} is not within ${eps} of ${b}`);
 
@@ -96,6 +99,11 @@ test('aiming: walking is slower, and the arm holds the weapon up along the sight
   const level = aimCarry(0);
   assert.ok(level.dir[2] > 0.9 && level.dir[1] > -0.1, 'out in front, not hanging');
   assert.ok(aimCarry(0.8).dir[1] > level.dir[1] && aimCarry(-0.6).dir[1] < level.dir[1], 'it follows the sight up and down');
+  // Drawing the sling brings the arm back: bent more, the further it is drawn.
+  const half = aimCarry(0, 0.5);
+  const drawn = aimCarry(0, 1);
+  assert.ok(level.straight > half.straight && half.straight > drawn.straight && drawn.straight > 0.4);
+  assert.ok(drawn.dir[2] > 0.9, 'still along the sight');
 });
 
 test('the ray is followed from past the hero, not from the camera behind them', () => {
@@ -178,41 +186,276 @@ test('the crosshair picks the first thing on its ray: target, wall or ground', (
   assert.equal(hit.kind, 'none');
 });
 
-test('out of reach: the lob that carries farthest, but never flatter than the crosshair looks', () => {
-  const { speed, gravity } = WEAPONS.sling.ranged;
-  // Level ground: 45 degrees, and no other elevation carries farther.
-  const flat = lobElevation(0, speed, gravity, 0);
-  near(flat, Math.PI / 4, 1e-9);
-  // From a height: flatter than 45, and it is the best of its neighbours.
-  const down = lobElevation(-0.2, speed, gravity, -6);
-  assert.ok(down < Math.PI / 4 && down > 0.5);
-  for (const off of [-0.05, 0.05]) assert.ok(carry(speed, down, gravity, 6) >= carry(speed, down + off, gravity, 6));
-  // Up at something too high: capped, unless the crosshair itself looks steeper.
-  assert.equal(lobElevation(0.2, speed, gravity, 30), AIM.maxLob);
-  assert.equal(lobElevation(1.1, speed, gravity, 30), 1.1);
-  assert.equal(lobElevation(1.1, speed, gravity, 0), 1.1, 'a shot at the sky leaves along the crosshair');
-  const v = launchVelocity(0.3, lobElevation(0, speed, gravity, 0), speed, [0, 0, 0]);
-  near(Math.hypot(...v), speed, 1e-9);
+// --- the flight ----------------------------------------------------------------------------------
+
+const R = WEAPONS.sling.ranged;
+const DEG = Math.PI / 180;
+
+/** The pellet's path stepped as the engine steps it: [x, y, z] every 1/60 s until `until(p)` or 4 s. */
+function path(origin, velocity, until) {
+  const p = [...origin];
+  const v = [...velocity];
+  const out = [[...p]];
+  const dt = 1 / 60;
+  for (let t = 0; t < 4; t += dt) {
+    const f = flightOf(t, R);
+    v[1] -= f.gravity * dt;
+    const damp = 1 / (1 + f.drag * dt);
+    for (let i = 0; i < 3; i++) {
+      v[i] *= damp;
+      p[i] += v[i] * dt;
+    }
+    out.push([...p]);
+    if (until(p)) break;
+  }
+  return out;
+}
+
+/** The nearest the polyline `pts` comes to point `q` (m). */
+function nearest(pts, q) {
+  let best = Infinity;
+  for (let k = 1; k < pts.length; k++) {
+    const a = pts[k - 1];
+    const d = [0, 1, 2].map((i) => pts[k][i] - a[i]);
+    const f = Math.max(0, Math.min(1, [0, 1, 2].reduce((sum, i) => sum + (q[i] - a[i]) * d[i], 0) / (d[0] ** 2 + d[1] ** 2 + d[2] ** 2)));
+    best = Math.min(best, Math.hypot(...[0, 1, 2].map((i) => a[i] + d[i] * f - q[i])));
+  }
+  return best;
+}
+
+test('the charge: a tap is the least shot, holding draws it full in under a second', () => {
+  assert.equal(chargeOf(0), 0);
+  assert.equal(chargeOf(R.tap), 0, 'a tap');
+  assert.equal(chargeOf(R.full), 1);
+  assert.equal(chargeOf(5), 1, 'held on: it stays full');
+  assert.ok(R.full >= 0.8 && R.full <= 1 && R.tap < 0.2);
+  let last = 0;
+  for (let t = R.tap; t <= R.full + 1e-9; t += 0.02) {
+    const c = chargeOf(t);
+    assert.ok(c >= last && c <= 1, `rising at ${t}`);
+    last = c;
+  }
+  assert.ok(chargeOf((R.tap + R.full) / 2) > 0.6, 'most of it comes early: half the time is well over half the draw');
+  // What the charge buys: speed, reach and what it lands with.
+  const tap = shotOf(0);
+  const half = shotOf(0.5);
+  const full = shotOf(1);
+  assert.deepEqual([tap.speed, full.speed], R.speed);
+  assert.deepEqual([tap.power, full.power], R.power);
+  assert.ok(tap.speed < half.speed && half.speed < full.speed);
+  assert.ok(tap.power < half.power && half.power < full.power && full.power >= 2 * tap.power);
+  assert.ok(tap.reach >= 15 && full.reach >= 30 && full.reach > 1.7 * tap.reach, `effective range ${tap.reach} .. ${full.reach} m`);
+  assert.deepEqual(shotOf(7), shotOf(1));
+  assert.deepEqual(shotOf(-1), shotOf(0));
 });
 
-test('a pellet stepped as the engine steps it passes under the point the closed form aims at', () => {
-  const { speed, gravity } = WEAPONS.sling.ranged;
+test('the draw: press starts it, release looses with the charge held, a tap is the least, cancel looses nothing', () => {
+  const d = createDraw();
+  assert.equal(releaseDraw(d), -1, 'nothing drawn: nothing to loose');
+  assert.equal(drawCharge(d), 0);
+  // A tap: down and up within a few frames.
+  assert.equal(startDraw(d), true);
+  assert.equal(startDraw(d), false, 'already drawing');
+  for (let i = 0; i < 4; i++) stepDraw(d, 1 / 60);
+  assert.equal(releaseDraw(d), 0);
+  assert.equal(d.on, false);
+  // Held half a second: most of the way; held a second: full.
+  startDraw(d);
+  for (let i = 0; i < 30; i++) stepDraw(d, 1 / 60);
+  const half = drawCharge(d);
+  assert.ok(half > 0.5 && half < 1);
+  assert.equal(releaseDraw(d), half);
+  startDraw(d);
+  for (let i = 0; i < 60; i++) stepDraw(d, 1 / 60);
+  assert.equal(releaseDraw(d), 1);
+  // Each draw starts from nothing.
+  startDraw(d);
+  assert.equal(drawCharge(d), 0);
+  for (let i = 0; i < 40; i++) stepDraw(d, 1 / 60);
+  // Cancelled (the aim button let go, the weapon changed): the release that follows looses nothing.
+  assert.equal(cancelDraw(d), true);
+  assert.equal(d.on, false);
+  assert.equal(releaseDraw(d), -1);
+  assert.equal(cancelDraw(d), false);
+  // Time does not pass for a sling that is not drawn.
+  stepDraw(d, 1);
+  assert.equal(d.t, 0);
+});
+
+test('flat and fast: the drop within the effective range is small, beyond it the pellet comes down', () => {
+  const tap = shotOf(0);
+  const full = shotOf(1);
+  // Fully drawn: under 0.3 m at 30 m, a hand's width at 20 m.
+  assert.ok(dropAt(10, full.speed, R) < 0.04);
+  assert.ok(dropAt(20, full.speed, R) < 0.12);
+  assert.ok(dropAt(30, full.speed, R) < 0.3, `${dropAt(30, full.speed, R)} m at 30 m`);
+  // A tap: as flat over its own, shorter, range.
+  assert.ok(dropAt(10, tap.speed, R) < 0.1);
+  assert.ok(dropAt(tap.reach - 0.5, tap.speed, R) < 0.3);
+  // Whatever the draw, the flat flight ends with a quarter of a metre lost.
+  for (const c of [0, 0.3, 0.7, 1]) {
+    const s = shotOf(c);
+    const d = dropAt(s.reach - 0.5, s.speed, R);
+    assert.ok(d > 0.15 && d < 0.3, `charge ${c}: ${d} m at ${s.reach} m`);
+  }
+  // Beyond it: it visibly drops, and soon is down.
+  assert.ok(dropAt(tap.reach + 12, tap.speed, R) > 1.5);
+  assert.ok(dropAt(full.reach + 17, full.speed, R) > 1.2);
+  assert.ok(dropAt(full.reach + 27, full.speed, R) > 3);
+  const level = carry(full.speed, 0, R, -1.4);
+  assert.ok(level > full.reach && level < 60, `shot level from the hand it is down ${level} m off`);
+  assert.ok(carry(tap.speed, 0, R, -1.4) < level - 15, 'a tap comes down much sooner');
+  // The pull and the drag by age.
+  assert.deepEqual(flightOf(0, R), { gravity: R.flatGravity, drag: R.drag });
+  assert.deepEqual(flightOf(R.flat, R), { gravity: R.gravity, drag: R.lateDrag });
+  assert.ok(R.gravity > 5 * R.flatGravity);
+  // A finer step changes the drop by millimetres: the flight does not hang on the frame rate.
+  assert.ok(Math.abs(dropAt(30, full.speed, R, 1 / 240) - dropAt(30, full.speed, R)) < 0.02);
+});
+
+test('where the crosshair points: the pellet passes within a few centimetres of the point at 10, 20 and 30 m', () => {
+  const origin = muzzlePoint(4, 0.5, -3, 0.6);
+  for (const charge of [0, 0.5, 1]) {
+    const { speed, reach } = shotOf(charge);
+    for (const range of [10, 20, 30]) {
+      for (const [side, height] of [[0, 1.2], [0.4, 0.1], [-0.3, 4.5]]) {
+        const yaw = 0.6 + side / range;
+        const point = [4 + Math.sin(yaw) * range, 0.5 + height, -3 + Math.cos(yaw) * range];
+        const sol = solveLaunch(origin, point, speed, R);
+        assert.ok(sol.inReach, `charge ${charge}: ${range} m is in reach`);
+        near(Math.hypot(...sol.velocity), speed, 1e-9);
+        const pts = path(origin, sol.velocity, (p) => Math.hypot(p[0] - origin[0], p[2] - origin[2]) > range + 2);
+        const miss = nearest(pts, point);
+        assert.ok(miss < 0.03, `charge ${charge}, ${range} m, ${height} m up: passes ${miss} m from the point`);
+        // Within the effective range the whole flight keeps to the straight line from the hand to the point.
+        if (range > reach) continue;
+        const d = [0, 1, 2].map((i) => point[i] - origin[i]);
+        const len = Math.hypot(...d);
+        let sag = 0;
+        for (const p of pts) {
+          const f = ((p[0] - origin[0]) * d[0] + (p[1] - origin[1]) * d[1] + (p[2] - origin[2]) * d[2]) / (len * len);
+          if (f < 0 || f > 1) continue;
+          sag = Math.max(sag, Math.hypot(...[0, 1, 2].map((i) => origin[i] + d[i] * f - p[i])));
+        }
+        assert.ok(sag < 0.08, `charge ${charge}, ${range} m: the flight bows ${sag} m off the line`);
+        assert.ok(sol.time < 0.62, `and takes ${sol.time} s`);
+      }
+    }
+  }
+  // Straight up or down: nothing to correct along.
+  const up = solveLaunch([0, 1, 0], [0, 9, 0.1], 40, R);
+  assert.ok(up.inReach && up.velocity[1] > 39.9);
+});
+
+test('a moving target is led by its own velocity over the time of the flight', () => {
+  const { speed } = shotOf(0);
+  const origin = [0, 1.2, 0];
+  const still = solveLaunch(origin, [0, 1, 15], speed, R);
+  const led = solveLaunch(origin, [0, 1, 15], speed, R, undefined, [1.5, 0, 0]);
+  assert.ok(led.inReach && led.velocity[0] > 0 && Math.abs(still.velocity[0]) < 1e-9);
+  // Where the pellet is when it has gone 15 m is where the walker is by then.
+  const pts = path(origin, led.velocity, (p) => p[2] >= 15);
+  near(pts[pts.length - 1][0], 1.5 * led.time, 0.06);
+});
+
+test('out of reach: the lob that carries farthest, but never flatter than the crosshair looks', () => {
+  for (const charge of [0, 1]) {
+    const { speed } = shotOf(charge);
+    // Too far for any launch: not in reach.
+    assert.equal(solveLaunch([0, 1.4, 0], [0, 0, 140], speed, R).inReach, false);
+    // The lob is the best of its neighbours, and carries well past the flat range.
+    const lob = lobElevation(0, speed, R, -1.4);
+    assert.ok(lob > 8 * DEG && lob <= MAX_LOB);
+    const far = carry(speed, lob, R, -1.4);
+    for (const off of [-4 * DEG, 4 * DEG]) assert.ok(far >= carry(speed, lob + off, R, -1.4));
+    assert.ok(far > carry(speed, 0, R, -1.4) + 10);
+    // The crosshair looking steeper wins: a shot at the sky leaves along the crosshair.
+    assert.equal(lobElevation(1.1, speed, R, 0), 1.1);
+    assert.equal(lobElevation(1.1, speed, R, 30), 1.1);
+    const v = launchVelocity(0.3, lob, speed, [0, 0, 0]);
+    near(Math.hypot(...v), speed, 1e-9);
+  }
+  // Up at something no lob reaches: capped.
+  assert.equal(lobElevation(0.2, 36, R, 400), MAX_LOB);
+});
+
+test('the flight is stepped as the engine steps it; passHeight says how far over or under a point it passes', () => {
+  const { speed } = shotOf(1);
   const origin = [1, 1.2, -2];
   const yaw = 0.4;
-  for (const range of [6, 12, 18]) {
-    // The closed form for level ground: the low arc that carries `range`.
-    const elevation = 0.5 * Math.asin((gravity * range) / (speed * speed));
-    const v = launchVelocity(yaw, elevation, speed, [0, 0, 0]);
+  for (const range of [6, 12, 24]) {
     const target = [origin[0] + Math.sin(yaw) * range, origin[1], origin[2] + Math.cos(yaw) * range];
-    near(passHeight(origin, v, target, gravity, 0, 1e-4), 0, 0.005);
-    const stepped = passHeight(origin, v, target, gravity, 0, 1 / 60);
-    const dragged = passHeight(origin, v, target, gravity, 0.02, 1 / 60);
-    assert.ok(stepped < -0.01 && dragged < stepped, `short at ${range} m: ${stepped}, ${dragged} with drag`);
-    // Raising the point aimed at by the miss brings it back: what src/weapons.js does.
-    const up = Math.atan2(-dragged, range);
-    const v2 = launchVelocity(yaw, elevation + up, speed, [0, 0, 0]);
-    assert.ok(Math.abs(passHeight(origin, v2, target, gravity, 0.02, 1 / 60)) < Math.abs(dragged) / 2);
+    const v = launchVelocity(yaw, 0, speed, [0, 0, 0]);
+    // A level shot passes under a level point by exactly its drop there.
+    near(passHeight(origin, v, target, R), -dropAt(range, speed, R), 1e-9);
+    // And where the stepped path crosses that distance is the same height.
+    const pts = path(origin, v, (p) => Math.hypot(p[0] - origin[0], p[2] - origin[2]) >= range);
+    const [a, b] = pts.slice(-2);
+    const da = Math.hypot(a[0] - origin[0], a[2] - origin[2]);
+    const db = Math.hypot(b[0] - origin[0], b[2] - origin[2]);
+    near(a[1] + (b[1] - a[1]) * ((range - da) / (db - da)) - target[1], passHeight(origin, v, target, R), 1e-6);
   }
-  assert.ok(Number.isNaN(passHeight(origin, launchVelocity(yaw, 0.1, speed, [0, 0, 0]), [1 + Math.sin(yaw) * 80, 1.2, -2 + Math.cos(yaw) * 80], gravity, 0.02)));
-  assert.equal(passHeight(origin, [0, speed, 0], [1, 8, -2], gravity, 0.02), 0, 'straight overhead: nothing to correct along');
+  assert.ok(Number.isNaN(passHeight(origin, launchVelocity(yaw, 0.02, speed, [0, 0, 0]), [1 + Math.sin(yaw) * 150, 1.2, -2 + Math.cos(yaw) * 150], R)));
+  assert.equal(passHeight(origin, [0, speed, 0], [1, 8, -2], R), 0, 'straight overhead: nothing to correct along');
+  // flyPellet stops at the floor on the way down, not on the way up.
+  const f = flyPellet(20, 8, R, { floor: 0 });
+  assert.equal(f.reached, 'floor');
+  assert.ok(f.along > 5 && f.time > 0.5);
+});
+
+test('the pellet leaves from beside the shoulder on the camera side, close to the crosshair ray', () => {
+  for (const yaw of [0, 1.3, -2.2]) {
+    const m = muzzlePoint(3, 1, -4, yaw);
+    const rx = m[0] - 3;
+    const rz = m[2] + 4;
+    near(rx * Math.sin(yaw) + rz * Math.cos(yaw), MUZZLE.ahead, 1e-9);
+    near(rx * -Math.cos(yaw) + rz * Math.sin(yaw), MUZZLE.right, 1e-9);
+    near(m[1], 1 + MUZZLE.up, 1e-9);
+    // The crosshair ray at the hero is AIM.shoulder to the right and AIM.height up: the muzzle is within 0.7 m of it.
+    const view = aimView(3, 1, -4, yaw, 0);
+    const dir = sightDirection(yaw, 0);
+    const t = (m[0] - view.position[0]) * dir[0] + (m[1] - view.position[1]) * dir[1] + (m[2] - view.position[2]) * dir[2];
+    const off = Math.hypot(...[0, 1, 2].map((i) => view.position[i] + dir[i] * t - m[i]));
+    assert.ok(off < 0.7, `${off} m from the ray`);
+  }
+  assert.ok(MUZZLE.right > 0.3 && MUZZLE.right <= AIM.shoulder, 'on the camera side of the body, not past the camera');
+});
+
+test('the way from the hand to the point aimed at: clear, or blocked by what stands beside the hero', () => {
+  const flat = () => 0;
+  const muzzle = muzzlePoint(0, 0, 0, 0);
+  const dummy = { x: 0.6, y: 0, z: 14, r: 0.4, live: true, hitHeight: 1.5 };
+  const scene = { targets: [dummy], solids: [[]], groundAt: flat };
+  // The crosshair ray from behind the right shoulder, on the dummy.
+  const view = aimView(0, 0, 0, 0, 0);
+  const eye = view.position;
+  const to = [dummy.x - eye[0], 1.5 - eye[1], dummy.z - eye[2]];
+  const dir = to.map((v) => v / Math.hypot(...to));
+  const aimed = castAim(eye, dir, { ...scene, from: rayPast(eye, dir, 0, 1.2, 0) });
+  assert.equal(aimed.kind, 'target');
+  assert.equal(wayBlocked(muzzle, aimed, scene), null, 'open ground: clear');
+  // A post 1.2 m ahead, left of the crosshair ray but on the line from the hand: blocked, and it says by what.
+  const mid = [0, 1, 2].map((i) => muzzle[i] + (aimed.point[i] - muzzle[i]) * 0.1);
+  const post = { kind: 'circle', x: mid[0], z: mid[2], r: 0.08, top: 3 };
+  const withPost = { ...scene, solids: [[post]] };
+  assert.equal(castAim(eye, dir, { ...withPost, from: rayPast(eye, dir, 0, 1.2, 0) }).kind, 'target', 'the crosshair sees past it');
+  const stop = wayBlocked(muzzle, aimed, withPost);
+  assert.ok(stop && stop.kind === 'solid' && stop.distance < 2);
+  // A low thing the pellet clears is no block.
+  assert.equal(wayBlocked(muzzle, aimed, { ...scene, solids: [[{ ...post, top: 1 }]] }), null);
+  // Another target in the way is one; the target aimed at, met from the side, is not.
+  const other = { x: mid[0], y: 0, z: mid[2], r: 0.3, live: true, hitHeight: 1.5 };
+  const both = { ...scene, targets: [dummy, other] };
+  assert.equal(wayBlocked(muzzle, aimed, both).index, 1);
+  // Aimed at the ground: the ground itself at the far end is not in the way, a rise before it is.
+  const down = sightDirection(0, -0.2);
+  const ground = castAim(eye, down, { targets: [], solids: [[]], groundAt: flat, from: 3 });
+  assert.equal(ground.kind, 'ground');
+  assert.equal(wayBlocked(muzzle, ground, { targets: [], solids: [[]], groundAt: flat }), null);
+  const bank = (x, z) => (z > 3 && z < 4 ? 3 : 0);
+  assert.equal(wayBlocked(muzzle, ground, { targets: [], solids: [[]], groundAt: bank }).kind, 'ground');
+  // Nothing on the crosshair (the far point): clear unless something stands on the way there.
+  const sky = castAim(eye, sightDirection(0, 0.5), { targets: [], solids: [[]], groundAt: flat, from: 3 });
+  assert.equal(sky.kind, 'none');
+  assert.equal(wayBlocked(muzzle, sky, { targets: [], solids: [[]], groundAt: flat }), null);
 });

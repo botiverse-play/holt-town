@@ -11,9 +11,11 @@ import {
   CHAINS, MOVES, PROPS, addHitStop, addTrauma, aimYaw, cancelCombo, createCombo, createHitStop, createShake, hitStopDt,
   impactOf, knockDirection, meleeHits, pressAttack, shoveSpeed, stepShake, tickCombo,
 } from './logic/combat.js';
-import { castAim, rayPast } from './logic/aim.js';
+import { castAim, muzzlePoint, rayPast, wayBlocked } from './logic/aim.js';
 import { PROP_KINDS, standHeight } from './logic/layout.js';
-import { WEAPONS, chainOf, looseKick, shotTarget } from './logic/weapons.js';
+import {
+  WEAPONS, cancelDraw, chainOf, createDraw, drawCharge, heldWeapon, looseKick, releaseDraw, shotTarget, startDraw, stepDraw,
+} from './logic/weapons.js';
 
 const FLASH_TIME = 0.13;
 /** A struck pedestrian reels for this long, then hurries off for this long (s). */
@@ -132,7 +134,7 @@ export function createCombat({ scene, player, collision, ambient, knocks }) {
   const dir = { x: 0, z: 0 };
   const point = [0, 0, 0];
   const offset = [0, 0, 0];
-  const stats = { blows: 0, hits: 0, last: null, aimed: null };
+  const stats = { blows: 0, hits: 0, last: null, aimed: null, charge: 0, pelletHits: 0 };
   const kick = [0, 0, 0];
   const SLING = WEAPONS.sling.ranged;
   let realDt = 0;
@@ -142,12 +144,29 @@ export function createCombat({ scene, player, collision, ambient, knocks }) {
   let parked = null;
   const aimed = { kind: 'none', index: -1, distance: 0, point: [0, 0, 0] };
   const castOptions = { targets: list, solids: [collision.colliders, null], groundAt: standHeight, from: 0 };
+  const muzzle = [0, 0, 0];
+  // The sling being drawn: the attack button is held with it in hand. `loosed` is the charge of the shot on its way out.
+  const draw = createDraw();
+  let loosed = 0;
+  let blocked = false;
 
-  /** What the crosshair is on right now: see castAim. The same solids a pellet meets, and the same targets. */
+  /**
+   * What the crosshair is on right now: see castAim. The same solids a pellet meets, and the same targets.
+   * And whether the pellet's own way there, from beside the shoulder, is clear (`blocked`).
+   */
   function castSight() {
     castOptions.solids[1] = parked;
     castOptions.from = rayPast(sight.origin, sight.direction, player.x, player.y + 1.2, player.z);
-    return castAim(sight.origin, sight.direction, castOptions, aimed);
+    castAim(sight.origin, sight.direction, castOptions, aimed);
+    muzzlePoint(player.x, player.y, player.z, Math.atan2(sight.direction[0], sight.direction[2]), muzzle);
+    blocked = wayBlocked(muzzle, aimed, castOptions) !== null;
+    return aimed;
+  }
+
+  /** The ranged weapon in hand ({ speed, ... } of WEAPONS), or null. */
+  function rangedHeld() {
+    const id = heldWeapon(weapons.inventory);
+    return id ? WEAPONS[id].ranged || null : null;
   }
 
   /** The combo the attack button runs now: the fists', or that of the weapon in hand. */
@@ -175,14 +194,30 @@ export function createCombat({ scene, player, collision, ambient, knocks }) {
   }
 
   /**
-   * The attack button, on foot. `move` is the world-space stick ({ x, z }), so a blow can be aimed.
-   * Returns true if a move started or was queued behind the one in progress.
+   * The attack button going down, on foot. `move` is the world-space stick ({ x, z }), so a blow can be
+   * aimed. With a ranged weapon in hand it begins to draw, and the shot leaves when the button is let go
+   * (`release`). Returns true if a move started, was queued behind the one in progress, or a draw began.
    */
   function attack(move) {
     if (!player.grounded || player.windup > 0) return false;
+    if (rangedHeld()) return startDraw(draw);
     const id = pressAttack(combo, chain());
     if (id) begin(id, move);
     return true;
+  }
+
+  /**
+   * The attack button let go: what was drawn is loosed, with the charge it had (a tap: the least).
+   * Returns the charge (0..1), or -1 if nothing was drawn.
+   */
+  function release(move) {
+    const charge = releaseDraw(draw);
+    if (charge < 0) return -1;
+    if (!rangedHeld() || !player.grounded) return -1;
+    loosed = charge;
+    const id = pressAttack(combo, chain());
+    if (id) begin(id, move);
+    return charge;
   }
 
   /** Something was struck at `point`, the blow going along (dx, dz). Returns what it did. */
@@ -210,9 +245,10 @@ export function createCombat({ scene, player, collision, ambient, knocks }) {
     stats.blows++;
     if (move.ranged) {
       // Aimed: at the point the crosshair is on as the pellet leaves. Not aimed: the quick shot that aims itself.
-      if (sight) weapons.fireAt(castSight().point, sight.direction);
-      else weapons.fire(player.yaw, list);
+      if (sight) weapons.fireAt(castSight().point, sight.direction, loosed);
+      else weapons.fire(player.yaw, list, loosed);
       stats.aimed = sight ? aimed.kind : null;
+      stats.charge = loosed;
       return;
     }
     const n = meleeHits(player.x, player.y, player.z, player.yaw, move, list, reached);
@@ -233,7 +269,7 @@ export function createCombat({ scene, player, collision, ambient, knocks }) {
   }
 
   /** A pellet came down: on `list[index]`, or (-1) on a wall or the ground. */
-  function pelletLanded(index, at, velocity) {
+  function pelletLanded(index, at, velocity, power) {
     const speed = Math.hypot(velocity[0], velocity[2]) || 1;
     const dx = velocity[0] / speed;
     const dz = velocity[2] / speed;
@@ -241,13 +277,15 @@ export function createCombat({ scene, player, collision, ambient, knocks }) {
       fx.burst('stone', at, -dx, -dz, 0.2);
       return;
     }
-    land(list[index], dx, dz, SLING.power, at);
-    addTrauma(shake, 0.12);
+    land(list[index], dx, dz, power, at);
+    addTrauma(shake, 0.08 + 0.05 * power);
+    stats.pelletHits++;
   }
 
   /** What is in hand changed: whatever blow was under way is dropped, and the chain starts over. */
   function rearm(did) {
     if (!did) return did;
+    cancelDraw(draw);
     cancelCombo(combo);
     endPlayerStrike(player);
     return did;
@@ -278,6 +316,20 @@ export function createCombat({ scene, player, collision, ambient, knocks }) {
     /** Circles a walker cannot pass: dummies, targets and whole crates. */
     blockers: targets.blockers,
     attack,
+    release,
+    /** Let the sling down without loosing (the window lost the keys). */
+    cancelDraw: () => cancelDraw(draw),
+    /** The sling being drawn: { on, charge 0..1 }, read every frame for the mark by the crosshair. */
+    get draw() {
+      return draw;
+    },
+    get charge() {
+      return drawCharge(draw);
+    },
+    /** While aiming: something stands between the hand and what the crosshair is on. */
+    get blocked() {
+      return sight !== null && blocked;
+    },
     /** E on a weapon lying in reach: returns its id, or null. */
     take: () => rearm(weapons.take()),
     /** Keys 1, 2, 3 (`n` 0, 1, 2): the fists, or a carried weapon. */
@@ -295,6 +347,8 @@ export function createCombat({ scene, player, collision, ambient, knocks }) {
      * and read every frame), or null when it is not: then a shot is the quick one that aims itself.
      */
     setAim(ray) {
+      // Letting go of the aim with the sling drawn lets it down: no shot.
+      if (sight && !ray) cancelDraw(draw);
       sight = ray;
     },
     /** What the crosshair is on ({ kind, index into `list`, distance, point }), or null when not aiming. */
@@ -318,6 +372,8 @@ export function createCombat({ scene, player, collision, ambient, knocks }) {
         cancelCombo(combo);
         endPlayerStrike(player);
       }
+      if (draw.on && (!onFoot || !rangedHeld())) cancelDraw(draw);
+      stepDraw(draw, dt);
       weapons.show(onFoot);
       tickCombo(combo, dt, chain(), events);
       for (const p of people) stepPerson(p, dt);
@@ -330,7 +386,9 @@ export function createCombat({ scene, player, collision, ambient, knocks }) {
       if (onFoot) nudgeCones();
       targets.update(dt, player);
       if (sight) castSight();
-      weapons.aim(sight ? Math.asin(Math.max(-1, Math.min(1, sight.direction[1]))) : null);
+      // The arm is up along the sight while aiming, and level while a quick shot is drawn; it comes back with the draw.
+      const pull = drawCharge(draw);
+      weapons.aim(sight ? Math.asin(Math.max(-1, Math.min(1, sight.direction[1]))) : draw.on ? 0 : null, draw.on ? 0.25 + 0.75 * pull : 0);
       weapons.update(dt, list, solids, pelletLanded);
     },
     /** After the follow camera has been placed: knock it about for a moment after a hit. */

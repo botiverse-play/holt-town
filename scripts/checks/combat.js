@@ -159,7 +159,7 @@
   out.sling = { slots: w.inventory.slots.join(), held: w.held, left: w.pickups.filter((p) => !p.site && p.live).map((p) => p.id).join() };
   expect(w.held === 'sling' && out.sling.slots === 'sling,bat' && out.sling.left === 'sword', `the sling replaces the sword, which is left on the ground (${out.sling.slots}; ${out.sling.left})`);
 
-  // The slingshot: a pellet with a falling arc that finds the dummy 7 m away, and a miss that comes down.
+  // The slingshot, not aimed and tapped: a pellet that flies flat to the dummy 7 m away, and a miss that comes down.
   face(dummy, 7);
   h.cam.yaw = Math.PI;
   const landed = w.stats.landed;
@@ -178,12 +178,12 @@
   });
   Object.assign(out.sling, { shots: w.stats.shots, landed: w.stats.landed - landed, rise: +(apex - start).toFixed(2), frames: flight, rocked: +rock.toFixed(2) });
   expect(w.stats.shots === 1 && w.stats.landed === landed + 1 && rock > 0.03, `a pellet strikes the dummy it was aimed at (${JSON.stringify(out.sling)})`);
-  expect(apex - start > 0.05 && flight > 10, `it flies an arc: up ${apex - start} m over ${flight} frames`);
+  expect(apex - start < 0.15 && flight >= 6 && flight < 20, `it flies flat and fast: up ${apex - start} m over ${flight} frames`);
   // Away from everything: it leaves upward, comes down and is gone.
   h.placePlayer(-7, 15);
   run(3);
   const p0 = [h.player.x, h.player.z];
-  // A heading with 14 m of open ground and nothing to aim at.
+  // A heading with 14 m of open ground and nothing to aim at (the pellet may meet a wall farther on).
   const open = (yaw) => {
     for (let d = 0.5; d <= 14; d += 0.5) if (h.collision.blocked(p0[0] + Math.sin(yaw) * d, p0[1] + Math.cos(yaw) * d, 0.3)) return false;
     return !c.list.some((t) => {
@@ -204,7 +204,7 @@
     down = Math.min(down, w.pellets.pool.velocities[1]);
   });
   out.sling.carry = +far.toFixed(1);
-  expect(w.stats.shots === 2 && w.pellets.activeCount === 0 && far > 8 && far < 18 && down < -4, `a shot at nothing falls to earth (${far} m, ${down} m/s)`);
+  expect(w.stats.shots === 2 && w.pellets.activeCount === 0 && far > 8 && far < 45, `a shot at nothing flies off, meets the ground or a wall, and is gone (${far} m, ${down} m/s)`);
 
   // Q puts down what is in hand; it lies there to be picked up again.
   h.placePlayer(-24, 43);

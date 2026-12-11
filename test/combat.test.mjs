@@ -262,6 +262,11 @@ test('the moves against the real asset: each is a window of a clip in which the 
       if (Math.abs(t - windupOf(move)) <= DT / 2) zHit = z;
     }
     assert.ok(Math.abs(hero.animator.currentTime - move.to) < 0.05, `${id}: the clip ran at the move's speed`);
+    // A ranged move is only the letting go (the draw is the held button): nothing is driven forward.
+    if (move.ranged) {
+      assert.ok(windupOf(move) < DT, `${id}: the pellet leaves on the frame the button is let go`);
+      continue;
+    }
     assert.ok(zHit > z0 + 0.12, `${id}: the limb has driven ${(zHit - z0).toFixed(2)} m forward when the blow lands`);
     assert.ok(zHit > zMax - 0.06, `${id}: the blow lands at full reach (${zHit.toFixed(2)} of ${zMax.toFixed(2)})`);
   }

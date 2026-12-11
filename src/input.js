@@ -6,7 +6,7 @@ import { ACTION_KEYS, footInput, keysToFlight, keysToHandbrake, keysToStick, mer
 
 const STICK_RADIUS = 52;
 
-export function createInput({ host, stickEl, knobEl, liftUpEl, liftDownEl, handbrakeEl, aimEl, onAction, onOrbit }) {
+export function createInput({ host, stickEl, knobEl, liftUpEl, liftDownEl, handbrakeEl, aimEl, onAction, onActionEnd = null, onOrbit }) {
   const held = new Set();
   // Keys whose press was used up by an action: they do not count as held until let go.
   const spent = new Set();
@@ -27,6 +27,8 @@ export function createInput({ host, stickEl, knobEl, liftUpEl, liftDownEl, handb
   window.addEventListener('keyup', (e) => {
     held.delete(e.code);
     spent.delete(e.code);
+    // The attack key is also held (it draws the slingshot): say when it is let go.
+    if (onActionEnd && ACTION_KEYS[e.code] === 'attack') onActionEnd('attack');
     // Space jumps and climbs: it must never "click" whichever button was used last.
     if (e.code === 'Space') e.preventDefault();
   });
@@ -36,6 +38,7 @@ export function createInput({ host, stickEl, knobEl, liftUpEl, liftDownEl, handb
     lift = 0;
     aimMouse = false;
     aimTouch = false;
+    if (onActionEnd) onActionEnd('cancel');
   });
 
   // --- climb / descend buttons (held) -------------------------------------------------
@@ -158,8 +161,8 @@ export function createInput({ host, stickEl, knobEl, liftUpEl, liftDownEl, handb
   document.addEventListener('mousemove', (e) => {
     if (document.pointerLockElement === host) onOrbit(e.movementX, e.movementY);
   });
-  // The buttons of a captured mouse: left attacks (the click that captured it did not), right is held to
-  // aim. Mouse events, not pointer events: with the right button already down, pressing the left one is
+  // The buttons of a captured mouse: left attacks (the click that captured it did not) and, held, draws
+  // the slingshot until it is let go; right is held to aim. Mouse events, not pointer events: with the right button already down, pressing the left one is
   // no new `pointerdown`, only a `pointermove` with other `buttons`.
   document.addEventListener('mousedown', (e) => {
     if (document.pointerLockElement !== host) return;
@@ -168,6 +171,7 @@ export function createInput({ host, stickEl, knobEl, liftUpEl, liftDownEl, handb
     e.preventDefault();
   });
   document.addEventListener('mouseup', (e) => {
+    if (e.button === 0 && onActionEnd) onActionEnd('attack');
     if (e.button === 2) aimMouse = false;
   });
   document.addEventListener('pointerlockchange', () => {

@@ -5,8 +5,9 @@
 // Engine parts: the held weapon is a child of the character's right-hand bone (found with
 // detectHumanoidBoneMap, attached with attachToHumanoidSocket), so it follows every swing by itself;
 // the pellets are a ProjectileSystem3D pool stepped with stepProjectiles3D (gravity, sphere targets, a
-// segment collider for walls, the ground), aimed with solveBallisticLaunchVelocity3D: at the target a
-// quick shot picks for itself, or at the point the crosshair is on (src/logic/aim.js).
+// segment collider for walls, the ground). The pool turns each instance along its velocity and scales it
+// per axis, which is what draws a fast pellet as a streak. The launch is solved in src/logic/weapons.js
+// (the flight is flat for half a second, then drops: the engine's closed-form solver knows one gravity).
 import {
   MeshRenderer,
   PhysicalMaterial3D,
@@ -17,14 +18,13 @@ import {
   createSphereGeometry,
   detectHumanoidBoneMap,
   fireProjectile3D,
-  solveBallisticLaunchVelocity3D,
   stepProjectiles3D,
 } from '@holtjs/stage/entity';
-import { aimCarry, lobElevation } from './logic/aim.js';
+import { aimCarry, muzzlePoint, rayCollider } from './logic/aim.js';
 import { standHeight } from './logic/layout.js';
 import {
-  WEAPONS, createInventory, cycleSlot, dropHeld, heldWeapon, launchVelocity, nearestPickup, passHeight, pickUp, selectSlot, shotTarget,
-  solidAt,
+  WEAPONS, createInventory, cycleSlot, dropHeld, flightOf, heldWeapon, launchVelocity, lobElevation, nearestPickup, pickUp, selectSlot,
+  shotOf, shotTarget, solveLaunch,
 } from './logic/weapons.js';
 
 /** Where weapons lie: [id, x, z]. A taken one is put out again after RESTOCK seconds. */
@@ -40,7 +40,15 @@ const RESTOCK = 20;
 const MAX_DROPPED = 3;
 /** Pellets in the air at once. */
 const MAX_PELLETS = 12;
-const PELLET_SIZE = 0.07;
+/**
+ * A pellet's radius as it leaves (m), how much is added per metre flown (seen from behind, as the one who
+ * shot it sees it, a fast pellet is a dot: it is drawn thicker the farther off it is, so it can be
+ * followed), the most it gets, and how long a streak it draws: the way it goes in this many seconds.
+ */
+const PELLET_SIZE = 0.045;
+const PELLET_GROW = 0.0035;
+const PELLET_MAX = 0.16;
+const STREAK_TIME = 0.022;
 const FLOAT_Y = 0.55;
 
 /**
@@ -66,7 +74,7 @@ function looks() {
     tape: mat(0x2b2f38, 0.85),
     red: mat(0xc23b2a, 0.6),
     ring: mat(0xffb84a, 0.5, 0.9),
-    pellet: mat(0xe9e4d8, 0.5, 0.35),
+    pellet: mat(0xffc94d, 0.5, 3),
     grip: createCylinderGeometry(0.02, 0.022, 0.2, 10),
     pommel: createSphereGeometry(0.03, 10, 8),
     guard: createBoxGeometry(0.17, 0.03, 0.05, 0.01),
@@ -80,9 +88,26 @@ function looks() {
     band: createBoxGeometry(0.125, 0.012, 0.012),
     pouch: createBoxGeometry(0.04, 0.032, 0.016, 0.004),
     ringDisc: createCylinderGeometry(0.4, 0.4, 0.012, 28),
-    ball: createSphereGeometry(1, 10, 8),
+    streak: streakGeometry(),
   };
   return kit;
+}
+
+/**
+ * A pellet in flight: a unit ball drawn out behind itself, its nose at the origin and its tail 2 back
+ * along -Z, thinning. The pool points +Z along the velocity; scaled (r, r, length / 2) it is a streak that
+ * ends where the pellet is.
+ */
+function streakGeometry() {
+  const geo = createSphereGeometry(1, 10, 8);
+  const v = geo.vertices; // position, normal, uv: 8 floats a vertex
+  for (let i = 0; i < v.length; i += 8) {
+    const thin = 0.3 + 0.7 * ((v[i + 2] + 1) / 2);
+    v[i] *= thin;
+    v[i + 1] *= thin;
+    v[i + 2] -= 1;
+  }
+  return geo;
 }
 
 function part(parent, name, geo, mat, x, y, z, shadow = false) {
@@ -149,6 +174,7 @@ export function createWeapons({ scene, player, collision }) {
   // While a ranged weapon is aimed the arm holds it up along the line of sight: the pose eases there and back.
   let raised = null;
   let raise = 0;
+  let pulled = 0;
   const aimPose = { dir: [0, 0, 1], straight: 0.9 };
   const armPose = { dir: [0, 0, 1], straight: 0.9 };
 
@@ -250,18 +276,44 @@ export function createWeapons({ scene, player, collision }) {
     hero.carry = armPose;
   }
 
-  /** The hand a pellet leaves from, a little ahead of the body along `yaw`: written to `shot.position`. */
-  function fromHand(yaw) {
+  /**
+   * Where a pellet leaves from, written to `shot.position`. A quick shot: the hand's height, a little
+   * ahead of the body along `yaw`. An aimed one: ahead of the right shoulder, close beside the crosshair's
+   * ray (see muzzlePoint), so what the crosshair sees past, the pellet passes.
+   */
+  function fromHand(yaw, aimed = false) {
+    if (aimed) {
+      muzzlePoint(player.x, player.y, player.z, yaw, shot.position);
+      return;
+    }
     const hand = hero.joints.Hand_R.transform.getWorldPosition();
     shot.position[0] = player.x + Math.sin(yaw) * 0.45;
     shot.position[1] = Math.max(player.y + 0.9, Math.min(player.y + 1.45, hand[1]));
     shot.position[2] = player.z + Math.cos(yaw) * 0.45;
   }
 
-  function loose() {
+  /** Loose `shot` as it stands, drawn to `charge` (kept with the pellet: what it lands with). */
+  function loose(charge) {
+    shot.tag = Math.round(charge * 1000);
     fireProjectile3D(pool, shot);
+    stretch();
     system.syncInstancedMesh();
     api.stats.shots++;
+  }
+
+  /**
+   * Each pellet as long as the way it goes in STREAK_TIME, but never reaching back behind where it left,
+   * and thicker the farther it has flown.
+   */
+  function stretch() {
+    for (let i = 0; i < pool.activeCount; i++) {
+      const speed = Math.hypot(pool.velocities[i * 3], pool.velocities[i * 3 + 1], pool.velocities[i * 3 + 2]);
+      const flown = speed * pool.ages[i];
+      const r = Math.min(PELLET_MAX, PELLET_SIZE + PELLET_GROW * flown);
+      pool.scales[i * 3] = r;
+      pool.scales[i * 3 + 1] = r;
+      pool.scales[i * 3 + 2] = Math.max(r * 2, Math.min(speed * STREAK_TIME, flown)) / 2;
+    }
   }
 
   // --- pellets -----------------------------------------------------------------------------------
@@ -269,7 +321,7 @@ export function createWeapons({ scene, player, collision }) {
   const system = root.createChild('Pellets').addComponent(ProjectileSystem3D).configure({
     capacity: MAX_PELLETS,
     gravity: R.gravity,
-    geometry: looks().ball,
+    geometry: looks().streak,
     material: looks().pellet,
     castShadow: false,
     receiveShadow: false,
@@ -277,39 +329,58 @@ export function createWeapons({ scene, player, collision }) {
   // Stepped here, not by the engine: its own step has no place for a wall test that is not a scene raycast.
   system.enabled = false;
   const pool = system.pool;
-  const shot = { position: [0, 0, 0], velocity: [0, 0, 0], scale: PELLET_SIZE, lifetime: R.life, color: 0xffffff, drag: 0.02 };
+  const shot = {
+    position: [0, 0, 0], velocity: [0, 0, 0], scale: [PELLET_SIZE, PELLET_SIZE, PELLET_SIZE], lifetime: R.life, color: 0xffffff,
+    drag: R.drag, gravityScale: R.flatGravity / R.gravity, tag: 0,
+  };
   const aimAt = [0, 0, 0];
   const lead = [0, 0, 0];
-  const solveOptions = { gravity: R.gravity, arc: 'low', targetVelocity: lead };
-  const solution = { velocity: [0, 0, 1], flightTime: 0, elevationRad: 0, interceptPoint: [0, 0, 0], inRange: true };
+  const power = {};
+  const phase = {};
+  const solution = { velocity: [0, 0, 1], time: 0, inReach: true };
   const spheres = [];
   const inReach = [];
   const wallHit = { t: 0, point: [0, 0, 0], normal: [0, 1, 0] };
+  const segDir = [0, 0, 1];
   let solidsNow = null;
   let onHitNow = null;
 
+  /**
+   * Where the pellet's step from p0 to p1 enters something solid: the same test the crosshair's ray is
+   * given (rayCollider), so however far a fast pellet goes in a frame no wall is stepped over.
+   */
   function wallBetween(p0, p1) {
-    // Two samples a step: at pellet speed that is one every 15 cm, thinner than any wall in town.
-    for (let k = 1; k <= 2; k++) {
-      const f = k / 2;
-      const x = p0[0] + (p1[0] - p0[0]) * f;
-      const y = p0[1] + (p1[1] - p0[1]) * f;
-      const z = p0[2] + (p1[2] - p0[2]) * f;
-      if (!solidAt(collision.colliders, x, y, z) && !(solidsNow && solidAt(solidsNow, x, y, z))) continue;
-      const back = f - 0.25;
-      wallHit.t = back;
-      wallHit.point[0] = p0[0] + (p1[0] - p0[0]) * back;
-      wallHit.point[1] = p0[1] + (p1[1] - p0[1]) * back;
-      wallHit.point[2] = p0[2] + (p1[2] - p0[2]) * back;
-      const dx = p1[0] - p0[0];
-      const dz = p1[2] - p0[2];
-      const d = Math.hypot(dx, dz) || 1;
-      wallHit.normal[0] = -dx / d;
-      wallHit.normal[1] = 0;
-      wallHit.normal[2] = -dz / d;
-      return wallHit;
+    const dx = p1[0] - p0[0];
+    const dy = p1[1] - p0[1];
+    const dz = p1[2] - p0[2];
+    const len = Math.hypot(dx, dy, dz);
+    if (len < 1e-6) return null;
+    segDir[0] = dx / len;
+    segDir[1] = dy / len;
+    segDir[2] = dz / len;
+    let at = len;
+    let found = false;
+    for (const list of [collision.colliders, solidsNow]) {
+      if (!list) continue;
+      for (let i = 0; i < list.length; i++) {
+        const t = rayCollider(p0, segDir, list[i], 0);
+        if (t <= at) {
+          at = t;
+          found = true;
+        }
+      }
     }
-    return null;
+    if (!found) return null;
+    const back = Math.max(0, at - 0.02); // a hair before the face, so the burst is not inside it
+    wallHit.t = back / len;
+    wallHit.point[0] = p0[0] + segDir[0] * back;
+    wallHit.point[1] = p0[1] + segDir[1] * back;
+    wallHit.point[2] = p0[2] + segDir[2] * back;
+    const d = Math.hypot(dx, dz) || 1;
+    wallHit.normal[0] = -dx / d;
+    wallHit.normal[1] = 0;
+    wallHit.normal[2] = -dz / d;
+    return wallHit;
   }
   const stepOptions = {
     gravity: R.gravity,
@@ -319,7 +390,7 @@ export function createWeapons({ scene, player, collision }) {
     retireOnImpact: true,
     onImpact(ev) {
       if (ev.kind === 'sphere') api.stats.landed++;
-      if (onHitNow) onHitNow(ev.kind === 'sphere' ? ev.targetId : -1, ev.point, ev.velocity);
+      if (onHitNow) onHitNow(ev.kind === 'sphere' ? ev.targetId : -1, ev.point, ev.velocity, shotOf(ev.tag / 1000, R, power).power);
     },
   };
 
@@ -378,14 +449,14 @@ export function createWeapons({ scene, player, collision }) {
       changed();
     },
     /**
-     * Loose a pellet along `yaw`. If one of `targets` ({ x, y, z, r, live, hitHeight, agent? }) is near
-     * enough to dead ahead, the launch is solved to drop onto it (leading it if it walks); otherwise it
-     * leaves at the slingshot's own elevation and falls where it falls.
+     * Loose a pellet along `yaw`, the sling drawn to `charge` (0..1). If one of `targets` ({ x, y, z, r,
+     * live, hitHeight, agent? }) is near enough to dead ahead, the launch is solved to pass through it
+     * (leading it if it walks); otherwise it leaves just above level and comes down where its flight ends.
      */
-    fire(yaw, targets) {
+    fire(yaw, targets, charge = 0) {
+      const { speed } = shotOf(charge, R, power);
       fromHand(yaw);
-      lead[1] = 0;
-      launchVelocity(yaw, R.elevation, R.speed, shot.velocity);
+      launchVelocity(yaw, R.elevation, speed, shot.velocity);
       const i = shotTarget(player.x, player.z, yaw, targets, R.range, R.cone);
       if (i >= 0) {
         const t = targets[i];
@@ -394,62 +465,52 @@ export function createWeapons({ scene, player, collision }) {
         aimAt[2] = t.z;
         lead[0] = t.agent ? t.agent.vx : 0;
         lead[2] = t.agent ? t.agent.vz : 0;
-        const sol = solveBallisticLaunchVelocity3D(shot.position, aimAt, R.speed, solveOptions, solution);
-        if (sol.inRange) {
-          shot.velocity[0] = sol.velocity[0];
-          shot.velocity[1] = sol.velocity[1];
-          shot.velocity[2] = sol.velocity[2];
+        if (solveLaunch(shot.position, aimAt, speed, R, solution, lead).inReach) {
+          shot.velocity[0] = solution.velocity[0];
+          shot.velocity[1] = solution.velocity[1];
+          shot.velocity[2] = solution.velocity[2];
         }
       }
-      loose();
+      loose(charge);
       return i;
     },
     /**
-     * Loose a pellet at `point` ([x, y, z]: what the crosshair is on), the launch solved from the hand so
-     * its arc passes through it. Out of reach, it leaves along the crosshair's heading (`dir`, the unit
-     * line of sight) at the elevation that carries farthest. Returns true if the point was in reach.
+     * Loose a pellet at `point` ([x, y, z]: what the crosshair is on), the sling drawn to `charge` (0..1):
+     * the launch is solved so the flight passes through the point itself, with the little drop there is
+     * on the way taken out. Out of reach, it leaves along the crosshair's heading (`dir`, the unit line
+     * of sight) at the elevation that carries farthest. Returns true if the point was in reach.
      */
-    fireAt(point, dir) {
-      fromHand(Math.atan2(point[0] - player.x, point[2] - player.z));
-      lead[0] = 0;
-      lead[1] = 0;
-      lead[2] = 0;
-      // The solver's arc is the closed form: no drag, no time step. The pellet has both and would pass a
-      // little under the point (more, the farther it is), so the launch is solved again for a point raised
-      // by what the last one missed by, until it passes through the point itself.
-      aimAt[0] = point[0];
-      aimAt[1] = point[1];
-      aimAt[2] = point[2];
-      let sol = solveBallisticLaunchVelocity3D(shot.position, aimAt, R.speed, solveOptions, solution);
-      for (let k = 0; k < 4 && sol.inRange; k++) {
-        const miss = passHeight(shot.position, sol.velocity, point, R.gravity, shot.drag);
-        if (!(Math.abs(miss) > 0.02)) break; // near enough, or (NaN) it never gets there: leave it
-        aimAt[1] -= miss;
-        sol = solveBallisticLaunchVelocity3D(shot.position, aimAt, R.speed, solveOptions, solution);
-      }
-      if (sol.inRange) {
-        shot.velocity[0] = sol.velocity[0];
-        shot.velocity[1] = sol.velocity[1];
-        shot.velocity[2] = sol.velocity[2];
+    fireAt(point, dir, charge = 0) {
+      const { speed } = shotOf(charge, R, power);
+      fromHand(Math.atan2(dir[0], dir[2]), true);
+      const ok = solveLaunch(shot.position, point, speed, R, solution).inReach;
+      if (ok) {
+        shot.velocity[0] = solution.velocity[0];
+        shot.velocity[1] = solution.velocity[1];
+        shot.velocity[2] = solution.velocity[2];
       } else {
         const sight = Math.asin(Math.max(-1, Math.min(1, dir[1])));
-        launchVelocity(Math.atan2(dir[0], dir[2]), lobElevation(sight, R.speed, R.gravity, point[1] - shot.position[1]), R.speed, shot.velocity);
+        launchVelocity(Math.atan2(dir[0], dir[2]), lobElevation(sight, speed, R, point[1] - shot.position[1]), speed, shot.velocity);
       }
-      loose();
-      return sol.inRange;
+      loose(charge);
+      return ok;
     },
-    /** Hold the weapon up along a line of sight of `pitch` (rad, up positive) while aiming; `null` lowers it. */
-    aim(pitch) {
+    /**
+     * Hold the weapon up along a line of sight of `pitch` (rad, up positive) while aiming or drawing, the
+     * arm drawn back by `pull` (0..1); `null` lowers it.
+     */
+    aim(pitch, pull = 0) {
       raised = pitch;
+      pulled = pull;
     },
     /**
      * Once a frame. `targets` is everything a pellet can strike, `solids` the circles of whatever is
      * parked ({ kind, x, z, r, top }); `onHit(index, point, velocity)` is called for each pellet that
-     * lands: `index` into `targets`, or -1 for a wall or the ground.
+     * lands: `index` into `targets`, or -1 for a wall or the ground; then `power`, what it lands with.
      */
     update(dt, targets, solids, onHit) {
       if (raised !== null || raise > 0) {
-        if (raised !== null) aimCarry(raised, aimPose);
+        if (raised !== null) aimCarry(raised, pulled, aimPose);
         raise = raised !== null ? Math.min(1, raise + dt * 7) : Math.max(0, raise - dt * 7);
         poseArm();
       }
@@ -480,7 +541,14 @@ export function createWeapons({ scene, player, collision }) {
       }
       solidsNow = solids;
       onHitNow = onHit;
+      // Flat for the first half second of each pellet's flight, then the full pull and more drag.
+      for (let i = 0; i < pool.activeCount; i++) {
+        flightOf(pool.ages[i], R, phase);
+        pool.gravityScales[i] = phase.gravity / R.gravity;
+        pool.drags[i] = phase.drag;
+      }
       stepProjectiles3D(pool, dt, stepOptions);
+      stretch();
       system.syncInstancedMesh();
     },
   });

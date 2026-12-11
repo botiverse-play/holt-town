@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import { CHAINS, MOVES, PROPS, damageCrate, durationOf, impactOf, meleeHits, tossVelocity, windupOf } from '../src/logic/combat.js';
 import { ACTION_KEYS } from '../src/logic/input.js';
 import {
-  CARRY_SLOTS, FISTS, PICKUP_REACH, WEAPONS, carry, chainOf, createInventory, cycleSlot, dropHeld, heldWeapon, insideCollider,
-  launchVelocity, looseKick, nearestPickup, pickUp, selectSlot, shotTarget, solidAt,
+  CARRY_SLOTS, FISTS, PICKUP_REACH, WEAPONS, carry, chainOf, createInventory, cycleSlot, dropHeld, flyPellet, heldWeapon, insideCollider,
+  launchVelocity, looseKick, nearestPickup, pickUp, selectSlot, shotOf, shotTarget, solidAt,
 } from '../src/logic/weapons.js';
 
 const DEG = Math.PI / 180;
@@ -149,30 +149,18 @@ test('the nearest pickup in reach is offered, but not one already carried or alr
   assert.equal(nearestPickup(pickups, 0, 0), 1); // without an inventory: just the nearest
 });
 
-test('a shot leaves along the heading, climbs, and comes down within sight', () => {
+test('a quick shot at nothing leaves along the heading just above level, and comes down within sight', () => {
   const R = WEAPONS.sling.ranged;
-  const v = launchVelocity(90 * DEG, R.elevation, R.speed, [0, 0, 0]);
-  assert.ok(Math.abs(Math.hypot(...v) - R.speed) < 1e-9);
+  const { speed, reach } = shotOf(0);
+  const v = launchVelocity(90 * DEG, R.elevation, speed, [0, 0, 0]);
+  assert.ok(Math.abs(Math.hypot(...v) - speed) < 1e-9);
   assert.ok(v[0] > 0 && Math.abs(v[2]) < 1e-9 && v[1] > 0);
-  // Integrate it the way the pool does and compare with the closed form.
-  const far = carry(R.speed, R.elevation, R.gravity, 1.2);
-  let x = 0;
-  let y = 1.2;
-  let vy = v[1];
-  let top = y;
-  const dt = 1 / 240;
-  while (y > 0) {
-    vy -= R.gravity * dt;
-    x += v[0] * dt;
-    y += vy * dt;
-    top = Math.max(top, y);
-  }
-  assert.ok(Math.abs(x - far) < 0.15, `${x} against ${far}`);
-  assert.ok(top > 1.4, 'it rises before it falls');
-  assert.ok(far > 8 && far < R.range, `it lands ${far} m off: an arc, not a ray`);
-  // A flat shot from the ground goes nowhere; more speed carries farther.
-  assert.equal(carry(R.speed, 0, R.gravity, 0), 0);
-  assert.ok(carry(R.speed * 1.5, R.elevation, R.gravity, 1.2) > far);
+  assert.ok(R.elevation < 5 * DEG, 'nearly level: the pellet flies flat');
+  const far = carry(speed, R.elevation, R, -1.2);
+  assert.ok(far > reach && far < 45, `it lands ${far} m off`);
+  // Fully drawn it carries farther; and a shot never outlives its lifetime in the air.
+  assert.ok(carry(shotOf(1).speed, R.elevation, R, -1.2) > far + 15);
+  assert.ok(flyPellet(Math.cos(R.elevation) * shotOf(1).speed, Math.sin(R.elevation) * shotOf(1).speed, R, { floor: -1.2 }).time < R.life);
 });
 
 test('a shot is meant for the thing closest to dead ahead, within range and cone', () => {

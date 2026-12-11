@@ -12,6 +12,9 @@ export function createUi() {
   const attackBtn = document.getElementById('btn-attack');
   const aimBtn = document.getElementById('btn-aim');
   const crosshair = document.getElementById('crosshair');
+  const chargeEl = document.getElementById('charge');
+  const hitMarkEl = document.getElementById('hitmark');
+  let chargeShown = 0;
   const buttons = document.getElementById('buttons');
   const timeBtn = document.getElementById('btn-time');
   const weatherBtn = document.getElementById('btn-weather');
@@ -129,12 +132,21 @@ export function createUi() {
     setJump(enabled) {
       if (jumpBtn.disabled === enabled) jumpBtn.disabled = !enabled;
     },
-    /** The 打 button (touch screens): a blow on press, like the jump button. */
-    onAttack: (fn) =>
+    /**
+     * The 打 button (touch screens): a blow on press, like the jump button. `end` is called when it is
+     * let go (held, it draws the slingshot).
+     */
+    onAttack: (fn, end = null) => {
       attackBtn.addEventListener('pointerdown', (e) => {
         e.preventDefault();
-        if (!attackBtn.disabled) fn();
-      }),
+        if (attackBtn.disabled) return;
+        try {
+          attackBtn.setPointerCapture(e.pointerId);
+        } catch {}
+        fn();
+      });
+      if (end) for (const type of ['pointerup', 'pointercancel']) attackBtn.addEventListener(type, () => end());
+    },
     setAttack(enabled) {
       if (attackBtn.disabled === enabled) attackBtn.disabled = !enabled;
     },
@@ -142,10 +154,36 @@ export function createUi() {
     setAimButton(shown) {
       if (aimBtn.hidden === shown) aimBtn.hidden = !shown;
     },
-    /** The crosshair at the screen centre: `on` while aiming, `onTarget` while it is on something that can be struck. */
-    setCrosshair(on, onTarget = false) {
+    /**
+     * The crosshair at the screen centre: `on` while aiming, `onTarget` while it is on something that can
+     * be struck, `blocked` while something stands between the hand and what it is on.
+     */
+    setCrosshair(on, onTarget = false, blocked = false) {
       if (crosshair.classList.contains('on') !== on) crosshair.classList.toggle('on', on);
       if (crosshair.classList.contains('hit') !== onTarget) crosshair.classList.toggle('hit', onTarget);
+      if (crosshair.classList.contains('blocked') !== blocked) crosshair.classList.toggle('blocked', blocked);
+    },
+    /**
+     * The ring round the crosshair that closes as the slingshot is drawn: `charge` 0..1 while the button
+     * is held, or a negative number when nothing is drawn. The crosshair's ticks close in with it.
+     */
+    setCharge(charge) {
+      const shown = charge >= 0;
+      const value = shown ? Math.round(charge * 100) / 100 : 0;
+      if (value !== chargeShown) {
+        chargeShown = value;
+        chargeEl.style.setProperty('--c', String(value));
+        crosshair.style.setProperty('--c', String(value));
+      }
+      if (chargeEl.classList.contains('on') !== shown) chargeEl.classList.toggle('on', shown);
+      const full = shown && value >= 1;
+      if (chargeEl.classList.contains('full') !== full) chargeEl.classList.toggle('full', full);
+    },
+    /** A pellet struck something that can be struck: four strokes flash round the crosshair. */
+    hitMark() {
+      hitMarkEl.classList.remove('show');
+      void hitMarkEl.offsetWidth; // start the animation over if it was still running
+      hitMarkEl.classList.add('show');
     },
     /** `slots`: the ids of the weapons carried (null: empty); `held`: 0 the fists, n the weapon in slot n - 1. */
     setArms,
@@ -184,8 +222,8 @@ export function createUi() {
       veil.classList.add('gone');
       say(
         touch()
-          ? '摇杆移动，推到底冲刺 ·「跳」能上矮台 · 拖动转视角 · 黄色光柱下有车和直升机 ·「打」出拳，走到发光的武器旁点「捡」· 拿着弹弓按住「瞄」瞄准 · 右上角点天气、点时钟'
-          : 'WASD 移动 · Shift 冲刺 · Space 跳 · 点一下画面后动鼠标转视角（Esc 释放）· 光柱下按 E 上车/直升机 · 左键或 J 出拳，地上发光的武器按 E 捡 · 拿着弹弓按住右键瞄准 · G 耍一套 · P 滤镜 · T 换天气 · N 快进时间',
+          ? '摇杆移动，推到底冲刺 ·「跳」能上矮台 · 拖动转视角 · 黄色光柱下有车和直升机 ·「打」出拳，走到发光的武器旁点「捡」· 拿着弹弓按住「瞄」瞄准，按住「打」蓄力、松开射出 · 右上角点天气、点时钟'
+          : 'WASD 移动 · Shift 冲刺 · Space 跳 · 点一下画面后动鼠标转视角（Esc 释放）· 光柱下按 E 上车/直升机 · 左键或 J 出拳，地上发光的武器按 E 捡 · 拿着弹弓按住右键瞄准，按住左键蓄力、松开射出 · G 耍一套 · P 滤镜 · T 换天气 · N 快进时间',
         9,
       );
     },

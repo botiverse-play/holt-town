@@ -1,11 +1,9 @@
 // Aiming a ranged weapon: when the aim mode is on, where its over-the-shoulder camera sits, what the
-// crosshair's ray meets, and the launch that is left when that point is out of reach. Pure logic.
+// crosshair's ray meets, where the pellet leaves from and whether its way there is clear. Pure logic.
 //
 // Angles as everywhere else: yaw 0 looks along +Z and grows toward +X; the aim's `pitch` is the
 // elevation of the line of sight, up positive (the follow camera's own `pitch` is its height on its
 // orbit, and is left alone while aiming).
-
-const DEG = Math.PI / 180;
 
 export const AIM = {
   /** Getting into and out of the aim view (s). */
@@ -28,9 +26,7 @@ export const AIM = {
   /** The crosshair's ray is followed this far (m) ... */
   range: 60,
   /** ... and with nothing on it the shot is meant for the point this far along it. */
-  far: 18,
-  /** A lob at a point out of reach never leaves steeper than this, unless the crosshair itself looks steeper. */
-  maxLob: 50 * DEG,
+  far: 30,
 };
 
 /** `held`: the aim button is down. `on`: the aim mode is. `blend`: 0 the walking view .. 1 the aim view. */
@@ -133,13 +129,14 @@ export function aimMove(move, out = { x: 0, z: 0 }) {
 /**
  * How the right arm holds the weapon up while aiming, as a wrist direction in body space (+X left,
  * +Z ahead; see `carry` in src/weapons.js): out in front of the shoulder, following the line of sight.
+ * `pull` (0..1) is how far the sling is drawn: the arm comes back toward the cheek with it.
  */
-export function aimCarry(pitch, out = { dir: [0, 0, 1], straight: 0.9 }) {
+export function aimCarry(pitch, pull = 0, out = { dir: [0, 0, 1], straight: 0.9 }) {
   const p = Math.max(-0.9, Math.min(1.1, pitch));
-  out.dir[0] = -0.1;
-  out.dir[1] = 0.06 + Math.sin(p);
+  out.dir[0] = -0.1 - 0.16 * pull;
+  out.dir[1] = 0.06 + Math.sin(p) + 0.1 * pull;
   out.dir[2] = Math.cos(p);
-  out.straight = 0.9;
+  out.straight = 0.9 - 0.36 * pull;
   return out;
 }
 
@@ -284,12 +281,49 @@ export function castAim(origin, dir, { targets = [], solids = [], groundAt = nul
 }
 
 /**
- * The elevation to loose at when the point aimed at is out of reach: the one that carries farthest to a
- * point `rise` metres above the hand (negative: below it), but never flatter than the crosshair looks
- * (`sightPitch`), so a shot at the sky still leaves along the crosshair.
+ * Where an aimed pellet leaves from, for a body with its soles at (x, y, z) looking along `yaw`: ahead of
+ * the right shoulder, on the camera's side of the body and at eye height, so its line to the point aimed
+ * at runs close beside the crosshair's ray, and what the crosshair sees past the pellet passes too.
  */
-export function lobElevation(sightPitch, speed, gravity, rise) {
-  const under = speed * speed - 2 * gravity * rise;
-  const farthest = under > 0 ? Math.atan(speed / Math.sqrt(under)) : AIM.maxLob;
-  return Math.max(sightPitch, Math.min(AIM.maxLob, farthest));
+export const MUZZLE = { ahead: 0.6, right: 0.42, up: 1.5 };
+
+export function muzzlePoint(x, y, z, yaw, out = [0, 0, 0]) {
+  const sin = Math.sin(yaw);
+  const cos = Math.cos(yaw);
+  out[0] = x + sin * MUZZLE.ahead - cos * MUZZLE.right;
+  out[1] = y + MUZZLE.up;
+  out[2] = z + cos * MUZZLE.ahead + sin * MUZZLE.right;
+  return out;
+}
+
+const way = { point: [0, 0, 0] };
+const wayDir = [0, 0, 1];
+const wayOptions = { targets: null, solids: null, groundAt: null, from: 0, range: 0, far: 0 };
+
+/**
+ * Is the pellet's way from `muzzle` to what the crosshair is on (`aimed`, as castAim left it) blocked?
+ * The crosshair's ray starts at the camera, the pellet at the hand: something close beside the hero can
+ * stand in the one and not the other. The flight is flat enough to be taken as the straight line. `scene`
+ * is what castAim was given. Returns null (clear), or { kind, index, distance, point } of what is in the
+ * way (kept and overwritten by the next call).
+ */
+export function wayBlocked(muzzle, aimed, scene, slack = 0.4) {
+  const dx = aimed.point[0] - muzzle[0];
+  const dy = aimed.point[1] - muzzle[1];
+  const dz = aimed.point[2] - muzzle[2];
+  const d = Math.hypot(dx, dy, dz);
+  if (d <= slack) return null;
+  wayDir[0] = dx / d;
+  wayDir[1] = dy / d;
+  wayDir[2] = dz / d;
+  wayOptions.targets = scene.targets;
+  wayOptions.solids = scene.solids;
+  wayOptions.groundAt = scene.groundAt;
+  wayOptions.range = d - slack;
+  wayOptions.far = d;
+  castAim(muzzle, wayDir, wayOptions, way);
+  if (way.kind === 'none') return null;
+  // The thing aimed at, met a little sooner from the side: that is a hit, not a block.
+  if (way.kind === 'target' && aimed.kind === 'target' && way.index === aimed.index) return null;
+  return way;
 }

@@ -28,8 +28,9 @@ export const MOVES = {
   // Baseball bat: slower, a wide sweep, and it sends things a long way.
   swing: { clip: 'HeavyHook', from: 2.0, hit: 2.3, to: 2.78, speed: 1.3, limb: 'Hand_R', reach: 1.65, arc: 175 * DEG, power: 3.1, lunge: 0.3 },
   smash: { clip: 'SwordSlash', from: 2.38, hit: 2.78, to: 3.12, speed: 1.5, limb: 'Hand_R', reach: 1.65, arc: 150 * DEG, power: 3.6, lunge: 0.3 },
-  // Slingshot: the arm comes up, the pellet goes.
-  shoot: { clip: 'HeavyHook', from: 2.0, hit: 2.3, to: 2.6, speed: 1.6, limb: 'Hand_R', reach: 0, arc: 0, power: 1, lunge: 0, ranged: true },
+  // Slingshot: the draw is the held button (src/logic/weapons.js), so the move is only the letting go:
+  // the pellet leaves on the frame it starts, and the arm follows through.
+  shoot: { clip: 'HeavyHook', from: 2.295, hit: 2.3, to: 2.6, speed: 1.6, limb: 'Hand_R', reach: 0, arc: 0, power: 1, lunge: 0, ranged: true },
 };
 
 /** What repeated presses chain through, per way of fighting. */
