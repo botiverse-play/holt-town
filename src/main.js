@@ -24,6 +24,8 @@ import { flightInput, stickToWorld } from './logic/input.js';
 import {
   availableTarget, createMountState, currentThing, dismountSpot, exitSpot, forceDismount, leaveBlock, pressMount, tickMount,
 } from './logic/mount.js';
+import { aimEase, aimFov, aimMove, aimView, aimWanted, createAim, mixViews, orbitAim, stepAim } from './logic/aim.js';
+import { WEAPONS } from './logic/weapons.js';
 import { CAMERA_RIGS, createFollowCamera, orbitCamera, updateFollowCamera } from './logic/camera.js';
 import { CARS, WORLD, deckAt, groundHeight, standHeight } from './logic/layout.js';
 import {
@@ -60,7 +62,10 @@ const HINTS = {
 const ARMS_HINTS = {
   sword: ['木剑：左键挥砍，连点两段 · 1/2/3 换手 · Q 放下', '木剑：点「打」挥砍 · 点下方的格子换手'],
   bat: ['球棒：左键抡击，扫得宽、打得远 · 1/2/3 换手 · Q 放下', '球棒：点「打」抡击，扫得宽、打得远 · 点下方的格子换手'],
-  sling: ['弹弓：左键发射，朝镜头方向，前方有目标会自己瞄 · 1/2/3 换手 · Q 放下', '弹弓：点「打」发射，前方有目标会自己瞄 · 点下方的格子换手'],
+  sling: [
+    '弹弓：按住右键瞄准，准星指哪打哪，左键发射 · 不瞄时左键速射，前方有目标会自己瞄 · 1/2/3 换手 · Q 放下',
+    '弹弓：按住「瞄」拖动瞄准，准星指哪打哪，点「打」发射 · 不瞄时点「打」速射，前方有目标会自己瞄',
+  ],
 };
 
 async function main() {
@@ -88,6 +93,14 @@ async function main() {
   const photo = createPhotoMode(scene, engine.backend);
   const mount = createMountState();
   const cam = createFollowCamera(player.yaw);
+  // Aiming a ranged weapon (src/logic/aim.js): the over-the-shoulder view, and the ray through the crosshair.
+  const aim = createAim();
+  const walkFov = camera.fovDeg;
+  const shoulderView = { position: [0, 0, 0], target: [0, 0, 0] };
+  const mixedView = { position: [0, 0, 0], target: [0, 0, 0] };
+  const sight = { origin: [0, 0, 0], direction: [0, 0, 1] };
+  const aimStick = { x: 0, z: 0 };
+  let aimScripted = false; // held by a scripted check (see holdAim below)
   const minimap = createMinimap(document.getElementById('stage'));
   const sky = createSky(scene, world, { sun, fill });
   // The weather and the events are random but seeded: `?seed=7` repeats a run, `?hour=5.5` and `?weather=fog`
@@ -282,7 +295,8 @@ async function main() {
       if (action === 'weather') changeWeather();
       if (action === 'time') fastForward();
     },
-    onOrbit: (dx, dy) => orbitCamera(cam, dx, dy),
+    aimEl: document.getElementById('btn-aim'),
+    onOrbit: (dx, dy) => (aim.on ? orbitAim(cam, aim, dx, dy) : orbitCamera(cam, dx, dy)),
   });
   ui.onMount(toggleMount);
   ui.onPhoto(nextFilter);
@@ -293,7 +307,7 @@ async function main() {
   ui.onDrop(dropWeapon);
   // The first time the mouse is captured, say what a click does from now on.
   document.addEventListener('pointerlockchange', () => {
-    if (document.pointerLockElement === host) ui.say('左键出拳，连点连招（也可以按 J）· 地上发光的武器按 E 捡 · 道场有木人和靶子，街上有木箱和路锥', 8);
+    if (document.pointerLockElement === host) ui.say('左键出拳，连点连招（也可以按 J）· 地上发光的武器按 E 捡，拿着弹弓按住右键瞄准 · 道场有木人和靶子，街上有木箱和路锥', 8);
   }, { once: true });
   ui.onWeather(changeWeather);
   ui.onTime(fastForward);
@@ -315,6 +329,11 @@ async function main() {
     const aboard = mode === 'car' || mode === 'heli';
     const car = mode === 'car' ? cars.find((c) => c.id === mount.id) : null;
     const drive = input.foot();
+    // The aim mode: held, on foot, with a ranged weapon in hand. Anywhere else the button does nothing.
+    const inHand = combat.weapons.held;
+    const ranged = inHand ? WEAPONS[inHand].ranged : null;
+    aim.held = input.aim() || aimScripted;
+    stepAim(aim, dt, aimWanted(aim.held, mode, ranged));
     const parked = parkedBlockers();
     const solids = [...ambient.blockers, ...parked];
     const vehicles = ambient.blockers.filter((b) => b.r > 0.5);
@@ -337,7 +356,12 @@ async function main() {
       const moving = ambient.blockers.map((b) => ({ kind: 'circle', x: b.x, z: b.z, r: b.r }));
       moving.push(...combat.blockers); // dummies, targets and crates: a crate can be jumped onto
       const near = (x, z) => [...collision.query(x, z, 1.4), ...parked, ...moving];
-      stepPlayerOnFoot(player, dt, { move: stickToWorld(drive.stick, cam.yaw), sprint: drive.sprint, jump: jumpPressed }, near);
+      const move = stickToWorld(drive.stick, cam.yaw);
+      // Aiming: a slow walk that strafes, the body turned the way the camera looks.
+      const walk = aim.on
+        ? { move: aimMove(move, aimStick), sprint: false, jump: jumpPressed, face: cam.yaw }
+        : { move, sprint: drive.sprint, jump: jumpPressed };
+      stepPlayerOnFoot(player, dt, walk, near);
     }
     jumpPressed = false;
     // A car that struck another car: each gets its share of the blow before damage is counted.
@@ -365,6 +389,7 @@ async function main() {
     ui.setSpeed(mode === 'foot' ? null : (mode === 'heli' ? heliStatus(heli).speed : player.speed) * 3.6);
     ui.setJump(mode === 'foot');
     ui.setAttack(mode === 'foot');
+    ui.setAimButton(mode === 'foot' && Boolean(ranged));
 
     animateFloaters(world.floaters, time);
     engine.update(dt); // steps the engine sims (traffic, crowd, flock, blinking faces)
@@ -375,9 +400,29 @@ async function main() {
     combat.update(dt, mode === 'foot', stickToWorld(drive.stick, cam.yaw), cam.yaw, parked);
 
     const rig = mode === 'foot' && playerSprinting(player) ? CAMERA_RIGS.sprint : CAMERA_RIGS[mode];
-    const view = updateFollowCamera(cam, dt, player, FOLLOW_RATE[mode], groundHeight, rig);
+    if (aim.on) cam.idle = 0; // the view is the player's while they aim: it does not drift behind the heading
+    let view = updateFollowCamera(cam, dt, player, FOLLOW_RATE[mode], groundHeight, rig);
+    // Aiming: ease over the right shoulder and narrow the field of view; the screen centre is the line of sight.
+    const aiming = aimEase(aim.blend);
+    if (aiming > 0) {
+      aimView(cam.tx, cam.ty - 1.15, cam.tz, cam.yaw, aim.pitch, groundHeight, shoulderView);
+      view = mixViews(view, shoulderView, aiming, mixedView);
+    }
+    const fov = aimFov(walkFov, aiming);
+    if (camera.fovDeg !== fov) camera.fovDeg = fov;
     camEntity.transform.setPosition(view.position[0], view.position[1], view.position[2]);
     camera.lookAtTarget = view.target;
+    if (aim.on) {
+      // The ray through the crosshair (the engine unprojects the screen centre through the camera as just
+      // placed), for the shot (it is read when the pellet leaves) and for the mark's colour.
+      const ray = scene.screenToRay3D(engine.width / 2, engine.height / 2, engine.width, engine.height);
+      for (let i = 0; i < 3; i++) {
+        sight.origin[i] = ray.origin[i];
+        sight.direction[i] = ray.direction[i];
+      }
+    }
+    combat.setAim(aim.on ? sight : null);
+    ui.setCrosshair(aim.on, aim.on && combat.aimed.kind === 'target');
     combat.shakeCamera(camEntity);
     // Shadows stay centred on the ground under an aircraft, and the haze opens up with height.
     const groundY = mode === 'heli' ? heli.surface.floor : player.y;
@@ -455,6 +500,13 @@ async function main() {
     showMove,
     combat,
     attack,
+    aim,
+    sight,
+    camera,
+    /** Scripted checks: hold (true) or let go of (false) the aim button. */
+    holdAim: (on) => (aimScripted = Boolean(on)),
+    /** Scripted checks: move the mouse or drag the view by (dx, dy) CSS pixels. */
+    look: (dx, dy) => (aim.on ? orbitAim(cam, aim, dx, dy) : orbitCamera(cam, dx, dy)),
   };
 }
 

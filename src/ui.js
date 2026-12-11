@@ -10,6 +10,8 @@ export function createUi() {
   const flourishBtn = document.getElementById('btn-flourish');
   const jumpBtn = document.getElementById('btn-jump');
   const attackBtn = document.getElementById('btn-attack');
+  const aimBtn = document.getElementById('btn-aim');
+  const crosshair = document.getElementById('crosshair');
   const buttons = document.getElementById('buttons');
   const timeBtn = document.getElementById('btn-time');
   const weatherBtn = document.getElementById('btn-weather');
@@ -136,6 +138,15 @@ export function createUi() {
     setAttack(enabled) {
       if (attackBtn.disabled === enabled) attackBtn.disabled = !enabled;
     },
+    /** The hold-to-aim button (touch screens): there only with a ranged weapon in hand, on foot. */
+    setAimButton(shown) {
+      if (aimBtn.hidden === shown) aimBtn.hidden = !shown;
+    },
+    /** The crosshair at the screen centre: `on` while aiming, `onTarget` while it is on something that can be struck. */
+    setCrosshair(on, onTarget = false) {
+      if (crosshair.classList.contains('on') !== on) crosshair.classList.toggle('on', on);
+      if (crosshair.classList.contains('hit') !== onTarget) crosshair.classList.toggle('hit', onTarget);
+    },
     /** `slots`: the ids of the weapons carried (null: empty); `held`: 0 the fists, n the weapon in slot n - 1. */
     setArms,
     /** The row is there on foot only. */
@@ -173,8 +184,8 @@ export function createUi() {
       veil.classList.add('gone');
       say(
         touch()
-          ? '摇杆移动，推到底冲刺 ·「跳」能上矮台 · 拖动转视角 · 黄色光柱下有车和直升机 ·「打」出拳，走到发光的武器旁点「捡」· 右上角点天气、点时钟'
-          : 'WASD 移动 · Shift 冲刺 · Space 跳 · 点一下画面后动鼠标转视角（Esc 释放）· 光柱下按 E 上车/直升机 · 左键或 J 出拳，地上发光的武器按 E 捡 · G 耍一套 · P 滤镜 · T 换天气 · N 快进时间',
+          ? '摇杆移动，推到底冲刺 ·「跳」能上矮台 · 拖动转视角 · 黄色光柱下有车和直升机 ·「打」出拳，走到发光的武器旁点「捡」· 拿着弹弓按住「瞄」瞄准 · 右上角点天气、点时钟'
+          : 'WASD 移动 · Shift 冲刺 · Space 跳 · 点一下画面后动鼠标转视角（Esc 释放）· 光柱下按 E 上车/直升机 · 左键或 J 出拳，地上发光的武器按 E 捡 · 拿着弹弓按住右键瞄准 · G 耍一套 · P 滤镜 · T 换天气 · N 快进时间',
         9,
       );
     },

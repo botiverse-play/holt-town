@@ -30,7 +30,8 @@ export async function createPlayer(scene, spawn) {
 }
 
 /**
- * Walk, sprint, jump. `input` is { move: world-space XZ vector with length <= 1, sprint, jump (pressed this frame) };
+ * Walk, sprint, jump. `input` is { move: world-space XZ vector with length <= 1, sprint, jump (pressed this frame),
+ * face: a yaw the body keeps turned to whichever way it walks (aiming), or undefined to face where it goes };
  * `near(x, z)` returns the colliders around a point: the static ones and whatever is parked or driving there.
  */
 export function stepPlayerOnFoot(player, dt, input, near) {
@@ -39,13 +40,16 @@ export function stepPlayerOnFoot(player, dt, input, near) {
     const k = player.grounded ? player.strike.lunge : 0;
     player.strike.move.x = Math.sin(player.yaw) * k;
     player.strike.move.z = Math.cos(player.yaw) * k;
-    input = { move: player.strike.move, sprint: false, jump: false };
+    input = { move: player.strike.move, sprint: false, jump: false, face: input.face };
   }
   const { move } = input;
   const prevYaw = player.yaw;
   const out = stepFoot(player, dt, input, { near, groundAt: standHeight, constrain: constrainToWalkable });
   player.wantsMove = !player.strike.active && Math.hypot(move.x, move.z) > 0.05;
-  if (player.wantsMove) {
+  if (input.face !== undefined) {
+    // Aiming: the body follows the line of sight, and the legs strafe under it.
+    player.yaw = turnToward(player.yaw, input.face, dt * 14);
+  } else if (player.wantsMove) {
     // Face where we are going (more slowly in the air).
     player.yaw = turnToward(player.yaw, Math.atan2(move.x, move.z), dt * (player.grounded ? 11 : 5));
   }

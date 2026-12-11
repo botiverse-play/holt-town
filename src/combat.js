@@ -11,7 +11,8 @@ import {
   CHAINS, MOVES, PROPS, addHitStop, addTrauma, aimYaw, cancelCombo, createCombo, createHitStop, createShake, hitStopDt,
   impactOf, knockDirection, meleeHits, pressAttack, shoveSpeed, stepShake, tickCombo,
 } from './logic/combat.js';
-import { PROP_KINDS } from './logic/layout.js';
+import { castAim, rayPast } from './logic/aim.js';
+import { PROP_KINDS, standHeight } from './logic/layout.js';
 import { WEAPONS, chainOf, looseKick, shotTarget } from './logic/weapons.js';
 
 const FLASH_TIME = 0.13;
@@ -131,24 +132,39 @@ export function createCombat({ scene, player, collision, ambient, knocks }) {
   const dir = { x: 0, z: 0 };
   const point = [0, 0, 0];
   const offset = [0, 0, 0];
-  const stats = { blows: 0, hits: 0, last: null };
+  const stats = { blows: 0, hits: 0, last: null, aimed: null };
   const kick = [0, 0, 0];
   const SLING = WEAPONS.sling.ranged;
   let realDt = 0;
   let look = player.yaw;
+  // Set while a ranged weapon is aimed: the crosshair's ray ({ origin, direction }), and what it is on.
+  let sight = null;
+  let parked = null;
+  const aimed = { kind: 'none', index: -1, distance: 0, point: [0, 0, 0] };
+  const castOptions = { targets: list, solids: [collision.colliders, null], groundAt: standHeight, from: 0 };
+
+  /** What the crosshair is on right now: see castAim. The same solids a pellet meets, and the same targets. */
+  function castSight() {
+    castOptions.solids[1] = parked;
+    castOptions.from = rayPast(sight.origin, sight.direction, player.x, player.y + 1.2, player.z);
+    return castAim(sight.origin, sight.direction, castOptions, aimed);
+  }
 
   /** The combo the attack button runs now: the fists', or that of the weapon in hand. */
   const chain = () => CHAINS[chainOf(weapons.inventory)];
 
   /**
    * Turn and begin `id`. A blow faces the stick if it is pushed, then the nearest thing worth hitting
-   * in front; a shot faces the stick or else the way the camera looks, then whatever it would be aimed at.
+   * in front; a quick shot faces the stick or else the way the camera looks, then whatever it would be
+   * aimed at; an aimed shot faces the crosshair.
    */
   function begin(id, move) {
     const move0 = MOVES[id];
     const pushed = move && Math.hypot(move.x, move.z) > 0.3;
     let yaw;
-    if (move0.ranged) {
+    if (move0.ranged && sight) {
+      yaw = Math.atan2(sight.direction[0], sight.direction[2]);
+    } else if (move0.ranged) {
       yaw = pushed ? Math.atan2(move.x, move.z) : look;
       const i = shotTarget(player.x, player.z, yaw, list, SLING.range, SLING.cone);
       if (i >= 0) yaw = Math.atan2(list[i].x - player.x, list[i].z - player.z);
@@ -193,7 +209,10 @@ export function createCombat({ scene, player, collision, ambient, knocks }) {
     const move = MOVES[id];
     stats.blows++;
     if (move.ranged) {
-      weapons.fire(player.yaw, list);
+      // Aimed: at the point the crosshair is on as the pellet leaves. Not aimed: the quick shot that aims itself.
+      if (sight) weapons.fireAt(castSight().point, sight.direction);
+      else weapons.fire(player.yaw, list);
+      stats.aimed = sight ? aimed.kind : null;
       return;
     }
     const n = meleeHits(player.x, player.y, player.z, player.yaw, move, list, reached);
@@ -271,6 +290,17 @@ export function createCombat({ scene, player, collision, ambient, knocks }) {
     get busy() {
       return combo.move !== null;
     },
+    /**
+     * The crosshair's ray while a ranged weapon is aimed ({ origin, direction: unit }, kept by reference
+     * and read every frame), or null when it is not: then a shot is the quick one that aims itself.
+     */
+    setAim(ray) {
+      sight = ray;
+    },
+    /** What the crosshair is on ({ kind, index into `list`, distance, point }), or null when not aiming. */
+    get aimed() {
+      return sight ? aimed : null;
+    },
     /** First thing in a frame: the time the game advances in `dt` real seconds (frames freeze on a hit). */
     frame(dt) {
       realDt = dt;
@@ -283,6 +313,7 @@ export function createCombat({ scene, player, collision, ambient, knocks }) {
      */
     update(dt, onFoot, move, lookYaw = player.yaw, solids = null) {
       look = lookYaw;
+      parked = solids;
       if (combo.move && (!onFoot || !player.grounded)) {
         cancelCombo(combo);
         endPlayerStrike(player);
@@ -298,6 +329,8 @@ export function createCombat({ scene, player, collision, ambient, knocks }) {
       player.strike.lunge = combo.move && !combo.struck ? MOVES[combo.move].lunge : 0;
       if (onFoot) nudgeCones();
       targets.update(dt, player);
+      if (sight) castSight();
+      weapons.aim(sight ? Math.asin(Math.max(-1, Math.min(1, sight.direction[1]))) : null);
       weapons.update(dt, list, solids, pelletLanded);
     },
     /** After the follow camera has been placed: knock it about for a moment after a hit. */

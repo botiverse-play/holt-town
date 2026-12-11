@@ -142,6 +142,36 @@ export function carry(speed, elevation, gravity, height) {
 }
 
 /**
+ * How far above (+) or below (-) `target` a pellet passes, launched from `origin` at `velocity` and stepped
+ * the way the engine steps it (stepProjectiles3D: every `dt` the pull, then the drag, then the move). A
+ * launch solved in closed form knows neither the drag nor the step, and comes down short by this much.
+ * NaN if the pellet never gets that far in `life` seconds; 0 for a target straight overhead or underfoot.
+ */
+export function passHeight(origin, velocity, target, gravity, drag, dt = 1 / 60, life = 4) {
+  const ux = target[0] - origin[0];
+  const uz = target[2] - origin[2];
+  const span = Math.hypot(ux, uz);
+  if (span < 0.5) return 0;
+  let vx = velocity[0];
+  let vy = velocity[1];
+  let vz = velocity[2];
+  let along = 0;
+  let y = origin[1];
+  const damp = 1 / (1 + drag * dt);
+  for (let t = 0; t < life; t += dt) {
+    vy -= gravity * dt;
+    vx *= damp;
+    vy *= damp;
+    vz *= damp;
+    const step = ((vx * ux + vz * uz) / span) * dt;
+    if (along + step >= span) return y + vy * dt * ((span - along) / step) - target[1];
+    along += step;
+    y += vy * dt;
+  }
+  return NaN;
+}
+
+/**
  * What a shot from (x, z) along `yaw` is meant for: the index of the live target ({ x, z, r, live })
  * closest to dead ahead, among those within `range` metres and `cone` radians. -1: nothing; fire level.
  */

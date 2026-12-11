@@ -75,8 +75,13 @@ There are no other model, image or audio files in the repository.
   goes into the right hand and follows every swing. You carry two besides your fists; a third takes the place of
   the one in hand, which is left where the new one lay. The sword is quick and long (slash, cut); the bat is
   slower, sweeps almost a half circle and sends things much farther (swing, smash); the slingshot looses a pellet
-  that flies a falling arc, the way the camera looks, and is aimed for you at a target near dead ahead within
-  22 m (leading a walking pedestrian). Pellets stop at walls, parked vehicles and the ground. A row at the bottom
+  that flies a falling arc. Hold the right mouse button (or the 瞄 button) to aim it: the camera comes in over
+  the right shoulder with a crosshair, the view looks freely up and down, the hero turns with it and walks
+  slowly, strafing; the pellet's launch is solved so its arc passes through the point the crosshair is on (a
+  target, a wall, a roof edge, the ground), and the mark turns gold on something that can be struck. A point out
+  of reach (about 20 m over level ground, 10 m up) gets the lob that carries farthest. Without aiming, a shot
+  goes the way the camera looks and is aimed for you at a target near dead ahead within 22 m (leading a walking
+  pedestrian). Pellets stop at walls, parked vehicles and the ground. A row at the bottom
   of the screen shows what is carried and what is in hand. Taken weapons are put out again after 20 seconds.
 - Ambient life from the engine's simulations: signalled traffic, pedestrians who wait at the zebra crossings,
   and a flock of gulls over the harbour.
@@ -105,7 +110,9 @@ There are no other model, image or audio files in the repository.
 | Look around | drag, or `Q` / `R` (`Q` with a weapon in hand puts it down instead) | drag |
 | Get on the bicycle, into a car or the helicopter (stand next to it), and out again | `E` or `F` | the first button: 骑车 / 上车 / 登机, then 下车 / 离机 |
 | Pick up a weapon lying in reach (the nearer of it and a vehicle wins) | `E` or `F` | the same button: 捡木剑 / 捡球棒 / 捡弹弓 |
-| Attack (on foot; keep clicking to chain: jab, hook, kick with the fists; hold a direction to aim) | left click once the mouse is captured, or `J` | 打 button (touch screens only) |
+| Attack (on foot; keep clicking to chain: jab, hook, kick with the fists; hold a direction to aim a blow; with the slingshot and not aiming, a quick shot that aims itself) | left click once the mouse is captured, or `J` | 打 button (touch screens only) |
+| Aim the slingshot (on foot, with it in hand; let go to stop) | hold the right mouse button once the mouse is captured; move the mouse to place the crosshair | hold 瞄 (shown only with the slingshot in hand) and drag it, or drag the view with another finger |
+| Fire where the crosshair is (while aiming) | left click, or `J` | 打 button |
 | Fists / first weapon / second weapon | `1` / `2` / `3` | tap its place in the row above the buttons |
 | Put down the weapon in hand | `Q` | 放下 in the same row |
 | Show a combat move (on foot, standing still; press again for the next one; moving cancels) | `G` | 耍一套 button |
@@ -168,7 +175,9 @@ against the same colliders: up onto the helipad from the street, across it and o
 plays every move against the real asset (the striking limb is at full reach when the blow is counted).
 `test/weapons.test.mjs` covers what is carried (two places, one of a kind, swapping, dropping, switching), which
 pickup is offered, how the sword and the bat differ, the pellet's arc against its closed form, what a shot is aimed
-at, and what stops a pellet.
+at, and what stops a pellet. `test/aim.test.mjs` covers aiming: when the mode is on, its easing, the shoulder view and
+its limits, the crosshair's ray against targets, walls, tops and the ground, the lob for a point out of reach, and the
+pellet's stepped flight against the closed form.
 
 ```sh
 node --test 'test/*.test.mjs'
@@ -176,6 +185,9 @@ node scripts/smoke.mjs --chrome /path/to/chrome   # headless boot check: fails o
 # the same boot, then a scripted fight: a dummy, a crate, a cone, a target and a pedestrian must each react,
 # then the weapons: picked up, swung, shot, switched and put down, through the game's own keys
 node scripts/smoke.mjs --chrome /path/to/chrome --eval "$(cat scripts/checks/combat.js)"
+# the same boot, then the slingshot is aimed: over the shoulder, the crosshair put on a dummy, on bare ground near
+# and far, on a wall top and on the sky; each pellet must go where the crosshair was. Then the mouse and 瞄 button
+node scripts/smoke.mjs --chrome /path/to/chrome --no-crash --query "?seed=1&hour=12&weather=clear" --eval "$(cat scripts/checks/aim.js)"
 # the same boot, then the stage is resized (wide, odd, upright, huge, tiny): the canvas must follow in size and aspect
 node scripts/smoke.mjs --chrome /path/to/chrome --no-crash --eval "$(cat scripts/checks/resize.js)"
 ```
@@ -184,7 +196,7 @@ node scripts/smoke.mjs --chrome /path/to/chrome --no-crash --eval "$(cat scripts
 
 ```
 index.html            page, import map, the whole UI (hint line, clock and weather, joystick, three buttons, a jump
-                      button on touch screens, two more while flying)
+                      button on touch screens, two more while flying, the crosshair and the aim button)
 src/main.js           wiring and the frame step
 src/boot.js           engine creation and putting it on the page (the engine owns the canvas, its size and the loop)
 src/world.js          sky, sun, terrain, water, districts, trees
@@ -210,13 +222,14 @@ src/hitfx.js          sparks and chips at the point of a hit
 src/weapons.js        the three weapons: lying about, in the hand, the slingshot's pellets
 src/ambient.js        traffic, pedestrians, birds
 src/photo-mode.js     filter presets
-src/input.js          keyboard, joystick, drag
+src/input.js          keyboard, mouse buttons, joystick, drag
 src/ui.js             hint line and buttons
 src/logic/*.js        engine-free logic: layout table, collision, input, mount (one state machine for bicycle,
                       cars and helicopter), drive, powertrain (pedals, pull curve, steering limit), damage (stages, what each costs), impact (shared blows, slides, falls, sleep), puffs, panelbox, flight, foot (walk, sprint, jump,
                       standable surfaces), light, weather (clock, sun, seeded weather states), events (storm, gust, shooting star, rainbow), attitude, camera, filter cycle, stride phase (gait),
                       action state, body poses, bicycle fit, combat (moves, combo chain, swing arcs, impact, shake),
-                      weapons (what is carried and held, pickups in reach, the pellet's arc and aim)
+                      weapons (what is carried and held, pickups in reach, the pellet's arc and aim),
+                      aim (the aim mode, its over-the-shoulder view, what the crosshair's ray meets)
 assets/               the one bundled asset (player character, CC BY-NC 4.0)
 ```
 

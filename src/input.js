@@ -1,4 +1,4 @@
-// DOM input: keyboard, on-screen joystick (touch) and drag-to-orbit.
+// DOM input: keyboard, mouse buttons, on-screen joystick (touch) and drag-to-orbit.
 // The joystick maths is the engine's own pure helper; the engine's VirtualJoystick class itself
 // needs the 2D game runtime, so the DOM part lives here.
 import { computeJoystickVector } from '@holtjs/stage/joystick';
@@ -6,12 +6,15 @@ import { ACTION_KEYS, footInput, keysToFlight, keysToHandbrake, keysToStick, mer
 
 const STICK_RADIUS = 52;
 
-export function createInput({ host, stickEl, knobEl, liftUpEl, liftDownEl, handbrakeEl, onAction, onOrbit }) {
+export function createInput({ host, stickEl, knobEl, liftUpEl, liftDownEl, handbrakeEl, aimEl, onAction, onOrbit }) {
   const held = new Set();
   // Keys whose press was used up by an action: they do not count as held until let go.
   const spent = new Set();
   let touchStick = { x: 0, y: 0 };
   let lift = 0;
+  // Hold to aim: the right mouse button while the pointer is captured, or the 瞄 button (touch).
+  let aimMouse = false;
+  let aimTouch = false;
 
   window.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -31,6 +34,8 @@ export function createInput({ host, stickEl, knobEl, liftUpEl, liftDownEl, handb
     held.clear();
     spent.clear();
     lift = 0;
+    aimMouse = false;
+    aimTouch = false;
   });
 
   // --- climb / descend buttons (held) -------------------------------------------------
@@ -60,6 +65,38 @@ export function createInput({ host, stickEl, knobEl, liftUpEl, liftDownEl, handb
     });
     for (const type of ['pointerup', 'pointercancel']) handbrakeEl.addEventListener(type, () => (handbrakeHeld = 0));
     handbrakeEl.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  // The aim button (held), shown only with a ranged weapon in hand. Dragging the thumb that holds it turns
+  // the view, so one thumb can aim; so does dragging anywhere else on the view with another finger.
+  if (aimEl) {
+    let aimPointer = null;
+    let ax = 0;
+    let ay = 0;
+    aimEl.addEventListener('pointerdown', (e) => {
+      aimTouch = true;
+      aimPointer = e.pointerId;
+      ax = e.clientX;
+      ay = e.clientY;
+      try {
+        aimEl.setPointerCapture(e.pointerId);
+      } catch {}
+      e.preventDefault();
+    });
+    aimEl.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== aimPointer) return;
+      onOrbit(e.clientX - ax, e.clientY - ay);
+      ax = e.clientX;
+      ay = e.clientY;
+    });
+    for (const type of ['pointerup', 'pointercancel']) {
+      aimEl.addEventListener(type, (e) => {
+        if (e.pointerId !== aimPointer) return;
+        aimPointer = null;
+        aimTouch = false;
+      });
+    }
+    aimEl.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
   // --- joystick -------------------------------------------------------------------------
@@ -102,12 +139,9 @@ export function createInput({ host, stickEl, knobEl, liftUpEl, liftDownEl, handb
     if (e.target.closest('#stick, #buttons, #lift, #drive, #hud, #arms')) return;
     // Mouse: a click on the view captures the pointer, after which moving the mouse turns the view
     // (Esc lets go). Touch and pen keep drag-to-orbit; so does the mouse if capture is refused.
-    // While the pointer is captured a click is not a drag (and capturing it again is an error).
-    if (document.pointerLockElement === host) {
-      // ... it is an attack (left button). The click that captured the pointer was not.
-      if (e.button === 0) onAction('attack');
-      return;
-    }
+    // While the pointer is captured a click is not a drag (and capturing it again is an error): the
+    // buttons are read below, from the mouse events.
+    if (document.pointerLockElement === host) return;
     if (e.pointerType === 'mouse' && host.requestPointerLock) {
       try {
         const asked = host.requestPointerLock();
@@ -123,6 +157,25 @@ export function createInput({ host, stickEl, knobEl, liftUpEl, liftDownEl, handb
   });
   document.addEventListener('mousemove', (e) => {
     if (document.pointerLockElement === host) onOrbit(e.movementX, e.movementY);
+  });
+  // The buttons of a captured mouse: left attacks (the click that captured it did not), right is held to
+  // aim. Mouse events, not pointer events: with the right button already down, pressing the left one is
+  // no new `pointerdown`, only a `pointermove` with other `buttons`.
+  document.addEventListener('mousedown', (e) => {
+    if (document.pointerLockElement !== host) return;
+    if (e.button === 0) onAction('attack');
+    if (e.button === 2) aimMouse = true;
+    e.preventDefault();
+  });
+  document.addEventListener('mouseup', (e) => {
+    if (e.button === 2) aimMouse = false;
+  });
+  document.addEventListener('pointerlockchange', () => {
+    if (document.pointerLockElement !== host) aimMouse = false;
+  });
+  // No browser menu on the game: not on the view, and not from a captured mouse wherever it reports to.
+  document.addEventListener('contextmenu', (e) => {
+    if (document.pointerLockElement === host) e.preventDefault();
   });
   host.addEventListener('pointermove', (e) => {
     if (e.pointerId !== orbitPointer || document.pointerLockElement === host) return;
@@ -158,6 +211,10 @@ export function createInput({ host, stickEl, knobEl, liftUpEl, liftDownEl, handb
     /** The car's handbrake, 0 or 1: Space, or the held 手刹 button. */
     handbrake() {
       return handbrakeHeld || keysToHandbrake(held);
+    },
+    /** True while the aim button is held: the right mouse button (pointer captured) or the 瞄 button. */
+    aim() {
+      return aimMouse || aimTouch;
     },
     /** Keyboard camera turn: -1 left, +1 right. */
     cameraTurn() {

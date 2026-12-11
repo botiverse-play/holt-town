@@ -5,7 +5,8 @@
 // Engine parts: the held weapon is a child of the character's right-hand bone (found with
 // detectHumanoidBoneMap, attached with attachToHumanoidSocket), so it follows every swing by itself;
 // the pellets are a ProjectileSystem3D pool stepped with stepProjectiles3D (gravity, sphere targets, a
-// segment collider for walls, the ground), aimed with solveBallisticLaunchVelocity3D.
+// segment collider for walls, the ground), aimed with solveBallisticLaunchVelocity3D: at the target a
+// quick shot picks for itself, or at the point the crosshair is on (src/logic/aim.js).
 import {
   MeshRenderer,
   PhysicalMaterial3D,
@@ -19,9 +20,11 @@ import {
   solveBallisticLaunchVelocity3D,
   stepProjectiles3D,
 } from '@holtjs/stage/entity';
+import { aimCarry, lobElevation } from './logic/aim.js';
 import { standHeight } from './logic/layout.js';
 import {
-  WEAPONS, createInventory, cycleSlot, dropHeld, heldWeapon, launchVelocity, nearestPickup, pickUp, selectSlot, shotTarget, solidAt,
+  WEAPONS, createInventory, cycleSlot, dropHeld, heldWeapon, launchVelocity, nearestPickup, passHeight, pickUp, selectSlot, shotTarget,
+  solidAt,
 } from './logic/weapons.js';
 
 /** Where weapons lie: [id, x, z]. A taken one is put out again after RESTOCK seconds. */
@@ -143,6 +146,11 @@ export function createWeapons({ scene, player, collision }) {
     hands[id] = item;
   }
   let shown = true;
+  // While a ranged weapon is aimed the arm holds it up along the line of sight: the pose eases there and back.
+  let raised = null;
+  let raise = 0;
+  const aimPose = { dir: [0, 0, 1], straight: 0.9 };
+  const armPose = { dir: [0, 0, 1], straight: 0.9 };
 
   // --- on the ground -----------------------------------------------------------------------------
   let stamp = 0;
@@ -219,8 +227,41 @@ export function createWeapons({ scene, player, collision }) {
   function changed() {
     const id = shown ? heldWeapon(inventory) : null;
     for (const kind of Object.keys(hands)) hands[kind].isActive = kind === id;
-    hero.carry = id ? HOLD[id].carry : null;
+    poseArm();
     if (api.onChange) api.onChange(inventory);
+  }
+
+  /** The right arm's pose for what is held: carried, or `raise` (0..1) of the way up to the aim. */
+  function poseArm() {
+    const id = shown ? heldWeapon(inventory) : null;
+    if (!id) {
+      hero.carry = null;
+      raise = 0;
+      return;
+    }
+    const carry = HOLD[id].carry;
+    if (raise <= 0) {
+      hero.carry = carry;
+      return;
+    }
+    const k = raise * raise * (3 - 2 * raise);
+    for (let i = 0; i < 3; i++) armPose.dir[i] = carry.dir[i] + (aimPose.dir[i] - carry.dir[i]) * k;
+    armPose.straight = carry.straight + (aimPose.straight - carry.straight) * k;
+    hero.carry = armPose;
+  }
+
+  /** The hand a pellet leaves from, a little ahead of the body along `yaw`: written to `shot.position`. */
+  function fromHand(yaw) {
+    const hand = hero.joints.Hand_R.transform.getWorldPosition();
+    shot.position[0] = player.x + Math.sin(yaw) * 0.45;
+    shot.position[1] = Math.max(player.y + 0.9, Math.min(player.y + 1.45, hand[1]));
+    shot.position[2] = player.z + Math.cos(yaw) * 0.45;
+  }
+
+  function loose() {
+    fireProjectile3D(pool, shot);
+    system.syncInstancedMesh();
+    api.stats.shots++;
   }
 
   // --- pellets -----------------------------------------------------------------------------------
@@ -342,12 +383,8 @@ export function createWeapons({ scene, player, collision }) {
      * leaves at the slingshot's own elevation and falls where it falls.
      */
     fire(yaw, targets) {
-      const sin = Math.sin(yaw);
-      const cos = Math.cos(yaw);
-      const hand = hero.joints.Hand_R.transform.getWorldPosition();
-      shot.position[0] = player.x + sin * 0.45;
-      shot.position[1] = Math.max(player.y + 0.9, Math.min(player.y + 1.45, hand[1]));
-      shot.position[2] = player.z + cos * 0.45;
+      fromHand(yaw);
+      lead[1] = 0;
       launchVelocity(yaw, R.elevation, R.speed, shot.velocity);
       const i = shotTarget(player.x, player.z, yaw, targets, R.range, R.cone);
       if (i >= 0) {
@@ -364,10 +401,46 @@ export function createWeapons({ scene, player, collision }) {
           shot.velocity[2] = sol.velocity[2];
         }
       }
-      fireProjectile3D(pool, shot);
-      system.syncInstancedMesh();
-      api.stats.shots++;
+      loose();
       return i;
+    },
+    /**
+     * Loose a pellet at `point` ([x, y, z]: what the crosshair is on), the launch solved from the hand so
+     * its arc passes through it. Out of reach, it leaves along the crosshair's heading (`dir`, the unit
+     * line of sight) at the elevation that carries farthest. Returns true if the point was in reach.
+     */
+    fireAt(point, dir) {
+      fromHand(Math.atan2(point[0] - player.x, point[2] - player.z));
+      lead[0] = 0;
+      lead[1] = 0;
+      lead[2] = 0;
+      // The solver's arc is the closed form: no drag, no time step. The pellet has both and would pass a
+      // little under the point (more, the farther it is), so the launch is solved again for a point raised
+      // by what the last one missed by, until it passes through the point itself.
+      aimAt[0] = point[0];
+      aimAt[1] = point[1];
+      aimAt[2] = point[2];
+      let sol = solveBallisticLaunchVelocity3D(shot.position, aimAt, R.speed, solveOptions, solution);
+      for (let k = 0; k < 4 && sol.inRange; k++) {
+        const miss = passHeight(shot.position, sol.velocity, point, R.gravity, shot.drag);
+        if (!(Math.abs(miss) > 0.02)) break; // near enough, or (NaN) it never gets there: leave it
+        aimAt[1] -= miss;
+        sol = solveBallisticLaunchVelocity3D(shot.position, aimAt, R.speed, solveOptions, solution);
+      }
+      if (sol.inRange) {
+        shot.velocity[0] = sol.velocity[0];
+        shot.velocity[1] = sol.velocity[1];
+        shot.velocity[2] = sol.velocity[2];
+      } else {
+        const sight = Math.asin(Math.max(-1, Math.min(1, dir[1])));
+        launchVelocity(Math.atan2(dir[0], dir[2]), lobElevation(sight, R.speed, R.gravity, point[1] - shot.position[1]), R.speed, shot.velocity);
+      }
+      loose();
+      return sol.inRange;
+    },
+    /** Hold the weapon up along a line of sight of `pitch` (rad, up positive) while aiming; `null` lowers it. */
+    aim(pitch) {
+      raised = pitch;
     },
     /**
      * Once a frame. `targets` is everything a pellet can strike, `solids` the circles of whatever is
@@ -375,6 +448,11 @@ export function createWeapons({ scene, player, collision }) {
      * lands: `index` into `targets`, or -1 for a wall or the ground.
      */
     update(dt, targets, solids, onHit) {
+      if (raised !== null || raise > 0) {
+        if (raised !== null) aimCarry(raised, aimPose);
+        raise = raised !== null ? Math.min(1, raise + dt * 7) : Math.max(0, raise - dt * 7);
+        poseArm();
+      }
       for (const p of pickups) {
         if (p.live) {
           p.spin += dt * 1.5;
