@@ -84,7 +84,15 @@ There are no other model, image or audio files in the repository.
   over as the shadow-casting light, and street lamps, lit details on the buildings and car lamps come on.
 - Weather that turns by itself and can be switched: clear, overcast, rain (streaks, splash rings, a dark glossy
   road that takes a minute to dry), fog (tens of metres of view) and snow (flakes, the ground whitening as it
-  settles). Clouds, haze, light and shadow depth follow; trees sway harder in wind on WebGPU.
+  settles). Clouds, haze, light and shadow depth follow; trees sway harder in wind on WebGPU. What comes next
+  and how long it stays is drawn by chance, and the hour sets the odds: fog belongs to dawn, snow falls only
+  between 20:00 and 08:00, the sky is most often clear around midday, rain comes mostly in the afternoon and
+  evening. Nothing jumps: it clouds over before it rains or snows.
+- Random events on top of the weather: a thunderstorm in the rain (lightning flashes, each followed by thunder,
+  sooner and louder the nearer it struck), a gust of wind, a shooting star on a clear night, a rainbow when
+  rain ends under a low sun. Each says a line as it starts.
+- The chance is seeded: `?seed=7` repeats a run, `?hour=5.5` and `?weather=fog` choose the hour and the weather
+  it starts with.
 - Photo mode: cycle through the engine's stylized post-processing filters.
 
 ## Controls
@@ -144,7 +152,7 @@ The engine build is vendored in `vendor/stage` (version in `vendor/stage/VERSION
 ## Tests
 
 Pure game logic (layout, collision, input mapping, mount state machine, driving, the powertrain, flying, walking / sprinting /
-jumping and what can be stood on, the light balance that keeps shadows visible, the clock, sun path and weather state machine, camera, filter cycle, stride phase, action state, poses, bicycle fit) is unit-tested with Node's built-in runner; the layout tests
+jumping and what can be stood on, the light balance that keeps shadows visible, the clock, sun path, the seeded weather and its hour rules, the random events and their conditions and rates, camera, filter cycle, stride phase, action state, poses, bicycle fit) is unit-tested with Node's built-in runner; the layout tests
 measure the real engine-generated geometry, and `test/hero.test.mjs` runs the character rig against the real
 engine build and the real asset (feet stay planted while walking, feet and hands stay on the pedals and grips
 while riding). `test/drive.test.mjs` and `test/flight.test.mjs` drive a car and fly the helicopter with the
@@ -180,7 +188,9 @@ index.html            page, import map, the whole UI (hint line, clock and weath
 src/main.js           wiring and the frame step
 src/boot.js           engine creation and putting it on the page (the engine owns the canvas, its size and the loop)
 src/world.js          sky, sun, terrain, water, districts, trees
-src/sky.js            time of day and weather applied to the engine: light, clouds, haze, rain, snow, lamps
+src/sky.js            time of day, weather and events applied to the engine: light, clouds, haze, rain, snow, lamps,
+                      the lightning flash, the shooting star, the rainbow
+src/sound.js          thunder: rendered by the engine's synthesizer, played with Web Audio
 src/hero.js           the player character: glTF load, gait + IK posing, combat clips
 src/character.js      primitive-built chibi for the ambient pedestrians
 src/player.js         on-foot (walk, sprint, jump) and riding movement, the show-a-move action
@@ -204,7 +214,7 @@ src/input.js          keyboard, joystick, drag
 src/ui.js             hint line and buttons
 src/logic/*.js        engine-free logic: layout table, collision, input, mount (one state machine for bicycle,
                       cars and helicopter), drive, powertrain (pedals, pull curve, steering limit), damage (stages, what each costs), impact (shared blows, slides, falls, sleep), puffs, panelbox, flight, foot (walk, sprint, jump,
-                      standable surfaces), light, weather (clock, sun, weather states), attitude, camera, filter cycle, stride phase (gait),
+                      standable surfaces), light, weather (clock, sun, seeded weather states), events (storm, gust, shooting star, rainbow), attitude, camera, filter cycle, stride phase (gait),
                       action state, body poses, bicycle fit, combat (moves, combo chain, swing arcs, impact, shake),
                       weapons (what is carried and held, pickups in reach, the pellet's arc and aim)
 assets/               the one bundled asset (player character, CC BY-NC 4.0)

@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LIGHT, groundLight } from '../src/logic/light.js';
 import {
-  DAY_SECONDS, SKIP_HOURS, WEATHERS, WEATHER_BLEND, WEATHER_CYCLE, WEATHER_HOLD, WEATHER_LABELS, WEATHER_PARAMS,
-  createClock, createWeather, daylight, formatClock, nextWeather, rgbToHex, skipTime, skyLook, sunDirection,
-  tickClock, tickWeather, twilight, weatherParams,
+  DAY_SECONDS, SKIP_HOURS, SNOW_HOURS, WEATHERS, WEATHER_BLEND, WEATHER_HOLD, WEATHER_LABELS, WEATHER_NEXT, WEATHER_PARAMS,
+  createClock, createRng, createWeather, daylight, formatClock, nextWeather, pickWeather, rand, randBetween, rgbToHex, skipTime,
+  skyLook, sunDirection, tickClock, tickWeather, twilight, weatherChance, weatherParams,
 } from '../src/logic/weather.js';
 
 const DT = 1 / 60;
@@ -53,26 +53,153 @@ test('sun: up in the east at six, highest in the south at noon, down in the west
   assert.ok(twilight(6.2) > 0.8 && twilight(18) > 0.8 && twilight(12) === 0 && twilight(0) === 0);
 });
 
-test('weather: five states with labels; left alone it walks its cycle, holding and blending each', () => {
+/** Run a weather for `days` with the clock, calling `each(hour, changedId)` every tick. */
+const live = (seed, days, each, startHour = 10) => {
+  const w = createWeather('clear', seed);
+  const c = createClock(startHour);
+  const dt = 0.1;
+  for (let t = 0; t < days * DAY_SECONDS; t += dt) {
+    tickClock(c, dt);
+    each(c.hour, tickWeather(w, dt, c.hour), w);
+  }
+  return w;
+};
+const nearDawn = (hour) => hour >= 3.5 && hour <= 9;
+
+test('weather: five states with labels; left alone it keeps turning, each state held for a time inside its range', () => {
   assert.deepEqual(WEATHERS, ['clear', 'overcast', 'rain', 'fog', 'snow']);
   for (const id of WEATHERS) {
-    assert.ok(WEATHER_LABELS[id] && WEATHER_PARAMS[id] && WEATHER_HOLD[id] > 20);
-    assert.ok(WEATHER_CYCLE.includes(id), `${id} turns up by itself`);
+    assert.ok(WEATHER_LABELS[id] && WEATHER_PARAMS[id] && WEATHER_HOLD[id][0] > 20 && WEATHER_HOLD[id][1] > WEATHER_HOLD[id][0]);
+    assert.ok(WEATHER_NEXT[id].length > 0 && !WEATHER_NEXT[id].includes(id), `${id} turns into something else`);
   }
   const w = createWeather();
   assert.equal(w.id, 'clear');
   assert.deepEqual(weatherParams(w), { ...WEATHER_PARAMS.clear, wet: 0, cover: 0 });
-  const seen = ['clear'];
-  let seconds = 0;
-  while (seen.length < WEATHER_CYCLE.length + 1) {
-    const changed = tickWeather(w, DT);
-    seconds += DT;
-    if (changed) seen.push(changed);
-    assert.ok(seconds < 900, 'keeps moving');
+  // Fixed at noon, so the hour ends nothing early: every stay is a blend and then a hold inside the range.
+  const stays = [];
+  let id = 'clear';
+  let since = -WEATHER_BLEND; // it starts settled
+  for (let t = 0; t < 4000; t += DT) {
+    const changed = tickWeather(w, DT, 12);
+    if (!changed) continue;
+    stays.push({ id, seconds: t - since - WEATHER_BLEND });
+    id = changed;
+    since = t;
   }
-  assert.deepEqual(seen, [...WEATHER_CYCLE, WEATHER_CYCLE[0]]);
-  const whole = WEATHER_CYCLE.reduce((s, id) => s + WEATHER_HOLD[id] + WEATHER_BLEND, 0) - WEATHER_BLEND; // it starts settled
-  assert.ok(Math.abs(seconds - whole) < 1, `one round takes ${whole} s`);
+  assert.ok(stays.length > 25, 'keeps moving');
+  for (const s of stays) {
+    assert.ok(s.seconds > WEATHER_HOLD[s.id][0] - 0.1 && s.seconds < WEATHER_HOLD[s.id][1] + 0.1, `${s.id} held ${s.seconds} s`);
+  }
+  const lengths = new Set(stays.filter((s) => s.id === 'clear').map((s) => Math.round(s.seconds)));
+  assert.ok(lengths.size > 3, 'the hold varies');
+});
+
+test('weather: the same seed gives the same weather, another seed another', () => {
+  const story = (seed) => {
+    const out = [];
+    live(seed, 3, (hour, changed) => changed && out.push(`${changed}@${hour.toFixed(3)}`));
+    return out;
+  };
+  assert.deepEqual(story(7), story(7));
+  assert.ok(story(7).length > 15);
+  assert.notDeepEqual(story(7), story(8));
+  // The source itself: numbers in [0, 1), repeatable, spread out.
+  const a = createRng(42);
+  const b = createRng(42);
+  let sum = 0;
+  for (let i = 0; i < 5000; i++) {
+    const v = rand(a);
+    assert.equal(v, rand(b));
+    assert.ok(v >= 0 && v < 1);
+    sum += v;
+  }
+  assert.ok(Math.abs(sum / 5000 - 0.5) < 0.02);
+  const r = randBetween(createRng(3), 5, 9);
+  assert.ok(r >= 5 && r < 9);
+});
+
+test('weather: nothing jumps - clear clouds over before rain or snow, and they thin out before it clears', () => {
+  assert.ok(!WEATHER_NEXT.clear.includes('rain') && !WEATHER_NEXT.clear.includes('snow'));
+  assert.deepEqual(WEATHER_NEXT.rain, ['overcast']);
+  assert.deepEqual(WEATHER_NEXT.snow, ['overcast']);
+  for (const seed of [1, 2, 3]) {
+    let last = 'clear';
+    const seen = new Set();
+    live(seed, 20, (hour, changed) => {
+      if (!changed) return;
+      assert.ok(WEATHER_NEXT[last].includes(changed), `${last} -> ${changed}`);
+      seen.add(changed);
+      last = changed;
+    });
+    assert.equal(seen.size, WEATHERS.length, 'every state turns up by itself');
+  }
+  // The draw only ever answers with one of the states allowed, at any hour.
+  const rng = createRng(5);
+  for (let i = 0; i < 4000; i++) {
+    const from = WEATHERS[i % WEATHERS.length];
+    assert.ok(WEATHER_NEXT[from].includes(pickWeather(from, (i * 0.37) % 24, rng)));
+  }
+});
+
+test('weather: the hour sets the odds - no snow by day, fog mostly near dawn, clear at midday, rain later', () => {
+  const rng = createRng(11);
+  const share = (from, hour, id, n = 4000) => {
+    let hits = 0;
+    for (let i = 0; i < n; i++) if (pickWeather(from, hour, rng) === id) hits++;
+    return hits / n;
+  };
+  // Many draws at each hour of the day: snow never starts outside its hours.
+  for (let h = SNOW_HOURS.to; h < SNOW_HOURS.from; h += 0.25) assert.equal(share('overcast', h, 'snow', 400), 0, `snow drawn at ${h}`);
+  assert.equal(weatherChance('snow', 12), 0);
+  assert.ok(share('overcast', 2, 'snow') > 0.15);
+  assert.ok(share('clear', 6, 'fog') > 0.6 && share('clear', 13, 'fog') < 0.03 && share('clear', 22, 'fog') < 0.03);
+  assert.ok(share('overcast', 12.5, 'clear') > 0.6, 'at midday the sky mostly opens');
+  assert.ok(share('overcast', 17.5, 'rain') > 2 * share('overcast', 9, 'rain'), 'rain belongs to the afternoon and evening');
+  assert.ok(share('overcast', 17.5, 'rain') > share('overcast', 17.5, 'clear'));
+
+  // And lived through: weeks of weather on the clock, over several seeds.
+  let fog = 0;
+  let fogAtDawn = 0;
+  let snowTicks = 0;
+  let rainLate = 0;
+  let rainEarly = 0;
+  for (const seed of [1, 2, 3, 4, 5]) {
+    live(seed, 28, (hour, changed, w) => {
+      if (changed === 'fog') {
+        fog++;
+        if (nearDawn(hour)) fogAtDawn++;
+      }
+      if (w.id === 'snow') {
+        snowTicks++;
+        assert.ok(hour >= SNOW_HOURS.from || hour < SNOW_HOURS.to + 1, `snow at ${hour.toFixed(2)}`);
+      }
+      if (w.id === 'rain') {
+        if (hour >= 13 && hour < 22) rainLate++;
+        else if (hour >= 4 && hour < 13) rainEarly++;
+      }
+    });
+  }
+  assert.ok(fog > 40 && fogAtDawn / fog > 0.75, `fog near dawn: ${fogAtDawn} of ${fog}`);
+  assert.ok(snowTicks > 0, 'it does snow');
+  assert.ok(rainLate > 1.5 * rainEarly, `rain late ${rainLate} vs early ${rainEarly}`);
+});
+
+test('weather: snow that the night brought ends when the morning comes; snow chosen by hand holds its time', () => {
+  const w = createWeather('snow', 3);
+  w.hold = 1e9;
+  run(() => tickWeather(w, DT, 6), 5);
+  assert.equal(w.id, 'snow');
+  assert.equal(tickWeather(w, DT, 9), 'overcast');
+  const mine = createWeather('fog', 3);
+  assert.equal(nextWeather(mine), 'snow');
+  let changed = null;
+  let seconds = 0;
+  while (!changed) {
+    changed = tickWeather(mine, DT, 12);
+    seconds += DT;
+  }
+  assert.equal(changed, 'overcast');
+  assert.ok(seconds > WEATHER_BLEND + WEATHER_HOLD.snow[0] - 0.1, `snow at noon by hand held ${seconds} s`);
 });
 
 test('weather: a change is a blend with no jump in any number', () => {
@@ -94,16 +221,29 @@ test('weather: a change is a blend with no jump in any number', () => {
   for (const k of Object.keys(WEATHER_PARAMS.rain)) assert.ok(Math.abs(settled[k] - WEATHER_PARAMS.rain[k]) < 1e-9);
 });
 
-test('weather: the key steps through all five and wraps; the automatic cycle carries on from there', () => {
-  const w = createWeather();
+test('weather: the key steps through all five and wraps; the automatic weather carries on from there', () => {
+  const w = createWeather('clear', 9);
   const pressed = [];
   for (let i = 0; i < 5; i++) pressed.push(nextWeather(w));
   assert.deepEqual(pressed, ['overcast', 'rain', 'fog', 'snow', 'clear']);
   nextWeather(w); // overcast
   nextWeather(w); // rain
   let changed = null;
-  for (let i = 0; i < (WEATHER_BLEND + WEATHER_HOLD.rain + 1) * 60 && !changed; i++) changed = tickWeather(w, DT);
-  assert.equal(changed, 'overcast', 'after rain the cycle goes on to what follows rain in it');
+  let seconds = 0;
+  for (; seconds < WEATHER_BLEND + WEATHER_HOLD.rain[1] + 1 && !changed; seconds += DT) changed = tickWeather(w, DT, 15);
+  assert.equal(changed, 'overcast', 'after rain it thins out, whoever started the rain');
+  assert.ok(seconds > WEATHER_BLEND + WEATHER_HOLD.rain[0] - 0.1, 'and the rain got its time first');
+  // From there it is the automatic weather again: it goes on turning by its own rules.
+  let last = 'overcast';
+  let turns = 0;
+  for (let t = 0; t < 1200; t += DT) {
+    const next = tickWeather(w, DT, 15);
+    if (!next) continue;
+    assert.ok(WEATHER_NEXT[last].includes(next), `${last} -> ${next}`);
+    last = next;
+    turns++;
+  }
+  assert.ok(turns >= 8);
 });
 
 test('weather: rain wets the ground in seconds and it dries in minutes; snow settles and melts', () => {

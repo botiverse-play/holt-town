@@ -27,8 +27,10 @@ import {
 import { CAMERA_RIGS, createFollowCamera, orbitCamera, updateFollowCamera } from './logic/camera.js';
 import { CARS, WORLD, deckAt, groundHeight, standHeight } from './logic/layout.js';
 import {
-  WEATHER_LABELS, createClock, createWeather, formatClock, nextWeather, skipTime, tickClock, tickWeather, weatherParams,
+  WEATHERS, WEATHER_LABELS, createClock, createWeather, formatClock, nextWeather, skipTime, tickClock, tickWeather, weatherParams,
 } from './logic/weather.js';
+import { EVENT_LABELS, createEvents, eventEffects, tickEvents } from './logic/events.js';
+import { createSound } from './sound.js';
 
 const DEG = Math.PI / 180;
 
@@ -88,8 +90,14 @@ async function main() {
   const cam = createFollowCamera(player.yaw);
   const minimap = createMinimap(document.getElementById('stage'));
   const sky = createSky(scene, world, { sun, fill });
-  const clock = createClock(10);
-  const weather = createWeather('clear');
+  // The weather and the events are random but seeded: `?seed=7` repeats a run, `?hour=5.5` and `?weather=fog`
+  // choose where it starts (for looking at something on purpose, and for checks that need a known sky).
+  const seed = params.has('seed') ? Number(params.get('seed')) >>> 0 : (Date.now() ^ (Math.random() * 0x100000000)) >>> 0;
+  const startHour = Number(params.get('hour'));
+  const clock = createClock(params.has('hour') && Number.isFinite(startHour) ? startHour : 10);
+  const weather = createWeather(WEATHERS.includes(params.get('weather')) ? params.get('weather') : 'clear', seed);
+  const events = createEvents(seed ^ 0x9e3779b9);
+  const sound = createSound();
   const combat = createCombat({ scene, player, collision, ambient, knocks });
   combat.weapons.onChange = (inv) => ui.setArms(inv.slots, inv.held);
   let lampLevel = -1;
@@ -379,11 +387,19 @@ async function main() {
 
     // Time of day and weather: the clock runs, the weather turns by itself, and the sky follows both.
     tickClock(clock, dt);
-    tickWeather(weather, dt);
+    tickWeather(weather, dt, clock.hour);
+    const p = weatherParams(weather);
+    // Events on top of the weather: each says a line as it starts; thunder comes a moment after its lightning.
+    for (const e of tickEvents(events, dt, clock.hour, p)) {
+      if (EVENT_LABELS[e.type]) ui.say(EVENT_LABELS[e.type], 3.5);
+      if (e.type === 'thunder') sound.thunder(e.near);
+    }
+    const fx = eventEffects(events);
+    p.wind += fx.wind;
     // The driven car or the bicycle carries a light ahead of itself after dark.
     const lit = car ? car.state : riding ? bike.state : null;
     const beam = lit ? { x: lit.x + Math.sin(lit.yawRad) * 3.2, y: lit.y + 0.9, z: lit.z + Math.cos(lit.yawRad) * 3.2 } : null;
-    const look = sky.apply(clock.hour, weatherParams(weather), { air: airView, groundY: standHeight(player.x, player.z), beam });
+    const look = sky.apply(clock.hour, p, { air: airView, groundY: standHeight(player.x, player.z), beam, view, fx });
     if (Math.abs(look.lamps - lampLevel) > 0.01) {
       lampLevel = look.lamps;
       setCarLamps(lampLevel);
@@ -431,6 +447,8 @@ async function main() {
     world,
     clock,
     weather,
+    events,
+    seed,
     changeWeather,
     fastForward,
     nextFilter,

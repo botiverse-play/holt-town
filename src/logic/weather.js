@@ -97,24 +97,91 @@ export const WEATHER_PARAMS = {
 };
 const PARAM_KEYS = Object.keys(WEATHER_PARAMS.clear);
 
-/** The order the weather takes when left alone, and how long each state holds before the next (s). */
-export const WEATHER_CYCLE = ['clear', 'overcast', 'rain', 'overcast', 'clear', 'fog', 'clear', 'snow'];
-export const WEATHER_HOLD = { clear: 80, overcast: 40, rain: 60, fog: 50, snow: 60 };
+/**
+ * What each state can turn into by itself. Nothing jumps: clear clouds over before it rains or snows, and rain
+ * and snow thin out to an overcast sky before it clears.
+ */
+export const WEATHER_NEXT = {
+  clear: ['overcast', 'fog'],
+  overcast: ['clear', 'rain', 'snow', 'fog'],
+  rain: ['overcast'],
+  fog: ['clear', 'overcast'],
+  snow: ['overcast'],
+};
+/** How long each state holds before the next: [least, most] seconds, drawn evenly between. */
+export const WEATHER_HOLD = { clear: [60, 150], overcast: [25, 55], rain: [45, 100], fog: [35, 70], snow: [45, 90] };
 /** Seconds one state takes to turn into the next. */
 export const WEATHER_BLEND = 10;
+/** Snow falls from this hour of the evening to this hour of the morning, and at no other time. */
+export const SNOW_HOURS = { from: 20, to: 8 };
 /** The ground gets wet in seconds and dries in minutes; snow settles and melts about as slowly. */
 const WET_RATE = { up: 1 / 8, down: 1 / 45 };
 const COVER_RATE = { up: 1 / 20, down: 1 / 40 };
 
-export function createWeather(start = 'clear') {
+/**
+ * A small seeded random source (mulberry32) whose whole state is one integer, so the things that own one stay
+ * plain data. Logic never calls Math.random: the same seed gives the same weather and the same events.
+ */
+export function createRng(seed = 1) {
+  return { s: seed >>> 0 };
+}
+
+/** The next number in [0, 1). */
+export function rand(rng) {
+  rng.s = (rng.s + 0x6d2b79f5) >>> 0;
+  let x = Math.imul(rng.s ^ (rng.s >>> 15), 1 | rng.s);
+  x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+  return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+}
+
+/** Evenly between `a` and `b`. */
+export const randBetween = (rng, a, b) => a + (b - a) * rand(rng);
+
+/** A bell around `peak` (hours) that wraps at midnight: 1 at the peak, about 0.37 `width` hours away. */
+function around(hour, peak, width) {
+  const d = Math.abs(((hour - peak + 36) % 24) - 12);
+  return Math.exp(-((d / width) ** 2));
+}
+
+/**
+ * How likely each state is at `hour`, relative to the others it competes with (0 = cannot start now):
+ * clear peaks around midday, rain through the afternoon and evening, fog around dawn and hardly otherwise,
+ * snow only inside SNOW_HOURS.
+ */
+export function weatherChance(id, hour) {
+  const h = ((hour % 24) + 24) % 24;
+  if (id === 'clear') return 1 + 1.6 * around(h, 12.5, 4);
+  if (id === 'rain') return 0.35 + 1.5 * around(h, 17.5, 4.5);
+  if (id === 'fog') return 0.015 + 3 * around(h, 6, 1.8);
+  if (id === 'snow') return h >= SNOW_HOURS.from || h < SNOW_HOURS.to ? 0.6 : 0;
+  return 1;
+}
+
+/** What follows `from` at `hour`: one of WEATHER_NEXT[from], by weatherChance. */
+export function pickWeather(from, hour, rng) {
+  const options = WEATHER_NEXT[from];
+  const weights = options.map((id) => weatherChance(id, hour));
+  let r = rand(rng) * weights.reduce((s, v) => s + v, 0);
+  for (let i = 0; i < options.length; i++) {
+    r -= weights[i];
+    if (r < 0) return options[i];
+  }
+  return options[options.length - 1];
+}
+
+/** `seed` decides everything the weather does by itself from here on. */
+export function createWeather(start = 'clear', seed = 1) {
+  const rng = createRng(seed);
   return {
     /** The state being held or turned into. */
     id: start,
     /** The blended numbers at the moment the current change began. */
     from: { ...WEATHER_PARAMS[start] },
     t: 1,
-    hold: WEATHER_HOLD[start],
-    step: Math.max(0, WEATHER_CYCLE.indexOf(start)),
+    hold: randBetween(rng, ...WEATHER_HOLD[start]),
+    /** True while the state is one the weather key chose: it then holds its time whatever the hour. */
+    byHand: false,
+    rng,
     wet: 0,
     cover: 0,
   };
@@ -131,24 +198,28 @@ export function weatherParams(w) {
   return out;
 }
 
-function turnTo(w, id) {
+function turnTo(w, id, byHand) {
   const now = weatherParams(w);
   for (const key of PARAM_KEYS) w.from[key] = now[key];
   w.id = id;
   w.t = 0;
-  w.hold = WEATHER_HOLD[id];
+  w.hold = randBetween(w.rng, ...WEATHER_HOLD[id]);
+  w.byHand = byHand;
 }
 
-/** Advance the weather; returns the new state id on the frame it starts to change by itself, else null. */
-export function tickWeather(w, dt) {
+/**
+ * Advance the weather at `hour`; returns the new state id on the frame it starts to change by itself, else
+ * null. What comes next and how long it holds are drawn from the weather's own seeded source; the hour sets
+ * the odds, and ends a state that cannot be at that hour (snow when the morning comes).
+ */
+export function tickWeather(w, dt, hour = 12) {
   let changed = null;
   if (w.t < 1) {
     w.t = Math.min(1, w.t + dt / WEATHER_BLEND);
   } else {
     w.hold -= dt;
-    if (w.hold <= 0) {
-      w.step = (w.step + 1) % WEATHER_CYCLE.length;
-      turnTo(w, WEATHER_CYCLE[w.step]);
+    if (w.hold <= 0 || (!w.byHand && weatherChance(w.id, hour) === 0)) {
+      turnTo(w, pickWeather(w.id, hour, w.rng), false);
       changed = w.id;
     }
   }
@@ -159,13 +230,13 @@ export function tickWeather(w, dt) {
   return changed;
 }
 
-/** The weather key: on to the next state in WEATHERS, from whatever the sky looks like now. Returns its id. */
+/**
+ * The weather key: on to the next state in WEATHERS, from whatever the sky looks like now. Returns its id.
+ * The automatic weather carries on from there once the state has held its time.
+ */
 export function nextWeather(w) {
   const id = WEATHERS[(WEATHERS.indexOf(w.id) + 1) % WEATHERS.length];
-  turnTo(w, id);
-  // Pick the automatic cycle up from a matching place, so the weather does not snap back at once.
-  const at = WEATHER_CYCLE.indexOf(id);
-  if (at >= 0) w.step = at;
+  turnTo(w, id, true);
   return id;
 }
 
