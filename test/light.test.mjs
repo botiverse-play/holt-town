@@ -12,11 +12,12 @@ test('the sun carries most of the light on the ground, so its shadow can be seen
 });
 
 test('the balance this replaced: a sun under a sky four times as strong left a shadow of a tenth', () => {
-  const old = groundLight({ sun: 2.5, fill: 0.8, sky: 1.05, shadowDarkness: 0.62 });
+  // (That sky was written 1.05 on the scale of the renderer of the time, which did not divide by pi.)
+  const old = groundLight({ sun: 2.5, fill: 0.8, sky: 1.05 * Math.PI, shadowDarkness: 0.62 });
   assert.ok(old.sun < old.sky * 0.3);
   assert.ok(old.ratio > 0.85, `it kept ${(old.ratio * 100).toFixed(0)} % of the light in the shadow`);
   // Darkness alone could not have fixed it.
-  assert.ok(groundLight({ sun: 2.5, fill: 0.8, sky: 1.05, shadowDarkness: 1 }).ratio > 0.8);
+  assert.ok(groundLight({ sun: 2.5, fill: 0.8, sky: 1.05 * Math.PI, shadowDarkness: 1 }).ratio > 0.8);
 });
 
 test('a lower sun lights the ground less and the shadow fades with it', () => {

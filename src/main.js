@@ -469,7 +469,8 @@ async function main() {
     p.wind += fx.wind;
     // The driven car or the bicycle carries a light ahead of itself after dark.
     const lit = car ? car.state : riding ? bike.state : null;
-    const beam = lit ? { x: lit.x + Math.sin(lit.yawRad) * 3.2, y: lit.y + 0.9, z: lit.z + Math.cos(lit.yawRad) * 3.2 } : null;
+    // (It rides 1.3 m up: an inverse-square light any nearer the road burns a white spot under itself.)
+    const beam = lit ? { x: lit.x + Math.sin(lit.yawRad) * 3.2, y: lit.y + 1.3, z: lit.z + Math.cos(lit.yawRad) * 3.2 } : null;
     const look = sky.apply(clock.hour, p, { air: airView, groundY: standHeight(player.x, player.z), beam, view, fx });
     if (Math.abs(look.lamps - lampLevel) > 0.01) {
       lampLevel = look.lamps;

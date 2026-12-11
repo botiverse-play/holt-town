@@ -11,9 +11,15 @@ import { flashLook } from './logic/events.js';
 import { coverTerrain } from './world.js';
 
 const LAMP_COLOR = 0xffc68a;
-/** Point-light intensity of a street lamp fully on, and how far it reaches (m). */
-const LAMP_INTENSITY = 26;
-const LAMP_RANGE = 17;
+/**
+ * Point-light intensity of a street lamp fully on, and how far it reaches (m). A point light falls off with
+ * the square of the distance (engine 0.89.14 on, both backends): the pool a lamp casts from its post is as
+ * bright 4 m and 8 m away as the 26 of the WebGL2 renderer before that, which fell off more slowly.
+ */
+const LAMP_INTENSITY = 100;
+const LAMP_RANGE = 16;
+/** The light carried ahead of a driven vehicle: see `beam` in src/main.js for where it rides. */
+const HEADLIGHT_INTENSITY = 80;
 /** Warm glow given to the kits' accent parts (signs, panes, trim) at night. */
 const GLOW_COLOR = 0xffb25a;
 const GLOW_INTENSITY = 0.12;
@@ -227,8 +233,16 @@ export function createSky(scene, world, lights) {
     scene.sky = {
       ...baseSky,
       sunDirection: look.sunDirection,
-      turbidity: p.turbidity,
-      clouds: { ...baseSky.clouds, enabled: true, coverage: p.clouds, density: p.density, speed: 0.3 + 1.8 * p.wind },
+      turbidity: look.turbidity,
+      rayleigh: look.rayleigh,
+      mieCoefficient: look.mie,
+      mieDirectionalG: look.mieG,
+      // Under the horizon, past where the sea is drawn, the sky shows this: the haze, so the two meet.
+      groundColor: look.fogColor,
+      clouds: {
+        ...baseSky.clouds, enabled: true, coverage: look.cloudCover, density: p.density, speed: 0.3 + 1.8 * p.wind,
+        color: look.cloudColor, shadowColor: look.cloudShade, silverLining: look.cloudSilver,
+      },
     };
     scene.shadows = { ...scene.shadows, darkness: look.shadowDarkness };
     // From the air the haze opens up, in proportion to what the weather allows on the ground.
@@ -259,7 +273,7 @@ export function createSky(scene, world, lights) {
     if (headEntity.isActive !== Boolean(beam)) headEntity.isActive = Boolean(beam);
     if (beam) {
       headEntity.transform.setPosition(beam.x, beam.y, beam.z);
-      headlight.intensity = 30 * look.lamps;
+      headlight.intensity = HEADLIGHT_INTENSITY * look.lamps;
     }
     return look;
   }

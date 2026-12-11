@@ -242,6 +242,28 @@ export function nextWeather(w) {
 
 // --- what the renderer is given -------------------------------------------------------------------------
 
+/**
+ * The air of the physical sky, and its clouds. The engine's sky is single scattering, the same on both of
+ * its renderers, and takes what it is given literally, so three things are steered here:
+ *   - under a low sun the daytime numbers turn the whole sky olive green: the blue scattering (`rayleigh`)
+ *     and the weather's haze (`turbidity`) are thinned, the sky stays blue overhead and the clouds take the
+ *     warm light;
+ *   - in fog (`veil`: the haze closing in under about 150 m) the sky is to be the fog: no blue, haze that
+ *     scatters evenly in every direction (`mie`, `mieG`), and no clouds to stand sharp above a town that is
+ *     hidden at fifty metres;
+ *   - at night the clouds are lit by a sun that is under the horizon and come out brown: they are given
+ *     the colour of a night sky instead.
+ */
+const AIR = {
+  rayleigh: 1.3, lowSunRayleigh: 0.6, lowSunHaze: 0.45,
+  mie: 0.012, mieG: 0.82,
+  fog: { rayleigh: 0.2, turbidity: 10, mie: 0.1, mieG: 0.2 },
+};
+const CLOUD = { lit: [1, 1, 1], shade: [0.392, 0.455, 0.545], nightLit: [0.357, 0.435, 0.604], nightShade: [0.102, 0.133, 0.212], silver: 0.65 };
+/** The sky light left at night (same scale as LIGHT.sky: 0.05 * pi, see src/logic/light.js). */
+const NIGHT_SKY = 0.16;
+/** The eye opens up at night: half as far again as by day (LIGHT.exposure). */
+const NIGHT_EXPOSURE = 0.77;
 const SUN_WHITE = [1, 0.945, 0.847]; // 0xfff1d8
 const SUN_LOW = [1, 0.56, 0.3];
 const MOON = [0.62, 0.72, 1];
@@ -262,6 +284,8 @@ export function rgbToHex(c) {
  *   keyDirection   where the shadow-casting light is: the sun by day, the moon by night; always above the horizon
  *   key / fill / sky / exposure / shadowDarkness   light intensities, see src/logic/light.js
  *   keyColor, fogColor  0xRRGGBB           fogNear / fogFar  m
+ *   rayleigh / turbidity / mie / mieG   the air of the physical sky (see AIR)
+ *   cloudCover, cloudColor, cloudShade (0xRRGGBB), cloudSilver   the cloud layer
  *   lamps          0..1 street lamps, windows and headlights
  *   day            0..1 daylight
  */
@@ -274,7 +298,9 @@ export function skyLook(hour, p = WEATHER_PARAMS.clear, light = LIGHT) {
   const keyDirection = byDay ? sun : [-sun[0], -sun[1], -sun[2]];
   // The key light fades to nothing at the horizon, which is where the sun hands over to the moon.
   const key = byDay ? light.sun * smooth(0, 0.22, y) * p.sun : 1.3 * smooth(0, 0.25, -y) * lerp(0.35, 1, p.sun);
-  const keyColor = byDay ? mix3(SUN_WHITE, SUN_LOW, smooth(0.42, 0.02, y)) : MOON;
+  const low = smooth(0.42, 0.02, y); // 0 with the sun high .. 1 at the horizon and below
+  const keyColor = byDay ? mix3(SUN_WHITE, SUN_LOW, low) : MOON;
+  const veil = smooth(150, 60, p.fogFar); // 0 in any other weather .. 1 in fog
   const gloom = clamp01(1 - p.sun) * clamp01(p.grey);
   const haze = mix3(mix3(HAZE_DAY, HAZE_DUSK, dusk * (1 - p.grey) * 0.8), HAZE_GREY, p.grey);
   return {
@@ -283,13 +309,21 @@ export function skyLook(hour, p = WEATHER_PARAMS.clear, light = LIGHT) {
     key,
     keyColor: rgbToHex(keyColor),
     fill: light.fill * day * p.sun,
-    sky: lerp(0.05, light.sky, day) * p.sky,
+    sky: lerp(NIGHT_SKY, light.sky, day) * p.sky,
     environment: lerp(0.12, light.environment, day),
-    exposure: lerp(0.9, light.exposure, day),
+    exposure: lerp(NIGHT_EXPOSURE, light.exposure, day),
     shadowDarkness: light.shadowDarkness * p.shadow * (byDay ? 1 : 0.6),
     fogColor: rgbToHex(mix3(HAZE_NIGHT, haze, day)),
     fogNear: p.fogNear,
     fogFar: p.fogFar,
+    rayleigh: lerp(lerp(AIR.rayleigh, AIR.lowSunRayleigh, low), AIR.fog.rayleigh, veil),
+    turbidity: lerp(p.turbidity * lerp(1, AIR.lowSunHaze, low), AIR.fog.turbidity, veil),
+    mie: lerp(AIR.mie, AIR.fog.mie, veil),
+    mieG: lerp(AIR.mieG, AIR.fog.mieG, veil),
+    cloudCover: p.clouds * (1 - veil),
+    cloudColor: rgbToHex(mix3(CLOUD.nightLit, CLOUD.lit, day)),
+    cloudShade: rgbToHex(mix3(CLOUD.nightShade, CLOUD.shade, day)),
+    cloudSilver: CLOUD.silver * day,
     lamps: Math.max(1 - smooth(0, 0.28, y), gloom * 0.7),
     day,
   };

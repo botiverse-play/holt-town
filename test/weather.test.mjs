@@ -285,14 +285,14 @@ test('look: through the day the key light never comes from below, fades at the h
     assert.ok(look.key >= 0 && look.key <= LIGHT.sun + 1e-9);
     // No jumps: the sun hands over to the moon at zero brightness.
     assert.ok(Math.abs(look.key - last.key) < 0.25, `key jumped at ${h}`);
-    assert.ok(Math.abs(look.sky - last.sky) < 0.01 && Math.abs(look.exposure - last.exposure) < 0.01);
+    assert.ok(Math.abs(look.sky - last.sky) < 0.03 && Math.abs(look.exposure - last.exposure) < 0.01);
     assert.ok(Math.abs(look.lamps - last.lamps) < 0.05);
     last = look;
   }
   assert.ok(skyLook(6.02).key < 0.3 && skyLook(18).key < 0.05, 'nothing at the horizon');
   const night = skyLook(0);
   assert.equal(night.lamps, 1);
-  assert.ok(night.key > 0.8 && night.key < 2 && night.sky < 0.08 && night.day === 0, 'moonlight');
+  assert.ok(night.key > 0.8 && night.key < 2 && night.sky < 0.25 && night.day === 0, 'moonlight');
   assert.ok(night.keyDirection[1] > 0.8 && night.sunDirection[1] < -0.8);
   assert.ok(night.exposure > LIGHT.exposure, 'the eye opens up at night');
   assert.ok((night.fogColor & 0xff) < 40 && (night.fogColor >> 16) < 20, 'dark blue haze');

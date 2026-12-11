@@ -1,8 +1,11 @@
 // Photo mode: cycles the engine's stylized post-processing filters and back to none.
 import { createFilterCycle } from './logic/photo.js';
 
+// 'aces' is the curve the town's light was balanced under: until engine 0.89.12 the WebGL2 renderer drew
+// that kind of curve when asked for 'agx'. The real 'agx' is flatter and paler (lit grass a tenth darker,
+// every colour nearer grey), on both backends alike.
 const BASE = {
-  toneMapping: 'agx',
+  toneMapping: 'aces',
   vignette: { intensity: 0.1, smoothness: 0.6 },
 };
 

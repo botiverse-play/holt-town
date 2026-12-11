@@ -87,7 +87,7 @@ export function setupEnvironment(scene) {
     sunDirection: SUN_DIRECTION,
     turbidity: 2.2,
     rayleigh: 1.3,
-    groundColor: 0x6f9a63,
+    groundColor: 0xcfe4f2, // the haze; src/sky.js keeps it the colour of the haze of the hour
     clouds: { enabled: true, coverage: 0.42, density: 0.6, speed: 0.6 },
   };
   scene.bloom = { enabled: false };
