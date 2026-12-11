@@ -1,5 +1,6 @@
 // Ambient life, all driven by engine sims: signalled traffic (TrafficNetwork3D: the cars themselves
-// are in src/traffic.js), pedestrians that wait at the crossings (PedestrianCrowd3D) and a gull flock
+// are in src/traffic.js), pedestrians that wait at the crossings (PedestrianCrowd3D: it decides where each
+// wants to go; the body that goes there is the same one the hero has, see src/knocks.js) and a gull flock
 // (FlockController3D).
 import {
   FlockController3D,
@@ -42,7 +43,7 @@ function buildPedestrians(scene, network, obstacles) {
     crowd.registerAgent(agent);
     return { chibi, agent, r: 0.3, down: false };
   });
-  return { crowd, walkers };
+  return { crowd, walkers, obstacles };
 }
 
 function buildBirds(scene) {
@@ -97,7 +98,8 @@ export function createAmbient(scene, world, town) {
    */
   function update(dt, who) {
     // A pedestrian who has been knocked down is posed by whatever knocked them down.
-    for (const w of people.walkers) if (!w.down) animateChibi(w.chibi, dt, w.agent.speed, 4.6);
+    // The legs go at the pace the body really covers ground at (src/knocks.js walks it), not the pace it wants.
+    for (const w of people.walkers) if (!w.down) animateChibi(w.chibi, dt, w.speed ?? w.agent.speed, 4.6);
     for (const group of ['NS', 'EW']) {
       const state = traffic.network.getSignalState(group);
       if (state !== last[group]) {

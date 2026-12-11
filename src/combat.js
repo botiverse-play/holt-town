@@ -291,16 +291,19 @@ export function createCombat({ scene, player, collision, ambient, knocks }) {
     return did;
   }
 
-  /** A cone in the way of someone walking is knocked over, not walked through. */
+  /** A cone in the way of someone walking, the hero or anyone else, is knocked over, not walked through. */
   function nudgeCones() {
-    if (player.speed < 1.2) return;
-    for (const t of targets.list) {
-      if (t.kind !== 'cone' || !t.body.settled || Math.abs(t.y - player.y) > 0.5) continue;
-      const dx = t.x - player.x;
-      const dz = t.z - player.z;
-      const d = Math.hypot(dx, dz);
-      if (d > 0.42 || d < 1e-4) continue;
-      targets.hit(t, dx / d, dz / d, Math.min(1, player.speed * 0.12), null);
+    for (const who of knocks.people) {
+      if (who.down || !who.active || who.speed < 1.2) continue;
+      const b = who.body;
+      for (const t of targets.list) {
+        if (t.kind !== 'cone' || !t.body.settled || Math.abs(t.y - b.y) > 0.5) continue;
+        const dx = t.x - b.x;
+        const dz = t.z - b.z;
+        const d = Math.hypot(dx, dz);
+        if (d > 0.42 || d < 1e-4) continue;
+        targets.hit(t, dx / d, dz / d, Math.min(1, who.speed * 0.12), null);
+      }
     }
   }
 
@@ -383,7 +386,7 @@ export function createCombat({ scene, player, collision, ambient, knocks }) {
       if (events.ended) endPlayerStrike(player);
       // Drive forward into the blow, then stand.
       player.strike.lunge = combo.move && !combo.struck ? MOVES[combo.move].lunge : 0;
-      if (onFoot) nudgeCones();
+      nudgeCones();
       targets.update(dt, player);
       if (sight) castSight();
       // The arm is up along the sight while aiming, and level while a quick shot is drawn; it comes back with the draw.

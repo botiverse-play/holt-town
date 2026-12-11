@@ -143,7 +143,29 @@ const heli = {
 const wrecks = createWrecks(scene, { cars, heli, collision, groundAt: L.standHeight });
 const ambient = createAmbient(scene, { colliders: pieceColliders, signalMaterials: { NS: [], EW: [] } }, { cars, collision, wrecks });
 const knocks = createKnocks(scene, { ambient, cars, collision, groundAt: L.standHeight, wrecks });
-const player = { x: 70, y: 0, z: 60 };
+// The hero: the body on foot, standing in the scene as a chibi (the real one is a skinned model: src/player.js).
+const { createFootBody: footBody, resetFootBody: putDown } = await import('../src/logic/foot.js');
+const { LOOKS, buildChibi } = await import('../src/character.js');
+const player = footBody(70, 0, 60);
+const heroChibi = buildChibi(scene, 'Hero', LOOKS[0], { blink: false });
+const heroSeen = { fell: 0, landed: 0, stood: 0 };
+const hero = knocks.setHero({
+  body: player,
+  root: heroChibi.root,
+  limb: 0.15,
+  rag: () => ({ hips: heroChibi.body, head: heroChibi.head, upper_arm_l: heroChibi.armL, upper_arm_r: heroChibi.armR, upper_leg_l: heroChibi.legL, upper_leg_r: heroChibi.legR }),
+  fell: () => heroSeen.fell++,
+  carried(hips) {
+    player.x = hips[0];
+    player.z = hips[2];
+  },
+  landed(x, y, z) {
+    heroSeen.landed++;
+    putDown(player, x, y, z);
+  },
+  rising() {},
+  stood: () => heroSeen.stood++,
+});
 const mount = { id: null, mode: 'foot' };
 const [mine, other] = cars;
 
@@ -161,7 +183,9 @@ function frame(car, stick = { x: 0, y: 0 }) {
   wrecks.update(DT, player, mount);
   engine.update(DT);
   ambient.update(DT, { player, mode: car ? 'car' : 'foot', mountId: mount.id });
-  knocks.update(DT, player, car, !car);
+  // The hero stands in the scene where their body is (src/player.js poses the real one).
+  if (!hero.down) heroChibi.root.transform.setPosition(player.x, player.y, player.z);
+  knocks.update(DT, player, car, !car, false, cars.flatMap((c) => carBlockers(c).map((b) => ({ kind: 'circle', x: b.x, z: b.z, r: b.r, top: c.state.y + c.height, car: c }))));
 }
 
 function put(car, x, z, yaw, v) {
@@ -228,26 +252,34 @@ test('a car creeping up to a pedestrian does not throw them', () => {
   assert.equal(w.knock.phase, 'up');
 });
 
-test('on foot the player only shoulders a pedestrian aside', () => {
+test('the hero and a pedestrian who walk into each other step out of each other: neither passes through, neither is thrown', () => {
   const w = ambient.people.walkers.find((x) => x.agent.walkwayId === 'garden' && x.knock.phase === 'up');
   put(mine, 70, 70, 0, 0);
-  let pushed = 0;
+  let met = 0;
+  let heroGave = 0;
+  let theyGave = 0;
   for (let i = 0; i < 400; i++) {
     // Stand right where they are about to walk.
-    const p = where(w.chibi.root);
-    if (i % 60 === 0) {
-      player.x = p[0] + w.agent.vx * 0.5;
-      player.z = p[2] + w.agent.vz * 0.5;
-      player.y = p[1];
+    if (i % 80 === 0) {
+      const yaw = w.agent._yawRad;
+      putDown(player, w.body.x + Math.sin(yaw) * 0.9, w.body.y, w.body.z + Math.cos(yaw) * 0.9);
     }
-    const before = [w.agent._worldX, w.agent._worldZ];
+    const before = [player.x, player.z, w.body.x, w.body.z];
     frame(null);
-    const d = Math.hypot(p[0] - player.x, p[2] - player.z);
-    if (d < 0.75) pushed++;
-    assert.ok(d > 0.3, `walked through the player: ${d}`);
-    assert.ok(Math.hypot(w.agent._worldX - before[0], w.agent._worldZ - before[1]) < 0.2, 'nudged, not thrown');
+    const d = Math.hypot(w.body.x - player.x, w.body.z - player.z);
+    assert.ok(d > w.r + hero.r - 0.02, `walked through the hero: ${d}`);
+    const mine2 = Math.hypot(player.x - before[0], player.z - before[1]);
+    if (d < w.r + hero.r + 0.01) {
+      met++;
+      heroGave += mine2;
+      theyGave += Math.abs(Math.hypot(w.body.x - before[2], w.body.z - before[3]) - w.agent.speed * DT);
+    }
+    assert.ok(mine2 < 0.1, `nudged, not thrown: ${mine2} at frame ${i}, d ${d}, hero ${player.x},${player.z} from ${before}`);
+    // The crowd simulation is told where the body really is, and the figure stands there.
+    assert.ok(Math.abs(w.agent._worldX - w.body.x) < 1e-9 && Math.abs(where(w.chibi.root)[0] - w.body.x) < 1e-9);
   }
-  assert.ok(pushed > 5, 'they did meet');
+  assert.ok(met > 5, `they did meet (${met})`);
+  assert.ok(heroGave > 0.02, `the hero is moved along by them (${heroGave} m)`);
   assert.equal(w.knock.phase, 'up');
   assert.equal(knocks.counts().down, 0);
 });
@@ -326,7 +358,7 @@ test('driving through the cones scatters them; they tumble, come to rest on a si
   put(mine, 70, 70, 0, 0);
   player.x = 80;
   player.z = -80;
-  for (let i = 0; i < 60 * (TIDY.afterSec + 1); i++) knocks.update(DT, player, null, true);
+  for (let i = 0; i < 60 * (TIDY.afterSec + 1); i++) frame(null);
   for (const c of cones) {
     assert.deepEqual([...c.body.position].map((n) => Number(n.toFixed(3))), c.home.map((n) => Number(n.toFixed(3))), 'back where it stood');
     assert.ok(knocks.props.upright(c) > 0.9999 && !knocks.props.displaced(c), 'standing');
@@ -444,5 +476,78 @@ test('a crate pushed against a building stays outside it, on the ground, and hol
   assert.ok(fastest > FOOT.sprintSpeed, `knocked away at ${fastest} m/s`);
   assert.ok(slowest > 2 && slowest < FOOT.sprintSpeed, `the runner is checked, not stopped: ${slowest} m/s`);
   assert.ok(p[2] - run.body.z > 1, 'and it lands well ahead');
+  knocks.props.goHome(crate);
+});
+
+// --- the townsfolk are bodies like the hero's -----------------------------------------------------
+
+const { pushOut } = await import('../src/logic/collision.js');
+
+test('a pedestrian with a crate on their way goes round it; with one right against them, pushes it; never through', () => {
+  const w = ambient.people.walkers.filter((x) => x.agent.walkwayId === 'quay' && x.knock.phase === 'up').sort((a, b) => Math.abs(a.body.x) - Math.abs(b.body.x))[0];
+  const crate = knocks.props.props.find((p) => p.spec.kind === 'crate' && p.spec.tier === 0);
+  putDown(player, 70, 0, 60);
+  for (let i = 0; i < 60; i++) frame(null);
+  const dir = [Math.sin(w.agent._yawRad), Math.cos(w.agent._yawRad)];
+  const at = [w.body.x + dir[0] * 3.2, w.body.z + dir[1] * 3.2];
+  knocks.bodies.place(crate.body, at[0], crate.half[1], at[1], 0);
+  crate.outlined = false;
+  let passed = false;
+  for (let i = 0; i < 60 * 9 && !passed; i++) {
+    frame(null);
+    assert.equal(pushOut(w.body.x, w.body.z, FOOT.radius - 0.02, crate.collider)[2], false, 'inside the crate');
+    passed = (w.body.x - at[0]) * dir[0] + (w.body.z - at[1]) * dir[1] > 1;
+  }
+  assert.ok(passed, 'they got past it');
+  assert.ok(Math.hypot(crate.body.position[0] - at[0], crate.body.position[2] - at[1]) < 1, 'without shoving it out of the way');
+  // Right against them there is no going round: it is pushed, at less than their own pace.
+  for (let i = 0; i < 120; i++) frame(null);
+  const d2 = [Math.sin(w.agent._yawRad), Math.cos(w.agent._yawRad)];
+  const near = [w.body.x + d2[0] * 0.7, w.body.z + d2[1] * 0.7];
+  knocks.bodies.place(crate.body, near[0], crate.half[1], near[1], 0);
+  crate.outlined = false;
+  let pace = 0;
+  for (let i = 0; i < 40; i++) {
+    frame(null);
+    assert.equal(pushOut(w.body.x, w.body.z, FOOT.radius - 0.02, crate.collider)[2], false, 'inside the crate');
+    pace = Math.max(pace, crate.body.velocity[0] * d2[0] + crate.body.velocity[2] * d2[1]);
+  }
+  assert.ok(Math.hypot(crate.body.position[0] - near[0], crate.body.position[2] - near[1]) > 0.05, 'it was bumped along');
+  assert.ok(pace > 0.2 && pace < w.agent.desiredSpeed, `at ${pace} m/s, as the hero would push it at that walk`);
+  assert.ok(Math.abs(pace - pushPace(crate.mass, w.agent.desiredSpeed)) < 0.35);
+  knocks.props.goHome(crate);
+});
+
+test('a crate thrown at the hero knocks the hero down as it does a pedestrian: thrown, lying, rising, up', () => {
+  const crate = knocks.props.props.find((p) => p.spec.kind === 'crate' && p.spec.tier === 0);
+  const w = ambient.people.walkers.find((x) => x.agent.walkwayId === 'garden' && x.knock.phase === 'up');
+  const fellBy = (person, body, dx, dz) => {
+    knocks.bodies.place(crate.body, body.x - dx * 2.4, body.y + 0.6, body.z - dz * 2.4, 0);
+    crate.outlined = false;
+    knocks.bodies.kick(crate.body, dx * 10, 0.6, dz * 10);
+    const seen = [];
+    for (let i = 0; i < 60 * 14; i++) {
+      frame(null);
+      if (seen.at(-1) !== person.knock.phase) seen.push(person.knock.phase);
+      if (seen.length > 1 && person.knock.phase === 'up') break;
+    }
+    return seen;
+  };
+  putDown(player, 27, 0, -29);
+  for (let i = 0; i < 5; i++) frame(null);
+  assert.deepEqual(fellBy(hero, player, 0, 1), ['up', 'flying', 'lying', 'rising', 'up']);
+  assert.deepEqual(heroSeen, { fell: 1, landed: 1, stood: 1 });
+  assert.ok(Math.hypot(player.x - 27, player.z + 29) > 0.5, 'the body is where the hero came to lie');
+  putDown(player, 70, 0, 60);
+  assert.deepEqual(fellBy(w, w.body, 1, 0), ['up', 'flying', 'lying', 'rising', 'up']);
+  // A cone is too light to knock anyone down.
+  const cone = knocks.props.props.find((p) => p.spec.kind === 'cone');
+  putDown(player, 27, 0, -29);
+  for (let i = 0; i < 5; i++) frame(null);
+  knocks.bodies.place(cone.body, 27, 0.5, -31, 0);
+  knocks.bodies.kick(cone.body, 0, 0.4, 12);
+  for (let i = 0; i < 90; i++) frame(null);
+  assert.equal(hero.knock.phase, 'up');
+  knocks.props.goHome(cone);
   knocks.props.goHome(crate);
 });

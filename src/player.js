@@ -1,5 +1,5 @@
 // The player: the hero character on foot, seated on the bicycle, or showing a combat move.
-import { HERO_ASSET, createHero, startHeroClip, stopHeroClip, updateHero } from './hero.js';
+import { HERO_ASSET, createHero, easeHeroFromHere, startHeroClip, stopHeroClip, updateHero } from './hero.js';
 import { createAction, pressAction, tickAction } from './logic/action.js';
 import { FOOT, JUMP_SPEED, crouchOf, createFootBody, resetFootBody, sprintOf, stepFoot } from './logic/foot.js';
 import { angleDelta, turnToward } from './logic/input.js';
@@ -24,6 +24,10 @@ export async function createPlayer(scene, spawn) {
     wantsMove: false,
     // An attack in progress (see src/combat.js): the body is rooted but for a short drive forward.
     strike: { active: false, lunge: 0, move: { x: 0, z: 0 } },
+    // Knocked off their feet (src/knocks.js): `down` until standing again, `limp` while the body is a
+    // jointed figure thrown about by the physics and nothing here poses it.
+    down: false,
+    limp: false,
   };
   posePlayer(player, 0, null);
   return player;
@@ -61,6 +65,53 @@ export function stepPlayerOnFoot(player, dt, input, near) {
   m.turn = angleDelta(prevYaw, player.yaw);
   player.speed = dt > 0 ? m.distance / dt : 0;
   return out;
+}
+
+/**
+ * The hero as one of the people of the town (src/knocks.js setHero): the same body on foot as the
+ * townsfolk have, knocked down by what knocks them down. These are the hooks that pose this one.
+ */
+export function playerPerson(player) {
+  const j = player.hero.joints;
+  return {
+    body: player,
+    root: player.hero.anchor,
+    limb: 0.09,
+    rag: () => ({
+      hips: j.Hips, spine: j.Spine, chest: j.Chest, neck: j.Neck, head: j.Head,
+      upper_arm_l: j.UpperArm_L, lower_arm_l: j.Forearm_L, hand_l: j.Hand_L,
+      upper_arm_r: j.UpperArm_R, lower_arm_r: j.Forearm_R, hand_r: j.Hand_R,
+      upper_leg_l: j.Thigh_L, lower_leg_l: j.Shin_L, foot_l: j.Foot_L,
+      upper_leg_r: j.Thigh_R, lower_leg_r: j.Shin_R, foot_r: j.Foot_R,
+    }),
+    fell() {
+      endPlayerStrike(player);
+      player.action.playing = -1;
+      stopHeroClip(player.hero);
+      player.down = true;
+      player.limp = true;
+    },
+    // Thrown: the camera and everything else that asks where the player is follows the body.
+    carried(hips) {
+      player.x = hips[0];
+      player.z = hips[2];
+      player.y = Math.max(standHeight(hips[0], hips[2]), hips[1] - 0.5);
+    },
+    landed(x, y, z) {
+      resetFootBody(player, x, y, z);
+      player.moved = { distance: 0, dx: 0, dz: 0, turn: 0 };
+      player.speed = 0;
+    },
+    // Getting up: the pose eases from how the body lies to standing (the hero's own blend).
+    rising(u, starting) {
+      if (!starting) return;
+      player.limp = false;
+      easeHeroFromHere(player.hero, 0.9);
+    },
+    stood() {
+      player.down = false;
+    },
+  };
 }
 
 /** True while the player is on foot and pushing the pace past a jog (the camera pulls back for it). */
@@ -137,7 +188,7 @@ export function posePlayer(player, dt, bike, hidden = false) {
   const { hero, action } = player;
   const busy = player.wantsMove || !player.grounded || player.windup > 0 || player.strike.active;
   if (tickAction(action, dt, { onFoot: !bike && !hidden, moving: busy })) stopHeroClip(hero);
-  if (hidden) return; // inside a car or the helicopter: nothing to pose
+  if (hidden || player.limp) return; // inside a car or the helicopter, or thrown and lying: nothing to pose
   if (bike) {
     updateHero(hero, dt, { mode: 'bike', bike });
   } else {

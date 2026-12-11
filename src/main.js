@@ -3,7 +3,7 @@ import { bootEngine } from './boot.js';
 import { animateFloaters, buildWorld, setupEnvironment } from './world.js';
 import { createSky } from './sky.js';
 import {
-  createPlayer, placePlayer, playerCanShowMove, playerShowMove, playerSprinting, posePlayer, setPlayerVisible,
+  createPlayer, placePlayer, playerCanShowMove, playerPerson, playerShowMove, playerSprinting, posePlayer, setPlayerVisible,
   stepPlayerAboard, stepPlayerOnFoot, stepPlayerRiding,
 } from './player.js';
 import { createBike, stepBike, syncBikeVisual } from './bike.js';
@@ -91,6 +91,8 @@ async function main() {
   // The traffic's cars join `cars`: they are the same kind of car, and everything below treats them so.
   const ambient = createAmbient(scene, world, { cars, collision, wrecks });
   const knocks = createKnocks(scene, { ambient, cars, collision, groundAt: standHeight, wrecks });
+  // The hero is one of the people of the town: the same body on foot, knocked down by the same things.
+  knocks.setHero(playerPerson(player));
   const photo = createPhotoMode(scene, engine.backend);
   const mount = createMountState();
   const cam = createFollowCamera(player.yaw);
@@ -172,6 +174,7 @@ async function main() {
   }
 
   function toggleMount() {
+    if (player.down) return; // knocked off their feet: nothing to do until they are up
     const list = things();
     const hint = ui.touch() ? 1 : 0;
     const target = availableTarget(mount, player, list);
@@ -240,17 +243,18 @@ async function main() {
   }
 
   function showMove() {
+    if (player.down) return;
     if (mount.mode !== 'foot') ui.say(mount.mode === 'heli' ? '先离机再耍' : '先下车再耍');
     else playerShowMove(player, false);
   }
 
   function jump() {
-    if (mount.mode === 'foot') jumpPressed = true;
+    if (mount.mode === 'foot' && !player.down) jumpPressed = true;
   }
 
   /** The attack button going down: a blow, on foot only, aimed where the stick points; the slingshot begins to draw. */
   function attack() {
-    if (mount.mode === 'foot') combat.attack(stickToWorld(input.foot().stick, cam.yaw));
+    if (mount.mode === 'foot' && !player.down) combat.attack(stickToWorld(input.foot().stick, cam.yaw));
   }
 
   /** The attack button let go: the slingshot looses what was drawn. */
@@ -342,7 +346,9 @@ async function main() {
     const ranged = inHand ? WEAPONS[inHand].ranged : null;
     aim.held = input.aim() || aimScripted;
     stepAim(aim, dt, aimWanted(aim.held, mode, ranged));
-    const parked = parkedBlockers();
+    // Every vehicle as circles with the height of its roof; `parked` leaves out the one being operated.
+    const standing = parkedBlockers(null);
+    const parked = mount.id ? parkedBlockers() : standing;
     const solids = [...ambient.blockers, ...parked];
     const vehicles = ambient.vehicles; // the cars the traffic network is moving
 
@@ -359,11 +365,11 @@ async function main() {
       flyHeli(heli, dt, flightInput(stick, extras.keys, extras.lift), obstacles);
       // Airborne it always counts as moving, so the camera swings behind it even in a hover turn.
       stepPlayerAboard(player, heli.state, heli.state.isGrounded ? 0 : Math.max(1, heliStatus(heli).speed));
-    } else {
-      // Pedestrians have no height here: they are walls however high the jump. (Cars, the traffic too, are in `parked`.)
-      const moving = ambient.blockers.map((b) => ({ kind: 'circle', x: b.x, z: b.z, r: b.r }));
-      moving.push(...combat.blockers); // dummies and targets, fixed in the ground
-      const near = (x, z) => [...collision.query(x, z, 1.4), ...parked, ...moving, ...knocks.looseNear(x, z)];
+    } else if (!player.down) {
+      // What the body walks among: the town, the vehicles (the traffic too, in `parked`), what is fixed in
+      // the ground (dummies and targets) and what is loose. The townsfolk are bodies like this one: the two
+      // step out of each other's way (src/knocks.js), they are not walls.
+      const near = (x, z) => [...collision.query(x, z, 1.4), ...parked, ...combat.blockers, ...knocks.looseNear(x, z)];
       const move = stickToWorld(drive.stick, cam.yaw);
       // Aiming: a slow walk that strafes, the body turned the way the camera looks.
       const walk = aim.on
@@ -405,7 +411,7 @@ async function main() {
     engine.update(dt); // steps the engine sims (traffic, crowd, flock, blinking faces)
     ambient.update(dt, { player, mode, mountId: mount.id, bike, heli, eye: camEntity.transform.position });
     // Shoved cars slide, struck pedestrians fly and get up, loose props are knocked about.
-    knocks.update(dt, player, car, mode === 'foot' || mode === 'bike', mode === 'bike');
+    knocks.update(dt, player, car, mode === 'foot' || mode === 'bike', mode === 'bike', [...standing, ...combat.blockers]);
     posePlayer(player, dt, riding ? bike : null, aboard); // after the engine: a playing clip has been sampled by now
     combat.update(dt, mode === 'foot', stickToWorld(drive.stick, cam.yaw), cam.yaw, parked);
 

@@ -450,6 +450,15 @@ export function startHeroClip(hero, index, { at = 0, speed = 1, blend = 0.18 } =
   return true;
 }
 
+/**
+ * Whatever pose the body is in now (thrown about as a jointed figure, say), ease from it to what
+ * `updateHero` poses from here on, over `seconds`.
+ */
+export function easeHeroFromHere(hero, seconds) {
+  beginBlend(hero, seconds);
+  hero.mode = 'none';
+}
+
 /** Stop the clip; the next `updateHero` in 'foot' or 'bike' mode fades back from it. */
 export function stopHeroClip(hero) {
   if (hero.animator) hero.animator.stop();
