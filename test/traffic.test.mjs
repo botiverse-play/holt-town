@@ -368,20 +368,11 @@ test('a replacement joins a lane where nobody is looking and nothing stands', ()
 const collision = createCollisionWorld(pieceColliders);
 const { engine, scene } = await createTestScene();
 // One parked car of the player's, far from the loop.
+const { createHeli } = await import('../src/heli.js');
 const cars = [createCar(scene, { id: 'car-a', style: 'hatch', color: 0xc0392b, x: 70, z: 70, yaw: 0 })];
-const heli = {
-  id: 'heli',
-  state: E.createHelicopterFlightState3D({ x: -60, y: 12, z: -40, yawRad: 0, isGrounded: true }),
-  comp: { primaryMaterial: {}, accentMaterial: {}, setMaterials() {} },
-  collision,
-  surface: { kind: 'deck', floor: 12, landable: true },
-  home: { x: -60, y: 12, z: -40, yaw: 0 },
-  contact: { impact: 0, nx: 0, nz: 0, landing: 0 },
-  wrecked: false,
-  keel: 0,
-  rotorPower: 0,
-  height: 0,
-};
+// The real machine, as src/main.js builds it, standing on a roof.
+const heli = createHeli(scene, { piece: { x: -60, z: -40, yaw: 0 }, y: 12 }, collision);
+heli.surface = { kind: 'deck', floor: 12, landable: true };
 const wrecks = createWrecks(scene, { cars, heli, collision, groundAt: L.standHeight });
 const ambient = createAmbient(scene, { colliders: pieceColliders, signalMaterials: { NS: [], EW: [] } }, { cars, collision, wrecks });
 const knocks = createKnocks(scene, { ambient, cars, collision, groundAt: L.standHeight, wrecks });

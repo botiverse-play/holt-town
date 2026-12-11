@@ -23,10 +23,11 @@ const DEEP = -1000;
 
 /**
  * A town collider (src/logic/collision.js) as the controller's obstacle: a box turned by the collider's own
- * `yaw`, or an upright cylinder. Without a `top` it is as high as anything flies.
+ * `yaw`, or an upright cylinder. Without a `top` it is as high as anything flies; one with a landing
+ * `deck` (the helipad) is as high as that, as it is for feet and pellets: pieces come to rest on the deck.
  */
 export function obstacleOf(c) {
-  const top = c.top ?? Infinity;
+  const top = c.deck ?? c.top ?? Infinity;
   if (c.kind === 'circle') return { center: [c.x, DEEP, c.z], radius: c.r, height: top - DEEP };
   return { min: [c.x - c.hx, -Infinity, c.z - c.hz], max: [c.x + c.hx, top, c.z + c.hz], yaw: c.yaw || 0 };
 }

@@ -3,7 +3,7 @@
 // push it along as the hero would, at the pace their own walk gives it. A car parked across their
 // way is not walked through either. A crate thrown at a pedestrian knocks them down, and one thrown at
 // the hero knocks the hero down: thrown, lying, up again, by the same steps. The hero and a pedestrian
-// who walk into each other both give way. Anything that did not happen is logged as an error, which
+// who walk into each other both give way. A pellet strikes a pedestrian as it strikes a dummy. Anything that did not happen is logged as an error, which
 // fails the run.
 //
 //   node scripts/smoke.mjs --chrome /path/to/chrome --no-crash --query "?seed=1&hour=12&weather=clear" --eval "$(cat scripts/checks/people.js)"
@@ -230,6 +230,39 @@
     expect(closest > 0.6, `the hero and a pedestrian do not pass through each other (${closest.toFixed(2)} m)`);
     expect(touched > 3 && heroPace < 3.4, `walking into them slows the hero (${heroPace.toFixed(2)} m/s)`);
     expect(w.knock.phase === 'up', 'and knocks nobody down');
+  }
+
+  // --- a pellet strikes a pedestrian as it strikes a dummy --------------------------------------------
+  {
+    const c = h.combat;
+    const sling = c.weapons.pickups.find((p) => p.site && p.id === 'sling');
+    h.placePlayer(sling.x + 0.4, sling.z);
+    run(3);
+    h.toggleMount();
+    run(2);
+    expect(c.weapons.held === 'sling', `picked up the slingshot (${c.weapons.held})`);
+    const w = k.walkers.filter((x) => x.agent.walkwayId === 'quay' && x.knock.phase === 'up' && x.speed > 0.5)[0] || stroller;
+    const person = c.people.find((p) => p.walker === w);
+    // In front of them, on their way: they walk straight at the shot.
+    const [x, z] = ahead(w, 7);
+    h.placePlayer(x, z);
+    h.cam.yaw = w.agent._yawRad + Math.PI;
+    h.player.yaw = h.cam.yaw;
+    run(3);
+    const hits = c.stats.pelletHits;
+    const landed = c.weapons.stats.landed;
+    const from = [w.body.x, w.body.z];
+    const dir = [Math.sin(h.cam.yaw), Math.cos(h.cam.yaw)];
+    h.attack();
+    let lean = 0;
+    let back = 0;
+    run(45, () => {
+      lean = Math.max(lean, person.reaction.totalDeflectionRad);
+      back = Math.max(back, (w.body.x - from[0]) * dir[0] + (w.body.z - from[1]) * dir[1]);
+    });
+    out.pellet = { hit: c.stats.pelletHits - hits, landed: c.weapons.stats.landed - landed, last: c.stats.last, lean: +lean.toFixed(2), back: +back.toFixed(2), phase: w.knock.phase };
+    expect(c.stats.pelletHits === hits + 1 && c.weapons.stats.landed === landed + 1 && c.stats.last === 'stagger', `a pellet strikes a pedestrian (${JSON.stringify(out.pellet)})`);
+    expect(lean > 0.05 && back > 0.1, `who flinches and is driven back by it, body and all (${JSON.stringify(out.pellet)})`);
   }
   } catch (e) {
     if (!e || !e.shot) throw e; // stopped on a picture

@@ -8,7 +8,7 @@ import {
 } from './player.js';
 import { createBike, stepBike, syncBikeVisual } from './bike.js';
 import { carBlockers, createCar, driveCar, setCarLamps, settleParkedCar, syncCarVisual } from './car.js';
-import { HELI_GROUND_RADIUS, createHeli, flyHeli, heliStatus, settleParkedHeli, shutDownHeli, syncHeliVisual } from './heli.js';
+import { HELI_GROUND_RADIUS, createHeli, flyHeli, heliColliders, heliStatus, settleParkedHeli, shutDownHeli, syncHeliVisual } from './heli.js';
 import { createAmbient } from './ambient.js';
 import { createPhotoMode } from './photo-mode.js';
 import { createInput } from './input.js';
@@ -37,6 +37,7 @@ import { createSound } from './sound.js';
 const DEG = Math.PI / 180;
 
 /** How quickly the camera swings back behind each thing (see updateFollowCamera). */
+const EMPTY = [];
 const FOLLOW_RATE = { foot: 0.7, bike: 2.2, car: 2.4, heli: 1.8 };
 /** Where the player may be put down beside each kind of thing: distances to try, nearest first (m). */
 const EXIT_DISTANCES = { bike: [0.9, 1.5], car: [1.75, 2.4, 3.2], heli: [3.2, 4.5, 6, 7.5, 9, 11] };
@@ -138,15 +139,18 @@ async function main() {
   /**
    * Circles of the vehicles standing about, except the one being operated (pass null for all of them).
    * Each carries the height of its roof, so on foot a car can be jumped onto and nothing can be walked through.
+   * `shaped`: the helicopter by its real outline (fuselage, nose, cowl, tail boom, fin) and not as one
+   * circle - what someone on foot, a pellet and the crosshair's ray meet. Vehicles keep the circle.
    */
-  function parkedBlockers(except = mount.id) {
+  function parkedBlockers(except = mount.id, shaped = false) {
     const out = [];
     for (const c of cars) {
       if (c.id === except) continue;
       for (const b of carBlockers(c)) out.push({ kind: 'circle', x: b.x, z: b.z, r: b.r, top: c.state.y + c.height, car: c });
     }
     if (heli.id !== except) {
-      out.push({ kind: 'circle', x: heli.state.x, z: heli.state.z, r: HELI_GROUND_RADIUS, top: heli.state.y + heli.topY + 1 });
+      if (shaped) out.push(...heliColliders(heli));
+      else out.push({ kind: 'circle', x: heli.state.x, z: heli.state.z, r: HELI_GROUND_RADIUS, top: heli.state.y + heli.topY + 1 });
     }
     return out;
   }
@@ -155,13 +159,13 @@ async function main() {
   function canStand(x, z, y) {
     if (Math.abs(x) > WORLD.half || z < -WORLD.half) return false;
     if (z > WORLD.quayZ - 0.4 && !deckAt(x, z)) return false; // the water, unless it is a pier
-    const near = [...collision.query(x, z, 0.4), ...parkedBlockers(null)];
+    const near = [...collision.query(x, z, 0.4), ...parkedBlockers(null, true)];
     return !footWalls(y, near).some((c) => pushOut(x, z, 0.4, c)[2]);
   }
 
   /** The height someone put down at (x, z) from height `y` stands at. */
   function floorAt(x, z, y) {
-    return footSurface(x, z, y, [...collision.query(x, z, 0.4), ...parkedBlockers(null)], standHeight(x, z)).floor;
+    return footSurface(x, z, y, [...collision.query(x, z, 0.4), ...parkedBlockers(null, true)], standHeight(x, z)).floor;
   }
 
   /** The weapon on the ground the mount key would pick up: one in reach, and nearer than anything to get on or into. */
@@ -346,10 +350,11 @@ async function main() {
     const ranged = inHand ? WEAPONS[inHand].ranged : null;
     aim.held = input.aim() || aimScripted;
     stepAim(aim, dt, aimWanted(aim.held, mode, ranged));
-    // Every vehicle as circles with the height of its roof; `parked` leaves out the one being operated.
-    const standing = parkedBlockers(null);
-    const parked = mount.id ? parkedBlockers() : standing;
-    const solids = [...ambient.blockers, ...parked];
+    // Every vehicle with the height of its roof, as people on foot and pellets meet them (`standing`, and
+    // `parked`, which leaves out the one being operated), and as circles for whatever is driven or ridden.
+    const standing = parkedBlockers(null, true);
+    const parked = mount.id ? parkedBlockers(mount.id, true) : standing;
+    const solids = mount.id ? [...ambient.blockers, ...parkedBlockers()] : EMPTY;
     const vehicles = ambient.vehicles; // the cars the traffic network is moving
 
     if (riding) {

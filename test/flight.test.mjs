@@ -256,3 +256,44 @@ test('pilot input mapping', () => {
   assert.deepEqual(idle, { collective01: HELI.idleCollective, cyclicForward: 0, cyclicRight: 0, pedalYaw: 0 });
   assert.ok(HELI_TUNING.maxThrustAccel > HELI_TUNING.gravity);
 });
+
+test('the rotors: power comes up when flown and runs down after; the angle advances with power, the tail rotor faster', async () => {
+  const { ROTOR, rotorPowerAfter, spinRotor } = await import('../src/logic/flight.js');
+  let power = 0;
+  let angle = 1;
+  let tail = 1;
+  // Parked, nothing turns.
+  for (let i = 0; i < 60; i++) {
+    power = rotorPowerAfter(power, 1 / 60, false, true);
+    angle = spinRotor(angle, power, 1 / 60);
+  }
+  assert.equal(power, 0);
+  assert.equal(angle, 1);
+  // Flown on the ground it idles; in the air it comes up to full power.
+  for (let i = 0; i < 300; i++) power = rotorPowerAfter(power, 1 / 60, true, true);
+  assert.ok(Math.abs(power - ROTOR.idle) < 0.01);
+  let turned = 0;
+  let tailTurned = 0;
+  for (let i = 0; i < 300; i++) {
+    power = rotorPowerAfter(power, 1 / 60, true, false);
+    const a = spinRotor(angle, power, 1 / 60);
+    const t = spinRotor(tail, power, 1 / 60, ROTOR.tailRatio);
+    assert.ok(a >= 0 && a < Math.PI * 2 && t >= 0 && t < Math.PI * 2);
+    turned += (a - angle + Math.PI * 2) % (Math.PI * 2);
+    tailTurned += (t - tail + Math.PI * 2) % (Math.PI * 2);
+    angle = a;
+    tail = t;
+  }
+  assert.ok(power > 0.99);
+  assert.ok(turned > ROTOR.rate * 4 && turned < ROTOR.rate * 5, `about five seconds at up to ${ROTOR.rate} rad/s: ${turned}`);
+  assert.ok(Math.abs(tailTurned / turned - ROTOR.tailRatio) < 0.01);
+  // A step at 60 frames a second is well under a quarter turn: four blades do not strobe.
+  assert.ok(ROTOR.rate / 60 < Math.PI / 4 && (ROTOR.rate * ROTOR.tailRatio) / 60 < Math.PI / 4);
+  // Left alone it runs down slowly; a wreck's stops even while someone sits in it.
+  const before = power;
+  for (let i = 0; i < 60; i++) power = rotorPowerAfter(power, 1 / 60, false, true);
+  assert.ok(power < before && power > 0.3, `still turning a second after: ${power}`);
+  for (let i = 0; i < 1200; i++) power = rotorPowerAfter(power, 1 / 60, true, false, true);
+  assert.ok(power < 0.01);
+  assert.equal(spinRotor(2, power, 1 / 60), 2, 'and then it stands still');
+});

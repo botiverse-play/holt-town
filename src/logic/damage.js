@@ -132,8 +132,54 @@ const HELI_CONDITIONS = [
   Object.freeze({ lift: 0.46, yaw: 0.22, dead: false }),
   Object.freeze({ lift: 0, yaw: 0.5, dead: true }),
 ];
-export function heliCondition(state) {
-  return HELI_CONDITIONS[state.stage];
+/** The same with the tail rotor gone: nothing holds the nose against the main rotor, whatever else still works. */
+const NO_TAIL_YAW = 0.22;
+const HELI_CONDITIONS_NO_TAIL = HELI_CONDITIONS.map((c) => (c.yaw >= NO_TAIL_YAW ? c : Object.freeze({ ...c, yaw: NO_TAIL_YAW })));
+export function heliCondition(state, tailRotorGone = false) {
+  return (tailRotorGone ? HELI_CONDITIONS_NO_TAIL : HELI_CONDITIONS)[state.stage];
+}
+
+/** Detachable parts of the helicopter (src/heli.js). The four main blades are bladeA..bladeD round the hub. */
+export const HELI_PARTS = ['skidL', 'skidR', 'doorL', 'doorR', 'glass', 'tailRotor', 'bladeA', 'bladeB', 'bladeC', 'bladeD'];
+
+/**
+ * The parts that are gone once the helicopter has reached `stage` by a knock of `cause` on `side`:
+ *   cause  'landing' (it came down hard: `side` is the side it leaned to, 'left' or 'right')
+ *          'wall'    (it flew into something: `side` is where, as hitSide gives it)
+ * Light: what took the knock - a skid; or the windscreen, the tail rotor, a door. Medium: all the glass
+ * and both doors, and a blade if it was a wall (the disc is wider than the body: the blades strike first).
+ * Heavy: the tail rotor and a blade. Wrecked: two more blades and a skid, so it lies over on its side.
+ */
+export function heliPartsLostAt(stage, cause = 'landing', side = 'left') {
+  const lost = [];
+  if (stage < STAGE.light) return lost;
+  const skid = side === 'right' ? 'skidR' : 'skidL';
+  if (cause === 'landing') lost.push(skid);
+  else lost.push(side === 'front' ? 'glass' : side === 'rear' ? 'tailRotor' : side === 'left' ? 'doorL' : 'doorR');
+  if (stage < STAGE.medium) return lost;
+  for (const name of ['glass', 'doorL', 'doorR']) if (!lost.includes(name)) lost.push(name);
+  if (cause === 'wall') lost.push('bladeA');
+  if (stage < STAGE.heavy) return lost;
+  for (const name of ['tailRotor', 'bladeA']) if (!lost.includes(name)) lost.push(name);
+  if (stage < STAGE.wrecked) return lost;
+  lost.push('bladeB', 'bladeC');
+  if (!lost.includes(skid)) lost.push(skid);
+  return lost;
+}
+
+/**
+ * How a helicopter on the ground sits with skids missing: { roll (right side down, rad), drop (m) }.
+ * With one gone it leans onto that side; with both gone it lies on its belly.
+ */
+const SAGS = [
+  Object.freeze({ roll: 0, drop: 0 }),
+  // Turned about the skid that is left until the far edge of the belly is nearly on the ground.
+  Object.freeze({ roll: -0.3, drop: 0.25 }),
+  Object.freeze({ roll: 0.3, drop: 0.25 }),
+  Object.freeze({ roll: 0, drop: 0.55 }),
+];
+export function heliSag(leftGone, rightGone) {
+  return SAGS[(leftGone ? 1 : 0) + (rightGone ? 2 : 0)];
 }
 
 /** Detachable parts of a car, by the stage at which each comes off. `near` / `far` are relative to the hit. */

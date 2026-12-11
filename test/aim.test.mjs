@@ -459,3 +459,18 @@ test('the way from the hand to the point aimed at: clear, or blocked by what sta
   assert.equal(sky.kind, 'none');
   assert.equal(wayBlocked(muzzle, sky, { targets: [], solids: [[]], groundAt: flat }), null);
 });
+
+test('the ray passes under a solid that says where its underside is, and stops on it at its own height', () => {
+  const boom = { kind: 'box', x: 0, z: 10, hx: 3, hz: 0.2, yaw: 0, bottom: 1.3, top: 1.7 };
+  assert.ok(Math.abs(rayCollider([0, 1.5, 0], [0, 0, 1], boom) - 9.8) < 1e-9, 'level with it: stopped at its near face');
+  assert.equal(rayCollider([0, 0.8, 0], [0, 0, 1], boom), Infinity, 'under it');
+  assert.equal(rayCollider([0, 2, 0], [0, 0, 1], boom), Infinity, 'over it');
+  // Looking up from below, it is met where the ray rises through its underside.
+  const d = [0, Math.SQRT1_2, Math.SQRT1_2];
+  const far = { ...boom, z: 1.4, hz: 1 };
+  const t = rayCollider([0, 0, 0], d, far);
+  assert.ok(Math.abs(t * d[1] - 1.3) < 1e-9, `enters at the underside: ${t * d[1]}`);
+  const round = { kind: 'circle', x: 0, z: 10, r: 1, bottom: 1.3, top: 1.7 };
+  assert.ok(Math.abs(rayCollider([0, 1.5, 0], [0, 0, 1], round) - 9) < 1e-9);
+  assert.equal(rayCollider([0, 0.8, 0], [0, 0, 1], round), Infinity);
+});

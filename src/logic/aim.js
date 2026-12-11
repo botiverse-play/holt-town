@@ -184,7 +184,9 @@ export function rayCollider(o, d, c, from = 0) {
   const top = c.deck ?? c.top ?? Infinity;
   span[0] = from;
   span[1] = Infinity;
-  if (top !== Infinity && !slab(o[1], d[1], -Infinity, top, span)) return Infinity;
+  // (One that says where its underside is, a thing off the ground, is solid only from there up.)
+  const bottom = c.bottom ?? -Infinity;
+  if ((top !== Infinity || bottom !== -Infinity) && !slab(o[1], d[1], bottom, top, span)) return Infinity;
   const ox = o[0] - c.x;
   const oz = o[2] - c.z;
   if (c.kind === 'circle') {

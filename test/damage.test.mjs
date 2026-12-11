@@ -231,3 +231,54 @@ test('a wreck cannot be got into, and its rider is put out without being asked',
   assert.ok(mount.cooldown > 0.4, 'a pause before the button works again');
   assert.equal(forceDismount(mount), false, 'nothing to do on foot');
 });
+
+test('helicopter parts: what took the knock goes first, then glass and doors, then the rotors; a wreck keeps one blade and one skid', async () => {
+  const { HELI_PARTS, heliPartsLostAt, heliSag } = await import('../src/logic/damage.js');
+  assert.deepEqual(heliPartsLostAt(STAGE.sound), []);
+  // A hard landing breaks the skid of the side it leaned to; a wall takes what faced it.
+  assert.deepEqual(heliPartsLostAt(STAGE.light, 'landing', 'left'), ['skidL']);
+  assert.deepEqual(heliPartsLostAt(STAGE.light, 'landing', 'right'), ['skidR']);
+  assert.deepEqual(heliPartsLostAt(STAGE.light, 'wall', 'front'), ['glass']);
+  assert.deepEqual(heliPartsLostAt(STAGE.light, 'wall', 'rear'), ['tailRotor']);
+  assert.deepEqual(heliPartsLostAt(STAGE.light, 'wall', 'left'), ['doorL']);
+  assert.deepEqual(heliPartsLostAt(STAGE.light, 'wall', 'right'), ['doorR']);
+  for (const cause of ['landing', 'wall']) {
+    for (const side of ['front', 'rear', 'left', 'right']) {
+      let before = [];
+      for (let stage = STAGE.light; stage <= STAGE.wrecked; stage++) {
+        const lost = heliPartsLostAt(stage, cause, side);
+        assert.equal(new Set(lost).size, lost.length, 'no part twice');
+        for (const name of lost) assert.ok(HELI_PARTS.includes(name), name);
+        for (const name of before) assert.ok(lost.includes(name), `${name} stays off at stage ${stage}`);
+        before = lost;
+      }
+      const medium = heliPartsLostAt(STAGE.medium, cause, side);
+      for (const name of ['glass', 'doorL', 'doorR']) assert.ok(medium.includes(name));
+      // The rotor disc is wider than the body: a wall takes a blade at the second stage already.
+      assert.equal(medium.includes('bladeA'), cause === 'wall');
+      const heavy = heliPartsLostAt(STAGE.heavy, cause, side);
+      assert.ok(heavy.includes('tailRotor') && heavy.includes('bladeA'));
+      const wreck = heliPartsLostAt(STAGE.wrecked, cause, side);
+      assert.equal(wreck.filter((n) => n.startsWith('blade')).length, 3, 'one blade left');
+      assert.equal(wreck.filter((n) => n.startsWith('skid')).length, 1, 'one skid left to lie on');
+    }
+  }
+  // It sits level on two skids, leans onto the side that lost one, and lies on its belly without either.
+  assert.deepEqual(heliSag(false, false), { roll: 0, drop: 0 });
+  assert.ok(heliSag(true, false).roll < -0.2 && heliSag(false, true).roll > 0.2, 'right side down is positive: the left skid gone leans it left');
+  assert.equal(heliSag(true, false).drop, heliSag(false, true).drop);
+  assert.ok(heliSag(true, true).roll === 0 && heliSag(true, true).drop > heliSag(true, false).drop);
+});
+
+test('helicopter: without its tail rotor it turns against the pedals, whatever else still works', () => {
+  for (let stage = STAGE.sound; stage <= STAGE.wrecked; stage++) {
+    const state = { ...createDamage('heli'), stage };
+    const whole = heliCondition(state);
+    const tailless = heliCondition(state, true);
+    assert.ok(tailless.yaw >= 0.22 && tailless.yaw >= whole.yaw);
+    assert.equal(tailless.lift, whole.lift);
+    assert.equal(tailless.dead, whole.dead);
+    assert.equal(heliCondition(state, true), tailless, 'the same object every call');
+  }
+  assert.equal(heliCondition(createDamage('heli')).yaw, 0);
+});

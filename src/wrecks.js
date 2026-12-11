@@ -5,11 +5,11 @@
 import { fractureGeometry3D, spawnVoronoiDebris3D, PhysicalMaterial3D, createBoxGeometry } from '@holtjs/stage/entity';
 import { dentCar, removeCarPart, restoreCar } from './car.js';
 import { createDebris } from './debris.js';
-import { restoreHeli } from './heli.js';
+import { dentHeli, heliHas, removeHeliPart, restoreHeli } from './heli.js';
 import { createPuffLayer } from './puffs.js';
 import { CAR_FIT } from './logic/drive.js';
 import {
-  DAMAGE, STAGE, applyImpact, carCondition, createDamage, heliCondition, hitSide, partsLostAt, respawnCountdown,
+  DAMAGE, STAGE, applyImpact, carCondition, createDamage, heliCondition, heliPartsLostAt, hitSide, partsLostAt, respawnCountdown,
   shouldEject, shouldRespawn, tickDamage,
 } from './logic/damage.js';
 import { PUFF, emitCount } from './logic/puffs.js';
@@ -37,7 +37,6 @@ export function createWrecks(scene, { cars, heli, collision, groundAt }) {
     half: [0.25, 0.025, 0.16],
   };
   const cutGlass = new PhysicalMaterial3D({ color: 0x9fb4c4, roughness: 0.2, metalness: 0.3 });
-  const charredHull = new PhysicalMaterial3D({ color: CHARRED, roughness: 0.95, metalness: 0.1 });
 
   // Cars of one style share their glass (src/car.js), and so the pieces it breaks into.
   const glassCuts = new Map();
@@ -62,7 +61,7 @@ export function createWrecks(scene, { cars, heli, collision, groundAt }) {
   heli.damage = createDamage('heli');
   heli.smoke = { acc: 0 };
   heli.flame = { acc: 0 };
-  heli.materials = [heli.comp.primaryMaterial, heli.comp.accentMaterial];
+  heli.glassFragments = fractureGeometry3D(heli.parts.glass.geometry, { fragmentCount: GLASS.fragments, seed: 5501, cutMaterialIndex: 1, recenterFragments: true });
 
   // Effects do not need to repeat between runs, but must not allocate: a small xorshift.
   let seed = 0x2f6e2b1;
@@ -95,8 +94,8 @@ export function createWrecks(scene, { cars, heli, collision, groundAt }) {
     debris.spawn(part.geometry, part.material, pos, rot, part.half, vel, spin);
   }
 
-  function shatterGlass(car, vx, vz) {
-    const part = removeCarPart(car, 'glass');
+  /** Break the glass `part` just taken off `thing` (a car, the helicopter) into shards that leave at (vx, vz). */
+  function shatterGlass(thing, part, vx, vz) {
     if (!part) return;
     const t = part.entity.transform;
     t.getWorldPosition(pos);
@@ -107,7 +106,7 @@ export function createWrecks(scene, { cars, heli, collision, groundAt }) {
       part.geometry,
       part.material,
       {
-        name: `Glass:${car.id}`,
+        name: `Glass:${thing.id}`,
         position: pos,
         rotationQuaternion: rot,
         // Sixteen cells of a whole glasshouse are blocks, not shards: drawn at half size they read as glass.
@@ -116,13 +115,13 @@ export function createWrecks(scene, { cars, heli, collision, groundAt }) {
         radialImpulse: 3.2,
         upwardImpulse: 2.4,
         angularSpeed: 7,
-        floorY: groundAt(car.state.x, car.state.z),
+        floorY: groundAt(thing.state.x, thing.state.z),
         restitution: 0.3,
         castShadow: false,
       },
-      car.glassFragments,
+      thing.glassFragments,
     );
-    // The shards leave with the car's speed, not from a standstill.
+    // The shards leave with the vehicle's speed, not from a standstill.
     for (const s of set.shardScripts) {
       s.linearVelocity[0] += vx;
       s.linearVelocity[2] += vz;
@@ -136,7 +135,7 @@ export function createWrecks(scene, { cars, heli, collision, groundAt }) {
     let thrown = 0;
     for (const name of partsLostAt(car.damage.stage, side)) {
       if (name === 'glass') {
-        shatterGlass(car, vx, vz);
+        shatterGlass(car, removeCarPart(car, 'glass'), vx, vz);
       } else if (name === 'wheel') {
         // A front wheel, on the side the car pulls to: the tyre rolls away and the body drops onto that corner.
         const left = car.damage.pullSide >= 0;
@@ -203,14 +202,27 @@ export function createWrecks(scene, { cars, heli, collision, groundAt }) {
     return changed ? to : 0;
   }
 
-  /** The helicopter struck something at `speed` m/s, at world point (x, y, z). Returns the new stage if it changed. */
-  function hitHeli(speed, x, y, z) {
-    const res = applyImpact(heli.damage, speed, 'front');
+  /**
+   * The helicopter struck something at `speed` m/s, at world point (x, y, z): a wall, with the contact
+   * normal (nx, nz) pointing from it to the machine, or (no normal) the ground it came down on.
+   * Returns the new stage if it changed, else 0.
+   */
+  function hitHeli(speed, x, y, z, nx = 0, nz = 0) {
+    const s = heli.state;
+    const wall = nx !== 0 || nz !== 0;
+    const fx = Math.sin(s.yawRad);
+    const fz = Math.cos(s.yawRad);
+    const forward = nx * fx + nz * fz;
+    const left = nx * fz - nz * fx;
+    // A landing breaks the skid of the side it leaned to (either, when it came down level).
+    const side = wall ? hitSide(forward, left) : s.rightBankRad > 0.02 ? 'right' : s.rightBankRad < -0.02 ? 'left' : heli.damage.hits % 2 ? 'right' : 'left';
+    const res = applyImpact(heli.damage, speed, side);
     if (res.damage <= 0) return 0;
     burst(x, y, z, Math.min(1, res.damage * 2));
-    debris.buildWalls(heli.state.x, heli.state.z);
-    const pieces = Math.min(6, 2 + Math.round(res.damage * 8));
-    const s = heli.state;
+    debris.buildWalls(s.x, s.z);
+    dentHeli(heli, wall ? left : 0, wall ? forward : 0, Math.min(0.4, 0.06 + res.damage * 0.5), rnd() * 2 - 1);
+    // Scrap off the skin, however light the knock.
+    const pieces = Math.min(4, 1 + Math.round(res.damage * 6));
     for (let i = 0; i < pieces; i++) {
       pos[0] = s.x + (rnd() - 0.5) * 2;
       pos[1] = s.y + 0.6 + rnd() * 1.2;
@@ -226,10 +238,22 @@ export function createWrecks(scene, { cars, heli, collision, groundAt }) {
       debris.spawn(scrap.geometry, scrap.material, pos, rot, scrap.half, vel, spin);
     }
     if (res.to === res.from) return 0;
-    heli.condition = heliCondition(heli.damage);
+    // The parts that are gone at this stage leave the way the machine was going.
+    const vx = s.vx * 0.7 - nx * speed * 0.25;
+    const vz = s.vz * 0.7 - nz * speed * 0.25;
+    for (const name of heliPartsLostAt(res.to, wall ? 'wall' : 'landing', side)) {
+      const part = removeHeliPart(heli, name);
+      if (!part) continue;
+      if (name === 'glass') shatterGlass(heli, part, vx, vz);
+      // A blade leaves a turning rotor a good deal faster than a door leaves a fuselage.
+      else throwPart(part, s.x, s.z, vx, vz, name.startsWith('blade') ? 1 + heli.rotorPower * 2 : 1);
+    }
+    heli.condition = heliCondition(heli.damage, !heliHas(heli, 'tailRotor'));
     if (res.to >= STAGE.wrecked) {
       heli.wrecked = true;
-      heli.comp.setMaterials(charredHull, charredHull);
+      heli.paint.color = CHARRED;
+      heli.paint.roughness = 0.9;
+      heli.paint.metalness = 0.1;
     }
     return res.to;
   }
@@ -254,10 +278,7 @@ export function createWrecks(scene, { cars, heli, collision, groundAt }) {
   /** A fresh vehicle in place of `thing`: at its spawn point, or for a car at `home` ({ x, z, yaw in degrees }). */
   function renew(thing, isCar, home) {
     if (isCar) restoreCar(thing, home);
-    else {
-      restoreHeli(thing);
-      heli.comp.setMaterials(heli.materials[0], heli.materials[1]);
-    }
+    else restoreHeli(thing);
     const fresh = createDamage(thing.damage.kind);
     Object.assign(thing.damage, fresh);
     thing.smoke.acc = 0;
@@ -323,7 +344,7 @@ export function createWrecks(scene, { cars, heli, collision, groundAt }) {
       const c = heli.contact;
       if (mine && (c.impact > 0 || c.landing > 0)) {
         const wall = c.impact >= c.landing;
-        const to = wall ? hitHeli(c.impact, s.x - c.nx * 2, s.y + 1, s.z - c.nz * 2) : hitHeli(c.landing, s.x, s.y + 0.2, s.z);
+        const to = wall ? hitHeli(c.impact, s.x - c.nx * 2, s.y + 1, s.z - c.nz * 2, c.nx, c.nz) : hitHeli(c.landing, s.x, s.y + 0.2, s.z);
         // A wreck that comes down hard: no more damage to do, but it shows.
         if (heli.damage.stage >= STAGE.wrecked && !to && c.landing > 3) burst(s.x, s.y + 0.3, s.z, 1);
         if (to) report.note = STAGE_NOTES.heli[to];

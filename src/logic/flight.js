@@ -89,6 +89,29 @@ export function heliWalls(y, colliders) {
 }
 
 /** A helicopter in perfect order (see heliCondition in src/logic/damage.js). */
+/** The rotors as they are drawn: the main rotor's speed at full power (rad/s; slow enough not to strobe at 60 frames a second). */
+export const ROTOR = {
+  rate: 17,
+  /** The tail rotor turns this much faster than the main rotor. */
+  tailRatio: 2.3,
+  /** Power while flown on the ground (idling), and how quickly power comes up when flown and runs down after (1/s). */
+  idle: 0.6,
+  spinUp: 1.6,
+  runDown: 0.5,
+};
+
+/** Rotor power (0..1) a moment later: up to idle or full while flown, running down when left or wrecked. */
+export function rotorPowerAfter(power, dt, flown, grounded, wrecked = false) {
+  const target = flown && !wrecked ? (grounded ? ROTOR.idle : 1) : 0;
+  return power + (target - power) * Math.min(1, dt * (flown ? ROTOR.spinUp : ROTOR.runDown));
+}
+
+/** The rotor's angle (rad, 0..2pi) after `dt` at `power`; `ratio` is ROTOR.tailRatio for the tail rotor. */
+export function spinRotor(angle, power, dt, ratio = 1) {
+  if (!(power > 0.01)) return angle;
+  return (angle + ROTOR.rate * ratio * power * dt) % (Math.PI * 2);
+}
+
 export const SOUND_HELI = Object.freeze({ lift: 1, yaw: 0, dead: false });
 
 /**

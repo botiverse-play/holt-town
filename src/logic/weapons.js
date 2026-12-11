@@ -395,7 +395,7 @@ export function insideCollider(c, x, z) {
 export function solidAt(colliders, x, y, z) {
   for (let i = 0; i < colliders.length; i++) {
     const c = colliders[i];
-    if ((c.deck ?? c.top ?? Infinity) > y && insideCollider(c, x, z)) return c;
+    if ((c.deck ?? c.top ?? Infinity) > y && !(c.bottom > y) && insideCollider(c, x, z)) return c;
   }
   return null;
 }

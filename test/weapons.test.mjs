@@ -201,6 +201,11 @@ test('what stops a pellet: a wall at any height, a low thing only below its top'
   assert.equal(solidAt(all, 0, 0.9, -20), null); // over the deck
   assert.equal(solidAt(all, 0, 0.3, -20), pier);
   assert.equal(solidAt(all, 40, 1, 40), null);
+  // Something that says where its underside is (a tail boom, a thing in the air) is solid only from there up.
+  const boom = { kind: 'box', x: 60, z: 0, hx: 0.2, hz: 1.5, yaw: 0, bottom: 1.3, top: 1.7 };
+  assert.equal(solidAt([boom], 60, 1.5, 0), boom);
+  assert.equal(solidAt([boom], 60, 0.8, 0), null);
+  assert.equal(solidAt([boom], 60, 1.9, 0), null);
 });
 
 test('a blow on a loose prop: light things fly, heavy ones are shoved, harder blows send both farther', () => {
