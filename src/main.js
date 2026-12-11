@@ -492,6 +492,7 @@ async function main() {
   // Handle for the boot smoke check.
   console.info(`[holt-town] ready backend=${engine.backend} frames=${engine.time.frameCount}`);
   window.__holtTown = {
+    sound,
     get backend() {
       return engine.backend;
     },
